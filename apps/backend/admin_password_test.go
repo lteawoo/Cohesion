@@ -57,12 +57,13 @@ func TestResetAdministratorPassword(t *testing.T) {
 		newPassword   = "  replacement password  "
 		userPassword  = "member-password"
 	)
-	root := configureRecoveryTest(t, "../custom/instance database.db")
+	const databaseName = "복구 #100%.db"
+	root := configureRecoveryTest(t, "'../custom/"+databaseName+"'")
 	dataDir := filepath.Join(root, "custom")
 	if err := os.Mkdir(dataDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	dbPath := filepath.Join(dataDir, "instance database.db")
+	dbPath := filepath.Join(dataDir, databaseName)
 	db, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
 		t.Fatal(err)
