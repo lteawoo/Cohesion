@@ -93,10 +93,14 @@ func OpenExisting(ctx context.Context, datasourceURL, configDir string) (*sql.DB
 			return nil, "", fmt.Errorf("database %q is not a regular file", dbPath)
 		}
 		uriPath := filepath.ToSlash(dbPath)
-		if filepath.VolumeName(dbPath) != "" {
-			uriPath = "/" + uriPath
-		}
 		uri = &url.URL{Scheme: "file", Path: uriPath}
+		if volume := filepath.VolumeName(dbPath); len(volume) == 2 && volume[1] == ':' {
+			// The SQLite VFS on Windows expects file:C:/... for drive paths.
+			uri = &url.URL{Scheme: "file", Opaque: uri.EscapedPath()}
+		} else if strings.HasPrefix(uriPath, "//") {
+			// Keep UNC paths in the URI path, with an empty authority.
+			uri.Path = "/" + uriPath
+		}
 	}
 
 	options, err := url.ParseQuery(uri.RawQuery)
