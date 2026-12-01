@@ -41,22 +41,24 @@ func NewDB() (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	// Set a timeout context for initial operations
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	// Verify the connection
-	if err := db.PingContext(ctx); err != nil {
-		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	startup := context.Background()
+	pingCtx, cancel := context.WithTimeout(startup, 5*time.Second)
+	pingErr := db.PingContext(pingCtx)
+	cancel()
+	if pingErr != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("failed to connect to database: %w", pingErr)
 	}
 
-	// Run migrations (Schema setup.. etc)
-	if err := Migrate(ctx, db); err != nil {
+	// Data migrations and index creation may outlast the connection check.
+	if err := Migrate(startup, db); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}
 
 	if !isInMemorySQLiteDB(dbPath) {
 		if err := enforceOwnerOnlyPermissions(dbPath, dbFilePermission); err != nil {
+			_ = db.Close()
 			return nil, fmt.Errorf("failed to enforce database file permission: %w", err)
 		}
 	}
