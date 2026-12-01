@@ -285,21 +285,24 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 	if err != nil {
 		return err
 	}
-	access := uint32(windows.WRITE_DAC | windows.FILE_READ_ATTRIBUTES)
+	access := uint32(windows.READ_CONTROL | windows.WRITE_DAC | windows.FILE_READ_ATTRIBUTES)
+	var setOwner, setGroup *windows.SID
 	if !owner.Equals(nextOwner) {
 		access |= windows.WRITE_OWNER
 		security |= windows.OWNER_SECURITY_INFORMATION
+		setOwner = owner
 	}
 	if !group.Equals(nextGroup) {
 		access |= windows.WRITE_OWNER
 		security |= windows.GROUP_SECURITY_INFORMATION
+		setGroup = group
 	}
 	staged, _, err := openMetadataFile(dir, name, access)
 	if err != nil {
 		return fmt.Errorf("open staged file to apply security descriptor: %w", err)
 	}
 	defer windows.CloseHandle(staged)
-	if err := windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, security, owner, group, dacl, nil); err != nil {
+	if err := windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, security, setOwner, setGroup, dacl, nil); err != nil {
 		return fmt.Errorf("apply staged file security descriptor: %w", err)
 	}
 	return nil
