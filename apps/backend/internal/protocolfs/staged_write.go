@@ -139,7 +139,15 @@ func (s *StagedWrite) Mkdir(relative string, mode os.FileMode) error {
 }
 
 func (s *StagedWrite) Chmod(relative string, mode os.FileMode) error {
-	return s.dir.Chmod(filepath.Join(stagePayload, relative), mode)
+	name := filepath.Join(stagePayload, relative)
+	info, err := s.dir.Lstat(name)
+	if err != nil {
+		return err
+	}
+	// Remove temporary owner access without undoing the umask or default
+	// ACL that applied at mkdir. Preserve any SGID inherited from the parent.
+	created := info.Mode()
+	return s.dir.Chmod(name, created.Perm()&mode.Perm()|created&os.ModeSetgid)
 }
 
 func (s *StagedWrite) Create(relative string, mode os.FileMode) (*WriteFile, error) {

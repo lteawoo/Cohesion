@@ -332,6 +332,32 @@ func TestProtocolClientsQuota(t *testing.T) {
 		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
 	})
 
+	t.Run("DAV COPY honors native directory creation permissions", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("POSIX directory mode fixture")
+		}
+		sp := newSpace(t, "Modes", 15, map[string]string{"src/child.txt": "data"})
+		must(t, os.Chmod(sp.SpacePath, 0700|os.ModeSetgid))
+		must(t, os.Chmod(filepath.Join(sp.SpacePath, "src"), 0777))
+		reference := filepath.Join(sp.SpacePath, "native")
+		must(t, os.Mkdir(reference, 0777))
+		status, body := request(t, "COPY", "/dav/Modes/src", nil, map[string]string{
+			"Destination": "/dav/Modes/copied",
+			"Depth":       "0",
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("shallow COPY status=%d: %s", status, body)
+		}
+		want, err := os.Stat(reference)
+		must(t, err)
+		got, err := os.Stat(filepath.Join(sp.SpacePath, "copied"))
+		must(t, err)
+		if got.Mode() != want.Mode() {
+			t.Fatalf("COPY mode=%v want native mkdir mode=%v", got.Mode(), want.Mode())
+		}
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
 	t.Run("Inherited ACL that prevents safe staging", func(t *testing.T) {
 		if runtime.GOOS != "darwin" {
 			t.Skip("Darwin ACL inheritance fixture")
