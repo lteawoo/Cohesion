@@ -37,6 +37,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/' }),
   useNavigate: () => h.navigate,
+  NavLink: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 
 vi.mock('@/features/auth/useAuth', () => ({
@@ -82,6 +83,7 @@ vi.mock('@/components/common/SidePanelShell', () => ({
 vi.mock('@ant-design/icons', () => ({
   PlusOutlined: () => null,
   CloseOutlined: () => null,
+  ShareAltOutlined: () => null,
 }));
 
 vi.mock('antd', () => ({
@@ -159,6 +161,7 @@ describe('MainSider space write policy', () => {
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
 
     expect(view.queryByTestId('trash-entry')).toBeNull();
+    expect(view.getByRole('link', { name: 'myShares.title' }).getAttribute('href')).toBe('/my-shares');
     h.spaceState.spaces[0].can_write_files = true;
     view.rerender(<MainSider />);
     expect(view.getByTestId('trash-entry')).toBeTruthy();
