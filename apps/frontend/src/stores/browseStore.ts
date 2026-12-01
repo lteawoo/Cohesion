@@ -3,7 +3,7 @@ import type { FileNode } from '@/features/browse/types';
 import type { Space } from '@/features/space/types';
 import { useSpaceStore } from './spaceStore';
 import { apiFetch } from '@/api/client';
-import { toApiError } from '@/api/error';
+import { ApiError, toApiError } from '@/api/error';
 import i18n from '@/i18n';
 import { normalizeBrowseError } from '@/features/browse/browseError';
 
@@ -62,6 +62,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       return {
         content: [],
         error: null,
+        isLoading: nextSpace !== undefined,
         selectedPath: nextPath,
         selectedSpace: nextSpace,
       };
@@ -80,6 +81,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
         return {
           isLoading: false,
           content: [],
+          error: null,
           selectedPath: '',
           selectedSpace: undefined,
           trashOpenRequest: null,
@@ -97,6 +99,8 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
 
   // Space 등록 모달 전용 — 시스템 디렉터리 탐색에서만 사용
   fetchSystemContents: async (path: string) => {
+    if (get().selectedSpace) return;
+    const request = ++latestDirectoryRequest;
     set({ isLoading: true, error: null });
     try {
       const url = `/api/browse?path=${encodeURIComponent(path)}`;
@@ -105,8 +109,10 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
         throw await toApiError(response, i18n.t('storeErrors.loadDirectoryFailed'));
       }
       const data: FileNode[] = await response.json();
+      if (request !== latestDirectoryRequest) return;
       set({ content: data, isLoading: false });
     } catch (e) {
+      if (request !== latestDirectoryRequest) return;
       set({
         error: normalizeBrowseError(e, {
           fallbackMessage: i18n.t('storeErrors.loadDirectoryFailed'),
@@ -119,7 +125,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
 
   fetchSpaceContents: async (spaceId: number, relativePath: string) => {
     const current = get();
-    if (current.selectedSpace && (current.selectedSpace.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath))) return;
+    if (current.selectedSpace?.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath)) return;
     const request = ++latestDirectoryRequest;
     set({ isLoading: true, error: null });
     try {
@@ -131,16 +137,21 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       const data: FileNode[] = await response.json();
 
       if (request !== latestDirectoryRequest) return;
-      const space = useSpaceStore.getState().spaces.find(s => s.id === spaceId);
+      const spaces = useSpaceStore.getState().spaces;
+      if (!spaces.some((space) => space.id === spaceId)) {
+        get().reconcileSelectedSpace(spaces);
+        return;
+      }
 
       set({
-        content: space ? data : [],
+        content: data,
         isLoading: false,
-        selectedSpace: space,
       });
     } catch (e) {
       if (request !== latestDirectoryRequest) return;
+      const clearListing = e instanceof ApiError && [401, 403, 404].includes(e.status);
       set({
+        ...(clearListing ? { content: [] } : {}),
         error: normalizeBrowseError(e, {
           fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
           t: (key) => i18n.t(key),
