@@ -75,6 +75,7 @@ func (f *WriteFile) writeAt(data []byte, offset int64) (int, error) {
 		return 0, f.fail(err)
 	}
 	n, err := f.file.WriteAt(data, offset)
+	f.stage.changed = true
 	return n, f.fail(err)
 }
 
@@ -100,6 +101,7 @@ func (f *WriteFile) Truncate(size int64) error {
 	if err := f.resize(size); err != nil {
 		return f.fail(err)
 	}
+	f.stage.changed = true
 	return f.fail(f.file.Truncate(size))
 }
 

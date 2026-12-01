@@ -216,6 +216,8 @@ func (r *TransferRuntime) removeRecoveredStage(ctx context.Context, path string)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
+		unlock := r.spaces.LockWrites(space.ID, space.ID)
+		defer unlock()
 		dir, name, err := spaceTree(root).parent(path)
 		if err != nil {
 			return err

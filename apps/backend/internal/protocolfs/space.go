@@ -88,6 +88,9 @@ func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) error {
 	}
 	unlock := e.service.LockWrites(e.Space.ID, e.Space.ID)
 	defer unlock()
+	if err := checkPinnedParent(e); err != nil {
+		return err
+	}
 	if e.HasActiveWrite() {
 		return os.ErrExist
 	}
@@ -156,6 +159,12 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 	}
 	unlock := s.Service.LockWrites(src.Space.ID, dst.Space.ID)
 	defer unlock()
+	if err := checkPinnedParent(src); err != nil {
+		return err
+	}
+	if err := checkPinnedParent(dst); err != nil {
+		return err
+	}
 	srcInfo, err := src.Stat()
 	if err != nil {
 		return err

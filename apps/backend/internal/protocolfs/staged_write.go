@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/rs/zerolog/log"
+	"taeu.kr/cohesion/internal/platform/fsops"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -50,10 +51,13 @@ type StagedWrite struct {
 	initial              map[string]os.FileInfo
 	baseSize             int64
 	preserveFileMetadata bool
+	topFileMode          *os.FileMode
+	skipIfUnchanged      bool
 
-	mu     sync.Mutex
-	size   int64
-	failed error
+	mu      sync.Mutex
+	size    int64
+	failed  error
+	changed bool
 }
 
 func (e *Entry) Stage(ctx context.Context) (*StagedWrite, error) {
@@ -77,7 +81,7 @@ func (e *Entry) Stage(ctx context.Context) (*StagedWrite, error) {
 		parent.Close()
 		return nil, err
 	}
-	initial, size, err := writes.snapshot(entry.Path)
+	initial, size, err := writes.snapshot(ctx, entry.Path)
 	if err != nil {
 		parent.Close()
 		return nil, err
@@ -108,11 +112,6 @@ func (s *StagedWrite) Original() os.FileInfo { return s.initial["."] }
 func (s *StagedWrite) Mkdir(relative string, mode os.FileMode) error {
 	// Owner access is needed while building a collection. The requested
 	// permissions are applied after all descendants have been written.
-	if relative == "." {
-		return s.createPayload(func(parent *os.Root, name string) error {
-			return parent.Mkdir(name, mode|0700)
-		})
-	}
 	return s.dir.Mkdir(filepath.Join(stagePayload, relative), mode|0700)
 }
 
@@ -121,25 +120,16 @@ func (s *StagedWrite) Chmod(relative string, mode os.FileMode) error {
 }
 
 func (s *StagedWrite) Create(relative string, mode os.FileMode) (*WriteFile, error) {
-	name := filepath.Join(stagePayload, relative)
-	flags := os.O_RDWR | os.O_CREATE | os.O_EXCL
+	requestedMode := mode
 	if relative == "." {
-		// Inherit permissions from the real destination parent before
-		// moving the empty inode into the private stage.
-		if err := s.createPayload(func(parent *os.Root, name string) error {
-			file, err := parent.OpenFile(name, flags, mode)
-			if err != nil {
-				return err
-			}
-			return file.Close()
-		}); err != nil {
-			return nil, err
-		}
-		flags = os.O_RDWR
+		mode = 0600
 	}
-	file, err := s.dir.OpenFile(name, flags, mode)
+	file, err := s.dir.OpenFile(filepath.Join(stagePayload, relative), os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return nil, err
+	}
+	if relative == "." {
+		s.topFileMode = &requestedMode
 	}
 	return &WriteFile{fileView: file, file: file, stage: s}, nil
 }
@@ -166,28 +156,6 @@ func (w *Writes) register(ctx context.Context, parent *os.Root, name string) (st
 	return path, nil
 }
 
-func (s *StagedWrite) createPayload(create func(*os.Root, string) error) error {
-	parent, name := s.entry.Dir, newStageName()
-	path, err := s.writes.register(s.ctx, parent, name)
-	if err != nil {
-		return err
-	}
-	if err := create(parent, name); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			s.writes.forget(path)
-		} else {
-			s.writes.finishCleanup(path, parent.Remove(name))
-		}
-		return err
-	}
-	if err := (&Path{Dir: parent, Name: name}).rename(&Path{Dir: s.dir, Name: stagePayload}, false); err != nil {
-		s.writes.finishCleanup(path, parent.Remove(name))
-		return err
-	}
-	s.writes.forget(path)
-	return nil
-}
-
 func (s *StagedWrite) reserve(size int64) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
@@ -199,13 +167,16 @@ func (s *StagedWrite) reserve(size int64) error {
 	if before == after {
 		return nil
 	}
-	return s.writes.quota.ReserveProtocolWrite(s.ctx, s.entry.Space, s.name, after)
+	return s.writes.quota.ReserveProtocolWrite(s.ctx, s.entry.Space.ID, s.name, after)
 }
 
-func (s *StagedWrite) Finish() (err error) {
+func (s *StagedWrite) Finish() error {
 	defer s.discard()
 	if s.failed != nil {
 		return s.failed
+	}
+	if s.skipIfUnchanged && !s.changed {
+		return nil
 	}
 	e := s.entry
 	unlock := e.service.LockWrites(e.Space.ID, e.Space.ID)
@@ -223,6 +194,9 @@ func (s *StagedWrite) Finish() (err error) {
 		if err := s.writes.quota.EnsureCanWrite(s.ctx, e.Space.ID, s.size-s.baseSize, s.name); err != nil {
 			return err
 		}
+	}
+	if err := s.prepareFileMetadata(); err != nil {
+		return err
 	}
 	source := &Path{Dir: s.dir, Name: stagePayload}
 	if err := source.rename(e.Path, s.Original() != nil); err != nil {
@@ -242,6 +216,44 @@ func (s *StagedWrite) Finish() (err error) {
 		s.writes.quota.ReleaseWriteReservation(s.name)
 	}
 	return nil
+}
+
+func (s *StagedWrite) prepareFileMetadata() error {
+	if s.topFileMode == nil {
+		return nil
+	}
+	parent := s.entry.Dir
+	sourceDir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer sourceDir.Close()
+	stagedDir, err := s.dir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer stagedDir.Close()
+	if s.preserveFileMetadata {
+		return fsops.PreserveFileMetadata(sourceDir, s.entry.Name, stagedDir, stagePayload)
+	}
+	// The empty sibling inherits the real parent's file permissions. Copy
+	// those permissions to the private payload without moving the template
+	// inode, which local users may already have opened.
+	template := newStageName()
+	path, err := s.writes.register(s.ctx, parent, template)
+	if err != nil {
+		return err
+	}
+	file, err := parent.OpenFile(template, os.O_WRONLY|os.O_CREATE|os.O_EXCL, *s.topFileMode)
+	if err != nil {
+		s.writes.forget(path)
+		return err
+	}
+	defer func() { s.writes.finishCleanup(path, parent.Remove(template)) }()
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return fsops.CopyNewFileMetadata(sourceDir, template, stagedDir, stagePayload)
 }
 
 func checkPinnedParent(e *Entry) error {
@@ -268,7 +280,7 @@ func (s *StagedWrite) checkDestination() error {
 	if err := checkPinnedParent(s.entry); err != nil {
 		return err
 	}
-	latest, _, err := s.writes.snapshot(s.entry.Path)
+	latest, _, err := s.writes.snapshot(s.ctx, s.entry.Path)
 	if err != nil {
 		return err
 	}
@@ -285,7 +297,10 @@ func (s *StagedWrite) checkDestination() error {
 	return nil
 }
 
-func (w *Writes) snapshot(target *Path) (map[string]os.FileInfo, int64, error) {
+func (w *Writes) snapshot(ctx context.Context, target *Path) (map[string]os.FileInfo, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	info, err := target.Stat()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
@@ -305,6 +320,9 @@ func (w *Writes) snapshot(target *Path) (map[string]os.FileInfo, int64, error) {
 	var size int64
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if w.quota != nil && w.quota.IsUploadStage(filepath.Join(root.Name(), filepath.FromSlash(name))) {
@@ -506,7 +524,7 @@ func (s *StagedWrite) Open(flags int, mode os.FileMode) (*WriteFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err == nil && original != nil && flags&os.O_TRUNC == 0 {
+	if original != nil && flags&os.O_TRUNC == 0 {
 		err = s.copyOriginal(file)
 	}
 	if err != nil {
@@ -514,6 +532,7 @@ func (s *StagedWrite) Open(flags int, mode os.FileMode) (*WriteFile, error) {
 		return nil, err
 	}
 	s.preserveFileMetadata = original != nil
+	s.skipIfUnchanged = original != nil && flags&os.O_TRUNC == 0
 	file.appendMode = flags&os.O_APPEND != 0
 	return file, nil
 }

@@ -202,19 +202,24 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 
 // ReserveProtocolWrite resizes a non-resumable transfer's in-memory reservation.
 // Recovery discards protocol stages, so only browser reservations need SQLite.
-func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, sp *Space, reservationID string, deltaBytes int64) error {
-	if sp.QuotaBytes == nil {
-		return nil
+func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) error {
+	var sp *Space
+	if deltaBytes > 0 {
+		var err error
+		sp, err = s.spaceService.GetSpaceByID(ctx, spaceID)
+		if err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if deltaBytes == 0 {
+	if deltaBytes <= 0 || sp.QuotaBytes == nil {
 		if existing, ok := s.reservations[reservationID]; ok {
 			s.releaseReservationLocked(reservationID, existing)
 		}
 		return nil
 	}
-	usedBytes, _, err := s.getUsedBytes(ctx, sp.ID, sp.SpacePath)
+	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, sp.SpacePath)
 	if err != nil {
 		return err
 	}
