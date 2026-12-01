@@ -23,7 +23,7 @@ const (
 )
 
 func NewDB() (*sql.DB, error) {
-	dbPath := resolveSQLiteDBPath(config.Conf.Datasource.URL, config.ConfigDir())
+	dbPath := resolveSQLiteDBPath(config.Snapshot().Datasource.URL, config.ConfigDir())
 	if dbPath == "" {
 		return nil, errors.New("database url is required")
 	}
@@ -128,9 +128,6 @@ func ensureDatabasePath(dbPath string) error {
 	if dir := filepath.Dir(dbPath); dir != "." {
 		if err := os.MkdirAll(dir, dbDirPermission); err != nil {
 			return fmt.Errorf("failed to create data directory: %w", err)
-		}
-		if err := enforceOwnerOnlyPermissions(dir, dbDirPermission); err != nil {
-			return fmt.Errorf("failed to enforce data directory permission: %w", err)
 		}
 	}
 

@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
+	"taeu.kr/cohesion/internal/platform/atomicfile"
 	"taeu.kr/cohesion/internal/platform/web"
 )
 
@@ -181,7 +182,15 @@ func resolveConfigSearchPaths(goEnv string) []string {
 	return paths
 }
 
+func Snapshot() Config {
+	configMu.RLock()
+	defer configMu.RUnlock()
+	return Conf
+}
+
 func ConfigDir() string {
+	configMu.RLock()
+	defer configMu.RUnlock()
 	if configFilePath == "" {
 		return ""
 	}
@@ -190,6 +199,8 @@ func ConfigDir() string {
 
 // SaveConfig는 설정을 YAML 파일에 저장합니다
 func SaveConfig() error {
+	configMu.Lock()
+	defer configMu.Unlock()
 	return saveConfig(Conf)
 }
 
@@ -199,7 +210,7 @@ func saveConfig(next Config) error {
 		return err
 	}
 
-	err = os.WriteFile(configFilePath, data, 0644)
+	err = atomicfile.Write(configFilePath, data, 0600)
 	if err != nil {
 		return err
 	}
