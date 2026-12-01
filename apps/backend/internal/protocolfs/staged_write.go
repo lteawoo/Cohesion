@@ -81,6 +81,10 @@ func (e *Entry) Stage(ctx context.Context) (*StagedWrite, error) {
 		parent.Close()
 		return nil, err
 	}
+	if err := checkStagingParent(parent); err != nil {
+		parent.Close()
+		return nil, err
+	}
 	initial, size, err := writes.snapshot(ctx, entry.Path)
 	if err != nil {
 		parent.Close()
@@ -105,6 +109,15 @@ func (e *Entry) Stage(ctx context.Context) (*StagedWrite, error) {
 		return nil, err
 	}
 	return stage, nil
+}
+
+func checkStagingParent(parent *os.Root) error {
+	dir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return fsops.CheckStagingParent(dir)
 }
 
 func (s *StagedWrite) Original() os.FileInfo { return s.initial["."] }

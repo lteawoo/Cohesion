@@ -55,6 +55,8 @@ func serveStagedWrite(w http.ResponseWriter, r *http.Request, base *webdav.Handl
 	switch {
 	case errors.As(davErr, &quota) || errors.As(publishErr, &quota):
 		response.fail(http.StatusInsufficientStorage)
+	case errors.Is(davErr, errors.ErrUnsupported), errors.Is(publishErr, errors.ErrUnsupported):
+		response.fail(http.StatusForbidden)
 	case errors.Is(publishErr, os.ErrExist), errors.Is(publishErr, os.ErrNotExist):
 		response.fail(http.StatusConflict)
 	case errors.Is(publishErr, os.ErrPermission):

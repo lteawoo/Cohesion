@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +160,11 @@ func TestProtocolClientsQuota(t *testing.T) {
 	t.Run("FTP shares a browser reservation and preserves failed appends", func(t *testing.T) {
 		sp := newSpace(t, "FTP", 12, map[string]string{"seed.txt": "seed"})
 		session := beginSession(t, sp, 5, http.StatusOK)
+		defer func() {
+			if session != "" {
+				request(t, http.MethodDelete, session, nil, nil)
+			}
+		}()
 		conn, err := ftpclient.Dial(fmt.Sprintf("127.0.0.1:%d", ftpPort), ftpclient.DialWithTimeout(3*time.Second))
 		must(t, err)
 		defer conn.Quit()
@@ -174,11 +181,11 @@ func TestProtocolClientsQuota(t *testing.T) {
 		if status != http.StatusNoContent {
 			t.Fatalf("cancel browser reservation status=%d: %s", status, body)
 		}
+		session = ""
 		must(t, conn.Append("/FTP/seed.txt", strings.NewReader("!")))
 		assertProtocolFile(t, sp.SpacePath, "seed.txt", "seABxyz!")
 		assertProtocolStagesClean(t, db, sp.SpacePath)
 	})
-
 	t.Run("FTP data reset aborts the staged overwrite", func(t *testing.T) {
 		sp := newSpace(t, "Visible", 12, map[string]string{"active.bin": "old"})
 		control, data := beginActiveUpload(t, ftpPort, password)
@@ -324,6 +331,55 @@ func TestProtocolClientsQuota(t *testing.T) {
 		assertProtocolStagesClean(t, db, sp.SpacePath)
 		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
 	})
+
+	t.Run("Inherited ACL that prevents safe staging", func(t *testing.T) {
+		if runtime.GOOS != "darwin" {
+			t.Skip("Darwin ACL inheritance fixture")
+		}
+		sp := newSpace(t, "ACL", 30, map[string]string{"src/a.txt": "new", "restricted/old.txt": "old"})
+		restricted := filepath.Join(sp.SpacePath, "restricted")
+		chmod := func(args ...string) {
+			t.Helper()
+			output, err := exec.Command("/bin/chmod", append(args, restricted)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("chmod %v failed: %v %s", args, err, output)
+			}
+		}
+		chmod("+a", "everyone deny delete,directory_inherit,limit_inherit,only_inherit")
+		defer chmod("-N")
+		status, body := request(t, "COPY", "/dav/ACL/src", nil, map[string]string{"Destination": "/dav/ACL/restricted/new"})
+		if status != http.StatusForbidden {
+			t.Fatalf("COPY on unsafe staging parent status=%d: %s", status, body)
+		}
+		status, body = request(t, http.MethodPut, "/dav/ACL/restricted/old.txt", strings.NewReader("changed"), nil)
+		if status != http.StatusForbidden {
+			t.Fatalf("PUT on unsafe staging parent status=%d: %s", status, body)
+		}
+		ftp, err := ftpclient.Dial(fmt.Sprintf("127.0.0.1:%d", ftpPort), ftpclient.DialWithTimeout(3*time.Second))
+		must(t, err)
+		defer ftp.Quit()
+		must(t, ftp.Login(username, password))
+		if err := ftp.Stor("/ACL/restricted/old.txt", strings.NewReader("changed")); err == nil {
+			t.Fatal("FTP STOR succeeded on unsafe staging parent")
+		}
+		_, sftp := dialSSH(t)
+		if f, err := sftp.OpenFile("/ACL/restricted/old.txt", os.O_WRONLY|os.O_TRUNC); err == nil {
+			f.Close()
+			t.Fatal("SFTP open succeeded on unsafe staging parent")
+		}
+		assertMissingProtocolFile(t, sp.SpacePath, "restricted/new")
+		assertProtocolFile(t, sp.SpacePath, "restricted/old.txt", "old")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+		chmod("-N")
+		chmod("+a", "everyone deny delete,file_inherit,limit_inherit,only_inherit")
+		status, body = request(t, http.MethodPut, "/dav/ACL/restricted/new.txt", strings.NewReader("data"), nil)
+		if status != http.StatusForbidden {
+			t.Fatalf("PUT with unsafe template inheritance status=%d: %s", status, body)
+		}
+		assertMissingProtocolFile(t, sp.SpacePath, "restricted/new.txt")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+	assertProtocolStagesClean(t, db, dir)
 }
 
 func awaitProtocolStage(t *testing.T, directory string) {
@@ -369,20 +425,41 @@ func assertProtocolStagesClean(t *testing.T, db *sql.DB, root string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		var journal int
-		must(t, db.QueryRow("SELECT COUNT(*) FROM upload_staging_files").Scan(&journal))
+		var journal []string
+		rows, err := db.Query("SELECT path FROM upload_staging_files")
+		must(t, err)
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			if relative, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(relative) {
+				journal = append(journal, path)
+			}
+		}
+		must(t, errors.Join(rows.Err(), rows.Close()))
 		var stages []string
 		must(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-			if err == nil && strings.HasPrefix(entry.Name(), protocolfs.UploadStagePrefix) {
-				stages = append(stages, path)
+			if err != nil {
+				if path != root && errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
+				return err
 			}
-			return err
+			if strings.HasPrefix(entry.Name(), protocolfs.UploadStagePrefix) {
+				stages = append(stages, path)
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+			}
+			return nil
 		}))
-		if journal == 0 && len(stages) == 0 {
+		if len(journal) == 0 && len(stages) == 0 {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("stage cleanup left %d journal records and paths %v", journal, stages)
+			t.Fatalf("stage cleanup left journal paths %v and disk paths %v", journal, stages)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
