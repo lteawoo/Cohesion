@@ -39,11 +39,14 @@ func (d *listenerDriver) ClientConnected(c ftpserver.ClientContext) (string, err
 	return "Cohesion FTP", nil
 }
 func (d *listenerDriver) ClientDisconnected(c ftpserver.ClientContext) {
+	if cancel, ok := c.Extra().(context.CancelFunc); ok {
+		cancel()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.clients, c.ID())
 }
-func (d *listenerDriver) AuthUser(_ ftpserver.ClientContext, user, password string) (ftpserver.ClientDriver, error) {
+func (d *listenerDriver) AuthUser(c ftpserver.ClientContext, user, password string) (ftpserver.ClientDriver, error) {
 	ok, err := d.spaces.Accounts.Authenticate(context.Background(), user, password)
 	if err != nil {
 		return nil, err
@@ -51,7 +54,12 @@ func (d *listenerDriver) AuthUser(_ ftpserver.ClientContext, user, password stri
 	if !ok {
 		return nil, os.ErrPermission
 	}
-	return &spaceDriver{spaces: d.spaces, username: user}, nil
+	ctx, cancel := context.WithCancel(context.Background())
+	if previous, ok := c.Extra().(context.CancelFunc); ok {
+		previous()
+	}
+	c.SetExtra(cancel)
+	return &spaceDriver{spaces: d.spaces, username: user, ctx: ctx}, nil
 }
 func (d *listenerDriver) closeClients() {
 	d.mu.Lock()

@@ -23,6 +23,7 @@ type cachedSpaceUsage struct {
 type quotaReservation struct {
 	spaceID    int64
 	deltaBytes int64
+	persisted  bool
 }
 
 type UploadReservationStore interface {
@@ -75,6 +76,34 @@ func (s *QuotaService) ForgetUploadStage(path string) {
 	s.uploadStages.Delete(path)
 }
 
+func (s *QuotaService) IsUploadStage(path string) bool {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	_, ok := s.uploadStages.Load(absolute)
+	return ok
+}
+
+// HasUploadStageWithin prevents moves of a live stage away from its recovery
+// path, including moves into the trash.
+func (s *QuotaService) HasUploadStageWithin(directory string) bool {
+	if s == nil {
+		return false
+	}
+	absolute, err := filepath.Abs(directory)
+	if err != nil {
+		return false
+	}
+	found := false
+	s.uploadStages.Range(func(key, _ any) bool {
+		relative, err := filepath.Rel(absolute, key.(string))
+		found = err == nil && relative != "." && filepath.IsLocal(relative)
+		return !found
+	})
+	return found
+}
+
 func NewQuotaService(spaceService *Service) *QuotaService {
 	return &QuotaService{
 		spaceService:    spaceService,
@@ -121,14 +150,14 @@ func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaB
 		return nil
 	}
 
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, spaceData.SpacePath)
 	if err != nil {
 		return err
 	}
 	quota := *spaceData.QuotaBytes
-	s.mu.RLock()
 	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
-	s.mu.RUnlock()
 	if deltaBytes <= quota-usedBytes-reservedBytes {
 		return nil
 	}
@@ -151,6 +180,8 @@ func (s *QuotaService) otherReservedBytesLocked(spaceID int64, reservationID str
 }
 
 func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) (*SpaceUsage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if deltaBytes <= 0 {
 		return s.GetSpaceUsage(ctx, spaceID)
 	}
@@ -163,15 +194,52 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 		return usage, nil
 	}
 
-	quota := *usage.QuotaBytes
+	if err := s.reserveLocked(ctx, usage, reservationID, deltaBytes, true); err != nil {
+		return nil, err
+	}
+	return usage, nil
+}
 
+// ReserveProtocolWrite resizes a non-resumable transfer's in-memory reservation.
+// Recovery discards protocol stages, so only browser reservations need SQLite.
+func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) error {
+	var sp *Space
+	if deltaBytes > 0 {
+		var err error
+		sp, err = s.spaceService.GetSpaceByID(ctx, spaceID)
+		if err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if deltaBytes <= 0 || sp.QuotaBytes == nil {
+		if existing, ok := s.reservations[reservationID]; ok {
+			s.releaseReservationLocked(reservationID, existing)
+		}
+		return nil
+	}
+	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, sp.SpacePath)
+	if err != nil {
+		return err
+	}
+	usage := &SpaceUsage{SpaceID: sp.ID, SpaceName: sp.SpaceName, QuotaBytes: sp.QuotaBytes, UsedBytes: usedBytes}
+	return s.reserveLocked(ctx, usage, reservationID, deltaBytes, false)
+}
+
+func (s *QuotaService) reserveLocked(ctx context.Context, usage *SpaceUsage, reservationID string, deltaBytes int64, persist bool) error {
+	spaceID, quota := usage.SpaceID, *usage.QuotaBytes
 
 	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
 	existing, alreadyReserved := s.reservations[reservationID]
+	// Dropping bytes must succeed even if another actor has reduced the limit.
+	if !persist && alreadyReserved && deltaBytes <= existing.deltaBytes {
+		s.reservedBySpace[spaceID] = reservedBytes + deltaBytes
+		s.reservations[reservationID] = quotaReservation{spaceID: spaceID, deltaBytes: deltaBytes}
+		return nil
+	}
 	if deltaBytes > quota-usage.UsedBytes-reservedBytes {
-		return nil, &QuotaExceededError{
+		return &QuotaExceededError{
 			SpaceID:    usage.SpaceID,
 			SpaceName:  usage.SpaceName,
 			UsedBytes:  usage.UsedBytes + reservedBytes,
@@ -180,9 +248,9 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 		}
 	}
 
-	if s.reservationStore != nil {
+	if persist && s.reservationStore != nil {
 		if err := s.reservationStore.SaveUploadReservation(ctx, reservationID, spaceID, deltaBytes); err != nil {
-			return nil, fmt.Errorf("persist upload quota reservation: %w", err)
+			return fmt.Errorf("persist upload quota reservation: %w", err)
 		}
 	}
 	if alreadyReserved {
@@ -191,10 +259,11 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 	s.reservations[reservationID] = quotaReservation{
 		spaceID:    spaceID,
 		deltaBytes: deltaBytes,
+		persisted:  persist,
 	}
 	s.reservedBySpace[spaceID] = reservedBytes + deltaBytes
 
-	return usage, nil
+	return nil
 }
 
 func (s *QuotaService) ReleaseWriteReservation(reservationID string) {
@@ -205,7 +274,7 @@ func (s *QuotaService) ReleaseWriteReservation(reservationID string) {
 	if !ok {
 		return
 	}
-	if s.reservationStore != nil {
+	if reservation.persisted && s.reservationStore != nil {
 		if err := s.reservationStore.DeleteUploadReservation(context.Background(), reservationID); err != nil {
 			log.Error().Err(err).Str("reservation_id", reservationID).Msg("failed to delete closed upload reservation")
 		}
@@ -226,7 +295,7 @@ func (s *QuotaService) releaseReservationLocked(reservationID string, reservatio
 
 // RestoreWriteReservation restores a persisted reservation before the HTTP server starts.
 func (s *QuotaService) RestoreWriteReservation(id string, spaceID, delta int64) {
-	s.reservations[id] = quotaReservation{spaceID: spaceID, deltaBytes: delta}
+	s.reservations[id] = quotaReservation{spaceID: spaceID, deltaBytes: delta, persisted: true}
 	s.reservedBySpace[spaceID] += delta
 }
 
@@ -290,10 +359,16 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 			}
 			return walkErr
 		}
-		if entry == nil || entry.IsDir() {
+		if entry == nil {
 			return nil
 		}
 		if _, staged := s.uploadStages.Load(filepath.Join(configuredRoot, filepath.FromSlash(currentPath))); staged {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
 			return nil
 		}
 		if err := ctx.Err(); err != nil {

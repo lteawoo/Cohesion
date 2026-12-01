@@ -2,8 +2,8 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +19,8 @@ import (
 
 // handleFileRename: POST /api/spaces/{id}/files/rename
 // body: { path: string, newName: string }  (path는 Space 상대 경로)
+var errActiveWrite = errors.New("a file in the directory is being uploaded")
+
 func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, spaceID int64) *web.Error {
 	if r.Method != http.MethodPost {
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
@@ -59,6 +61,11 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: new path is outside Space"}
 	}
 
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
+	if absPath != newAbsPath && h.quotaService.HasUploadStageWithin(absPath) {
+		return &web.Error{Code: http.StatusConflict, Message: errActiveWrite.Error(), Err: errActiveWrite}
+	}
 	if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 		return storageAccessWebError(err, "File or directory not found", "Failed to access file")
 	}
@@ -125,6 +132,9 @@ func (h *Handler) handleFileDelete(w http.ResponseWriter, r *http.Request, space
 
 	item, err := h.softDeletePath(r, spaceData, req.Path)
 	if err != nil {
+		if errors.Is(err, errActiveWrite) {
+			return &web.Error{Code: http.StatusConflict, Message: err.Error(), Err: err}
+		}
 		message := strings.TrimSpace(err.Error())
 		lowerMessage := strings.ToLower(message)
 		switch {
@@ -785,6 +795,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			}
 			continue
 		}
+		if srcInfo.IsDir() && h.quotaService.HasUploadStageWithin(absSrc) {
+			failed = append(failed, moveResult{Path: relSrc, Reason: errActiveWrite.Error()})
+			continue
+		}
 		sourceSize, sizeErr := spaceTree(srcSpace.SpacePath).pathSize(r.Context(), absSrc)
 		if sizeErr != nil {
 			failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to evaluate source size", sizeErr)})
@@ -824,6 +838,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 
 			switch conflictPolicy {
 			case uploadConflictPolicyOverwrite:
+				if destInfo.IsDir() && h.quotaService.HasUploadStageWithin(destPath) {
+					failed = append(failed, moveResult{Path: relSrc, Reason: errActiveWrite.Error()})
+					continue
+				}
 				if destInfo.IsDir() && containsDirectory(destInfo, filepath.Dir(absSrc)) {
 					failed = append(failed, moveResult{Path: relSrc, Reason: "Cannot overwrite an ancestor of the source"})
 					continue
@@ -1045,6 +1063,10 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 
 			switch conflictPolicy {
 			case uploadConflictPolicyOverwrite:
+				if destInfo.IsDir() && h.quotaService.HasUploadStageWithin(destPath) {
+					failed = append(failed, copyResult{Path: relSrc, Reason: errActiveWrite.Error()})
+					continue
+				}
 				if destInfo.IsDir() && containsDirectory(destInfo, filepath.Dir(absSrc)) {
 					failed = append(failed, copyResult{Path: relSrc, Reason: "Cannot overwrite an ancestor of the source"})
 					continue

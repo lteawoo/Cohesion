@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"taeu.kr/cohesion/internal/account"
@@ -51,7 +50,6 @@ type Handler struct {
 	browseService     BrowseService
 	accountService    SpaceAccessService
 	searchIndexer     SearchIndexService
-	transferLocks     sync.Map // space ID -> *sync.Mutex
 	ticketStore       *downloadTicketStore
 	downloadTicketTTL time.Duration
 	archiveDownloads  *archiveDownloadManager
@@ -59,22 +57,8 @@ type Handler struct {
 	auditRecorder     audit.Recorder
 }
 
-// Lock both spaces in ID order so opposite-direction transfers can run safely.
 func (h *Handler) lockTransferSpaces(sourceID, destinationID int64) func() {
-	first, second := min(sourceID, destinationID), max(sourceID, destinationID)
-	firstValue, _ := h.transferLocks.LoadOrStore(first, new(sync.Mutex))
-	firstLock := firstValue.(*sync.Mutex)
-	firstLock.Lock()
-	if first == second {
-		return firstLock.Unlock
-	}
-	secondValue, _ := h.transferLocks.LoadOrStore(second, new(sync.Mutex))
-	secondLock := secondValue.(*sync.Mutex)
-	secondLock.Lock()
-	return func() {
-		secondLock.Unlock()
-		firstLock.Unlock()
-	}
+	return h.spaceService.LockWrites(sourceID, destinationID)
 }
 
 type spaceResponse struct {
@@ -546,6 +530,11 @@ func (h *Handler) handleUpdateSpace(w http.ResponseWriter, r *http.Request, id i
 
 // handleDeleteSpace는 Space를 삭제합니다
 func (h *Handler) handleDeleteSpace(w http.ResponseWriter, r *http.Request, id int64) *web.Error {
+	unlock := h.lockTransferSpaces(id, id)
+	defer unlock()
+	if current, err := h.spaceService.GetSpaceByID(r.Context(), id); err == nil && h.quotaService.HasUploadStageWithin(current.SpacePath) {
+		return &web.Error{Code: http.StatusConflict, Message: errActiveWrite.Error(), Err: errActiveWrite}
+	}
 	if err := h.spaceService.DeleteSpace(r.Context(), id); err != nil {
 		statusCode := http.StatusInternalServerError
 		message := "Failed to delete Space"

@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 	spaceStore "taeu.kr/cohesion/internal/space/store"
 )
 
-const uploadStagePrefix = ".cohesion-upload-"
+const uploadStagePrefix = protocolfs.UploadStagePrefix
 
-// TransferRuntime is shared by HTTP handlers in the same server process.
+// TransferRuntime owns the browser transfer state and shared write quota.
 type TransferRuntime struct {
 	shared           *downloadSnapshots
 	store            *spaceStore.TransferStore
@@ -99,6 +100,10 @@ func (h *Handler) SetTransferRuntime(runtime *TransferRuntime) {
 	h.ticketStore = runtime.ticketStore
 	h.archiveDownloads = runtime.archive
 	h.quotaService = runtime.quota
+}
+
+func (r *TransferRuntime) ProtocolWrites() *protocolfs.Writes {
+	return protocolfs.NewWrites(r.quota, r.store)
 }
 
 func (h *Handler) RunTransferCleanup(ctx context.Context) {
@@ -211,6 +216,8 @@ func (r *TransferRuntime) removeRecoveredStage(ctx context.Context, path string)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
+		unlock := r.spaces.LockWrites(space.ID, space.ID)
+		defer unlock()
 		dir, name, err := spaceTree(root).parent(path)
 		if err != nil {
 			return err
@@ -226,6 +233,9 @@ func (r *TransferRuntime) removeRecoveredStage(ctx context.Context, path string)
 		}
 		if err != nil {
 			return err
+		}
+		if info.IsDir() {
+			return protocolfs.RecoverWriteStage(dir, name)
 		}
 		if !info.Mode().IsRegular() {
 			return os.ErrInvalid

@@ -15,6 +15,9 @@ import (
 // the same filesystem until the source has arrived. All three renames refuse
 // collisions, including restoration if another client has created a new entry.
 func replaceCollection(source, destination *Path) error {
+	if err := checkStagingParent(destination.Dir); err != nil {
+		return err
+	}
 	stageName := ".cohesion-upload-dav-move-" + rand.Text()
 	if err := destination.Dir.Mkdir(stageName, 0700); err != nil {
 		return err

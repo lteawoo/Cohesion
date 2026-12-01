@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 type Storer interface {
@@ -25,6 +26,26 @@ type metadataUpdatable interface {
 type Service struct {
 	downloadStorage string
 	store           Storer
+	writeLocks      sync.Map // space ID -> *sync.Mutex
+}
+
+// LockWrites serializes publication across browser and protocol writers.
+// Acquiring two spaces in ID order also permits opposite-direction operations.
+func (s *Service) LockWrites(sourceID, destinationID int64) func() {
+	first, second := min(sourceID, destinationID), max(sourceID, destinationID)
+	value, _ := s.writeLocks.LoadOrStore(first, new(sync.Mutex))
+	firstLock := value.(*sync.Mutex)
+	firstLock.Lock()
+	if first == second {
+		return firstLock.Unlock
+	}
+	value, _ = s.writeLocks.LoadOrStore(second, new(sync.Mutex))
+	secondLock := value.(*sync.Mutex)
+	secondLock.Lock()
+	return func() {
+		secondLock.Unlock()
+		firstLock.Unlock()
+	}
 }
 
 func NewService(store Storer) *Service {
@@ -131,6 +152,8 @@ func (s *Service) UpdateSpaceQuota(ctx context.Context, id int64, quotaBytes *in
 		return nil, fmt.Errorf("space store does not support quota updates")
 	}
 
+	unlock := s.LockWrites(id, id)
+	defer unlock()
 	updated, err := updatable.UpdateQuota(ctx, id, quotaBytes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update space quota: %w", err)
