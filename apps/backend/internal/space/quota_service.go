@@ -14,6 +14,7 @@ import (
 const defaultQuotaUsageCacheTTL = 10 * time.Second
 
 type cachedSpaceUsage struct {
+	mu        sync.Mutex
 	usedBytes int64
 	scannedAt time.Time
 }
@@ -54,7 +55,7 @@ type QuotaService struct {
 	ttl          time.Duration
 
 	mu               sync.RWMutex
-	cache            map[int64]cachedSpaceUsage
+	cache            sync.Map // space ID -> *cachedSpaceUsage
 	reservations     map[string]quotaReservation
 	reservedBySpace  map[int64]int64
 	reservationStore UploadReservationStore
@@ -77,7 +78,6 @@ func NewQuotaService(spaceService *Service) *QuotaService {
 	return &QuotaService{
 		spaceService:    spaceService,
 		ttl:             defaultQuotaUsageCacheTTL,
-		cache:           make(map[int64]cachedSpaceUsage),
 		reservations:    make(map[string]quotaReservation),
 		reservedBySpace: make(map[int64]int64),
 	}
@@ -111,31 +111,42 @@ func (s *QuotaService) GetSpaceUsage(ctx context.Context, spaceID int64) (*Space
 	return usage, nil
 }
 
-func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64) error {
-	usage, err := s.GetSpaceUsage(ctx, spaceID)
+func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) error {
+	spaceData, err := s.spaceService.GetSpaceByID(ctx, spaceID)
 	if err != nil {
 		return err
 	}
-	if usage.QuotaBytes == nil {
-		return nil
-	}
-	if deltaBytes < 0 {
+	if spaceData.QuotaBytes == nil || deltaBytes <= 0 {
 		return nil
 	}
 
-	quota := *usage.QuotaBytes
-	projected := usage.UsedBytes + deltaBytes
-	if projected <= quota {
+	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, spaceData.SpacePath)
+	if err != nil {
+		return err
+	}
+	quota := *spaceData.QuotaBytes
+	s.mu.RLock()
+	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
+	s.mu.RUnlock()
+	if deltaBytes <= quota-usedBytes-reservedBytes {
 		return nil
 	}
 
 	return &QuotaExceededError{
-		SpaceID:    usage.SpaceID,
-		SpaceName:  usage.SpaceName,
-		UsedBytes:  usage.UsedBytes,
+		SpaceID:    spaceID,
+		SpaceName:  spaceData.SpaceName,
+		UsedBytes:  usedBytes + reservedBytes,
 		QuotaBytes: quota,
 		DeltaBytes: deltaBytes,
 	}
+}
+
+func (s *QuotaService) otherReservedBytesLocked(spaceID int64, reservationID string) int64 {
+	reserved := s.reservedBySpace[spaceID]
+	if own, ok := s.reservations[reservationID]; ok && own.spaceID == spaceID {
+		reserved -= own.deltaBytes
+	}
+	return reserved
 }
 
 func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) (*SpaceUsage, error) {
@@ -156,11 +167,8 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	reservedBytes := s.reservedBySpace[spaceID]
+	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
 	existing, alreadyReserved := s.reservations[reservationID]
-	if alreadyReserved && existing.spaceID == spaceID {
-		reservedBytes -= existing.deltaBytes
-	}
 	if deltaBytes > quota-usage.UsedBytes-reservedBytes {
 		return nil, &QuotaExceededError{
 			SpaceID:    usage.SpaceID,
@@ -263,26 +271,23 @@ func (s *QuotaService) CalculatePathSize(ctx context.Context, absPath string) (i
 }
 
 func (s *QuotaService) Invalidate(spaceID int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.cache, spaceID)
+	s.cache.Delete(spaceID)
 }
 
 func (s *QuotaService) InvalidateMany(spaceIDs ...int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, spaceID := range spaceIDs {
-		delete(s.cache, spaceID)
+		s.Invalidate(spaceID)
 	}
 }
 
 func (s *QuotaService) getUsedBytes(ctx context.Context, spaceID int64, spacePath string) (int64, time.Time, error) {
-	now := time.Now()
-
-	s.mu.RLock()
-	cached, ok := s.cache[spaceID]
-	s.mu.RUnlock()
-	if ok && now.Sub(cached.scannedAt) <= s.ttl {
+	// An invalidation detaches this entry, so a slow scan cannot put stale
+	// usage back into the cache after a writer has committed.
+	entry, _ := s.cache.LoadOrStore(spaceID, new(cachedSpaceUsage))
+	cached := entry.(*cachedSpaceUsage)
+	cached.mu.Lock()
+	defer cached.mu.Unlock()
+	if time.Since(cached.scannedAt) <= s.ttl {
 		return cached.usedBytes, cached.scannedAt, nil
 	}
 
@@ -292,12 +297,8 @@ func (s *QuotaService) getUsedBytes(ctx context.Context, spaceID int64, spacePat
 	}
 	scannedAt := time.Now()
 
-	s.mu.Lock()
-	s.cache[spaceID] = cachedSpaceUsage{
-		usedBytes: usedBytes,
-		scannedAt: scannedAt,
-	}
-	s.mu.Unlock()
+	cached.usedBytes = usedBytes
+	cached.scannedAt = scannedAt
 
 	return usedBytes, scannedAt, nil
 }

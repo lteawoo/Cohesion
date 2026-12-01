@@ -37,14 +37,14 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 	if err != nil || currentRoot != u.Root {
 		return &web.Error{Code: 409, Message: "Upload destination changed"}
 	}
+	unlock := h.lockTransferSpaces(u.SpaceID, u.SpaceID)
+	defer unlock()
 	dir, err := openUploadDir(u)
 	if err != nil {
 		return storageOperationWebError(err, "Cannot access upload directory")
 	}
 	defer dir.Close()
 	rt := h.transferRuntime
-	rt.publishMu.Lock()
-	defer rt.publishMu.Unlock()
 	ctx := r.Context()
 	h.invalidateQuotaForSpaces(u.SpaceID)
 	if u.Destination == "" {
@@ -97,6 +97,9 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		}
 		if existing == nil || !os.SameFile(existing, staged) {
 			// Linking in the destination directory atomically refuses to replace another writer's file.
+			if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size, u.ID); e != nil {
+				return e
+			}
 			err = dir.Link(temp, u.Destination)
 			if errors.Is(err, os.ErrExist) {
 				u.Destination = ""
@@ -113,6 +116,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 			if err != nil {
 				return storageOperationWebError(err, "Destination cannot publish this submission")
 			}
+			h.invalidateQuotaForSpaces(u.SpaceID)
 		}
 		return h.finishUploadResponse(w, r, u, "uploaded")
 	}
@@ -124,7 +128,8 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 	} else if err != nil {
 		return uploadIOError(err)
 	} else {
-		if _, err := dir.Lstat(u.Destination); err == nil && u.Policy != "overwrite" {
+		existing, err := dir.Lstat(u.Destination)
+		if err == nil && u.Policy != "overwrite" {
 			// Re-evaluate the chosen name/policy on the next complete request.
 			u.Destination = ""
 			u.PublishReady = false
@@ -139,9 +144,17 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return uploadIOError(err)
 		}
+		var existingBytes int64
+		if existing != nil {
+			existingBytes = existing.Size()
+		}
+		if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size-existingBytes, u.ID); e != nil {
+			return e
+		}
 		if err := dir.Rename(temp, u.Destination); err != nil {
 			return storageOperationWebError(err, "Cannot publish uploaded file")
 		}
+		h.invalidateQuotaForSpaces(u.SpaceID)
 	}
 	return h.finishUploadResponse(w, r, u, "uploaded")
 }

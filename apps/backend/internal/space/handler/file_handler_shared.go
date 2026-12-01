@@ -271,12 +271,12 @@ func safeFilesystemReason(base string, err error) string {
 	}
 }
 
-func (h *Handler) ensureSpaceQuotaForWrite(ctx context.Context, spaceID int64, deltaBytes int64) *web.Error {
+func (h *Handler) ensureSpaceQuotaForWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) *web.Error {
 	if h.quotaService == nil {
 		return nil
 	}
 
-	if err := h.quotaService.EnsureCanWrite(ctx, spaceID, deltaBytes); err != nil {
+	if err := h.quotaService.EnsureCanWrite(ctx, spaceID, deltaBytes, reservationID); err != nil {
 		var quotaErr *space.QuotaExceededError
 		if errors.As(err, &quotaErr) {
 			return &web.Error{Code: http.StatusInsufficientStorage, Message: "Space quota exceeded", Err: err}

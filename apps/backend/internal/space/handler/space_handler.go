@@ -51,12 +51,31 @@ type Handler struct {
 	browseService     BrowseService
 	accountService    SpaceAccessService
 	searchIndexer     SearchIndexService
+	transferLocks     sync.Map // space ID -> *sync.Mutex
 	ticketMu          sync.Mutex
 	downloadTickets   map[string]downloadTicket
 	downloadTicketTTL time.Duration
 	archiveDownloads  *archiveDownloadManager
 	transferRuntime   *TransferRuntime
 	auditRecorder     audit.Recorder
+}
+
+// Lock both spaces in ID order so opposite-direction transfers can run safely.
+func (h *Handler) lockTransferSpaces(sourceID, destinationID int64) func() {
+	first, second := min(sourceID, destinationID), max(sourceID, destinationID)
+	firstValue, _ := h.transferLocks.LoadOrStore(first, new(sync.Mutex))
+	firstLock := firstValue.(*sync.Mutex)
+	firstLock.Lock()
+	if first == second {
+		return firstLock.Unlock
+	}
+	secondValue, _ := h.transferLocks.LoadOrStore(second, new(sync.Mutex))
+	secondLock := secondValue.(*sync.Mutex)
+	secondLock.Lock()
+	return func() {
+		secondLock.Unlock()
+		firstLock.Unlock()
+	}
 }
 
 type spaceResponse struct {

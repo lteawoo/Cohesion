@@ -26,7 +26,6 @@ type TransferRuntime struct {
 	quota            *space.QuotaService
 	uploads          string
 	sessionLocks     [64]sync.Mutex
-	publishMu        sync.Mutex
 	requestPublishMu sync.Mutex
 }
 
@@ -139,6 +138,9 @@ func (r *TransferRuntime) forgetUploadStage(path string) {
 func (h *Handler) discardUploadStage(path string) {
 	if h.transferRuntime == nil {
 		_ = os.Remove(path)
+		if h.quotaService != nil {
+			h.quotaService.ForgetUploadStage(path)
+		}
 		return
 	}
 	if err := removeUploadStage(path); err == nil {
