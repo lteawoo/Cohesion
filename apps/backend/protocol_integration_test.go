@@ -351,6 +351,29 @@ func TestProtocolClients(t *testing.T) {
 			t.Fatalf("destination after retry: %d %q", code, body)
 		}
 	})
+	t.Run("WebDAV_case_only_rename", func(t *testing.T) {
+		if code, _, _ := req(t, "PUT", "/dav/Visible/Report", "writer", password, "file bytes", nil); code != 201 {
+			t.Fatalf("PUT returned %d", code)
+		}
+		hdr := map[string]string{"Destination": h.URL + "/dav/Visible/report", "Overwrite": "T"}
+		code, _, _ := req(t, "MOVE", "/dav/Visible/Report", "writer", password, "", hdr)
+		if code != 201 && code != 204 {
+			t.Fatalf("case-only MOVE status %d", code)
+		}
+		code, body, _ := req(t, "GET", "/dav/Visible/report", "writer", password, "", nil)
+		if code != 200 || body != "file bytes" {
+			t.Fatalf("case-only destination %d %q", code, body)
+		}
+		entries, err := os.ReadDir(visible.SpacePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.Name() == "Report" {
+				t.Fatal("old spelling still exists")
+			}
+		}
+	})
 	t.Run("WebDAV_replace_nonempty_collection", func(t *testing.T) {
 		for name, child := range map[string]string{"collection-src": "new", "collection-dst": "old"} {
 			base := "/dav/Visible/" + name

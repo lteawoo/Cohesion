@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/rs/zerolog/log"
@@ -38,6 +39,33 @@ func replaceCollection(source, destination *Path) error {
 	}
 	if err := stage.RemoveAll(saved.Name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Error().Err(err).Str("backup", backupPath).Msg("Failed to remove replaced WebDAV collection")
+	}
+	return nil
+}
+
+// Check directory identities only before staging. Native rename handles ordinary
+// files and case-only renames, including case-sensitive volumes on macOS.
+func rejectEnclosingDirectory(root, virtual string, candidate os.FileInfo) error {
+	if !candidate.IsDir() {
+		return nil
+	}
+	_, rel, err := SplitPath(virtual)
+	if err != nil {
+		return err
+	}
+	for parent := path.Dir(rel); parent != "."; parent = path.Dir(parent) {
+		entry, err := Resolve(root, parent)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Stat()
+		entry.Dir.Close()
+		if err != nil {
+			return err
+		}
+		if os.SameFile(info, candidate) {
+			return os.ErrInvalid
+		}
 	}
 	return nil
 }

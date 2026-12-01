@@ -109,15 +109,15 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 	if err != nil {
 		return err
 	}
-	if policy == ReplaceCollection {
-		fromName, toName := strings.ToLower(NormalizePath(from)), strings.ToLower(NormalizePath(to))
-		if fromName == toName || strings.HasPrefix(fromName, toName+"/") || strings.HasPrefix(toName, fromName+"/") {
-			return os.ErrInvalid
-		}
-	}
 	err = src.Path.rename(dst.Path, policy != KeepDestination)
 	if err != nil && policy == ReplaceCollection {
 		if destInfo, statErr := dst.Stat(); statErr == nil && (srcInfo.IsDir() || destInfo.IsDir()) && !os.SameFile(srcInfo, destInfo) {
+			if err := rejectEnclosingDirectory(src.Space.SpacePath, from, destInfo); err != nil {
+				return err
+			}
+			if err := rejectEnclosingDirectory(src.Space.SpacePath, to, srcInfo); err != nil {
+				return err
+			}
 			err = replaceCollection(src.Path, dst.Path)
 		}
 	}
