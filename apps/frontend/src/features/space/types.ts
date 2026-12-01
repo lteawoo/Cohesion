@@ -37,7 +37,8 @@ export type SpaceRootValidationCode =
   | 'valid'
   | 'not_found'
   | 'not_directory'
-  | 'permission_denied';
+  | 'permission_denied'
+  | 'reserved_storage_overlap';
 
 export interface SpaceRootValidationResult {
   valid: boolean;

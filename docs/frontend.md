@@ -76,7 +76,8 @@ apps/frontend/src/
 
 - `features/space/components/DirectorySetupModal.tsx`
   - Space 생성 모달은 선택된 root 경로에 대해 로컬 `idle -> validating -> valid/invalid` 상태를 유지한다.
-  - root 검증이 끝나기 전이나 `permission_denied` / `not_found` / `not_directory` 결과일 때는 생성 버튼을 비활성화한다.
+  - 검증 중이거나 루트가 유효하지 않으면 생성 버튼을 비활성화한다.
+  - `reserved_storage_overlap` 결과는 내부 저장 영역과 겹치지 않는 폴더를 고르도록 안내한다. 트리에서 다른 폴더를 선택하면 선택한 경로를 다시 검증한다.
 - `stores/spaceStore.ts`
   - `validateSpaceRoot(path)`가 `/api/spaces/validate-root`를 호출해 create-flow 전용 root 검증 결과를 가져온다.
   - 최종 `createSpace()` 실패가 동일 root validation code를 반환하면 모달은 닫히지 않고 같은 inline validation 표면으로 복귀한다.

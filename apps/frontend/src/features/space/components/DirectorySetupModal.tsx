@@ -16,7 +16,8 @@ function isSpaceRootValidationCode(value: string | undefined): value is SpaceRoo
   return value === 'valid'
     || value === 'not_found'
     || value === 'not_directory'
-    || value === 'permission_denied';
+    || value === 'permission_denied'
+    || value === 'reserved_storage_overlap';
 }
 
 function buildValidationState(
@@ -36,6 +37,13 @@ function buildValidationState(
         code: result.code,
         message: t('directorySetup.validation.permissionDenied'),
         description: t('directorySetup.validation.permissionDeniedHint'),
+      };
+    case 'reserved_storage_overlap':
+      return {
+        status: 'invalid',
+        code: result.code,
+        message: t('directorySetup.validation.reservedStorageOverlap'),
+        description: t('directorySetup.validation.reservedStorageOverlapHint'),
       };
     default:
       return { status: 'invalid', message: result.message ?? t('directorySetup.validation.invalid') };

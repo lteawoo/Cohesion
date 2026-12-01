@@ -92,4 +92,16 @@ describe('useSpaceStore', () => {
 
     expect(useSpaceStore.getState().error?.message).toBe('Permission denied');
   });
+
+  it('preserves the reserved-storage reason returned by final space creation', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse({
+      error: "The selected folder overlaps Cohesion's internal storage",
+      code: 'reserved_storage_overlap',
+    }, 403));
+
+    await expect(useSpaceStore.getState().createSpace('Home', '/home/tester')).rejects.toMatchObject({
+      status: 403,
+      code: 'reserved_storage_overlap',
+    });
+  });
 });

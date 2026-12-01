@@ -4,6 +4,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DirectorySetupModal from './DirectorySetupModal';
 import { ApiError } from '@/api/error';
+import type { SpaceRootValidationResult } from '../types';
 
 const h = vi.hoisted(() => {
   const messageApi = {
@@ -12,7 +13,7 @@ const h = vi.hoisted(() => {
   };
   const storeState = {
     createSpace: vi.fn<(name: string, path: string) => Promise<void>>(),
-    validateSpaceRoot: vi.fn<(path: string) => Promise<{ valid: boolean; code: 'valid' | 'not_found' | 'not_directory' | 'permission_denied'; message?: string }>>(),
+    validateSpaceRoot: vi.fn<(path: string) => Promise<SpaceRootValidationResult>>(),
   };
 
   return {
@@ -118,6 +119,9 @@ vi.mock('../../browse/components/FolderTree', () => ({
       <button type="button" onClick={() => onSelect('/denied')}>
         select-denied
       </button>
+      <button type="button" onClick={() => onSelect('/home')}>
+        select-home
+      </button>
     </div>
   ),
 }));
@@ -130,10 +134,10 @@ describe('DirectorySetupModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.storeState.createSpace.mockResolvedValue();
-    h.storeState.validateSpaceRoot.mockImplementation(async (path: string) => ({
-      valid: path === '/valid',
-      code: path === '/valid' ? 'valid' : 'permission_denied',
-    }));
+    h.storeState.validateSpaceRoot.mockImplementation(async (path: string) => {
+      if (path === '/valid') return { valid: true, code: 'valid' };
+      return { valid: false, code: path === '/home' ? 'reserved_storage_overlap' : 'permission_denied' };
+    });
   });
 
   it('enables creation after a selected root validates successfully', async () => {
@@ -173,13 +177,35 @@ describe('DirectorySetupModal', () => {
     expect(h.storeState.createSpace).not.toHaveBeenCalled();
   });
 
-  it('keeps the modal open and surfaces create-time revalidation failure', async () => {
+  it('clears the overlap warning when a valid folder is selected', async () => {
+    const user = userEvent.setup();
+    const view = render(<DirectorySetupModal isOpen={true} onClose={vi.fn()} />);
+    const okButton = view.getByRole('button', { name: 'ok' });
+
+    await user.click(view.getByRole('button', { name: 'select-home' }));
+    await view.findByText('directorySetup.validation.reservedStorageOverlap');
+    expect(view.getByText('directorySetup.validation.reservedStorageOverlapHint')).not.toBeNull();
+    expect(view.queryByText('directorySetup.validation.permissionDeniedHint')).toBeNull();
+    expect(okButton).toHaveProperty('disabled', true);
+
+    await user.click(view.getByRole('button', { name: 'select-valid' }));
+    await view.findByText('directorySetup.validation.valid');
+    expect(view.queryByText('directorySetup.validation.reservedStorageOverlap')).toBeNull();
+    expect(okButton).toHaveProperty('disabled', false);
+    await user.click(okButton);
+    expect(h.storeState.createSpace).toHaveBeenCalledWith('home', '/valid');
+  });
+
+  it.each([
+    ['permission_denied', 'permissionDenied'],
+    ['reserved_storage_overlap', 'reservedStorageOverlap'],
+  ])('keeps the modal open and shows %s after create-time revalidation', async (code: string, translation: string) => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     h.storeState.createSpace.mockRejectedValue(
-      new ApiError('Selected folder is not readable by the server', {
+      new ApiError('Root validation failed', {
         status: 403,
-        code: 'permission_denied',
+        code,
       })
     );
 
@@ -192,11 +218,10 @@ describe('DirectorySetupModal', () => {
 
     await user.click(okButton);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await view.findByText(`directorySetup.validation.${translation}Hint`);
     expect(h.storeState.createSpace).toHaveBeenCalledWith('valid', '/valid');
-    expect(h.messageApi.error).toHaveBeenCalledWith('directorySetup.validation.permissionDenied');
+    expect(h.messageApi.error).toHaveBeenCalledWith(`directorySetup.validation.${translation}`);
     expect(onClose).not.toHaveBeenCalled();
     expect(view.getByText('directorySetup.title')).not.toBeNull();
-    expect(view.getByText('directorySetup.validation.permissionDeniedHint')).not.toBeNull();
   });
 });

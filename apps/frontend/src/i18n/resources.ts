@@ -652,6 +652,8 @@ export const koTranslations = {
       notDirectory: "선택한 경로는 폴더가 아닙니다.",
       permissionDenied: "현재 서버가 이 폴더를 읽을 수 없습니다.",
       permissionDeniedHint: "해당 위치 접근 권한을 부여한 뒤 다시 시도하세요.",
+      reservedStorageOverlap: "선택한 폴더가 Cohesion 내부 저장 영역과 겹칩니다.",
+      reservedStorageOverlapHint: "문서 폴더처럼 내부 저장 영역 밖에 있고 그 영역을 포함하지 않는 폴더를 선택하세요.",
     },
   },
   trashModal: {
@@ -1498,6 +1500,8 @@ export const enTranslations = {
       notDirectory: "The selected path is not a directory.",
       permissionDenied: "The server cannot read this folder right now.",
       permissionDeniedHint: "Grant filesystem access to the app or terminal running Cohesion, then try again.",
+      reservedStorageOverlap: "This folder overlaps Cohesion’s internal storage.",
+      reservedStorageOverlapHint: "Choose a folder like Documents that neither contains nor is inside this area.",
     },
   },
   trashModal: {

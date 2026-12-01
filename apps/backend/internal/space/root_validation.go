@@ -11,10 +11,11 @@ import (
 type SpaceRootValidationCode string
 
 const (
-	SpaceRootValidationCodeValid            SpaceRootValidationCode = "valid"
-	SpaceRootValidationCodeNotFound         SpaceRootValidationCode = "not_found"
-	SpaceRootValidationCodeNotDirectory     SpaceRootValidationCode = "not_directory"
-	SpaceRootValidationCodePermissionDenied SpaceRootValidationCode = "permission_denied"
+	SpaceRootValidationCodeValid                  SpaceRootValidationCode = "valid"
+	SpaceRootValidationCodeNotFound               SpaceRootValidationCode = "not_found"
+	SpaceRootValidationCodeNotDirectory           SpaceRootValidationCode = "not_directory"
+	SpaceRootValidationCodePermissionDenied       SpaceRootValidationCode = "permission_denied"
+	SpaceRootValidationCodeReservedStorageOverlap SpaceRootValidationCode = "reserved_storage_overlap"
 )
 
 type ValidateSpaceRootRequest struct {

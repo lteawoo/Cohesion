@@ -119,7 +119,11 @@ func (s *Service) ValidateSpaceRoot(_ context.Context, path string) (*SpaceRootV
 			return nil, err
 		}
 		if overlap {
-			return &SpaceRootValidationResult{Valid: false, Code: SpaceRootValidationCodePermissionDenied, Message: "Space root overlaps private download link storage"}, nil
+			return &SpaceRootValidationResult{
+				Valid:   false,
+				Code:    SpaceRootValidationCodeReservedStorageOverlap,
+				Message: "The selected folder overlaps Cohesion's internal storage",
+			}, nil
 		}
 	}
 	return &result, nil

@@ -30,6 +30,10 @@ jobs:
         working-directory: apps/backend
         run: go test -run '^TestFileRename' ./internal/space/handler
 
+      - name: Test space root validation for Windows drives
+        working-directory: apps/backend
+        run: go test -run '^TestSpaceRootStorageOverlapDoesNotBlockBrowsing$' ./internal/space/handler
+
       - name: Test update handoff and lifecycle state on Windows
         working-directory: apps/backend
         run: go test ./cmd/updater ./internal/system ./internal/platform/atomicfile

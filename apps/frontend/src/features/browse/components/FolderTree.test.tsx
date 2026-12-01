@@ -241,21 +241,28 @@ describe('FolderTree (space directory mode)', () => {
     expect(h.fetchDirectoryContents).toHaveBeenCalledWith('/');
   });
 
-  it('decodes scoped keys before forwarding selection path', async () => {
+  it.each([
+    ['/', '/Documents'],
+    ['C:\\', 'C:\\Documents'],
+  ])('passes the root %s and child paths unchanged when selected', async (root: string, child: string) => {
+    h.fetchBaseDirectories.mockResolvedValue([directory(root, root)]);
+    h.fetchDirectoryContents.mockResolvedValue([directory(child, 'Documents')]);
     const user = userEvent.setup();
     render(<FolderTree onSelect={h.onSelect} showBaseDirectories />);
 
-    await vi.waitFor(() => {
-      expect(h.fetchBaseDirectories).toHaveBeenCalledTimes(1);
-    });
-    await waitForNodeKey('base::/');
+    const rootKey = `base::${root}`;
+    const childKey = `system::${child}`;
+    await waitForNodeKey(rootKey);
+    await user.click(getSwitcherByKey(rootKey));
+    await waitForNodeKey(childKey);
+    expect(h.onSelect).not.toHaveBeenCalled();
+    expect(h.fetchDirectoryContents).toHaveBeenCalledWith(root);
 
-    await user.click(getSelectorByKey('base::/'));
-    expect(h.onSelect).toHaveBeenLastCalledWith('/');
+    await user.click(getSelectorByKey(rootKey));
+    expect(h.onSelect).toHaveBeenLastCalledWith(root);
 
-    await waitForNodeKey('system::/dev');
-    await user.click(getSelectorByKey('system::/dev'));
-    expect(h.onSelect).toHaveBeenLastCalledWith('/dev');
+    await user.click(getSelectorByKey(childKey));
+    expect(h.onSelect).toHaveBeenLastCalledWith(child);
   });
 
   it('can suppress partial browse warnings while keeping tree data visible', async () => {
