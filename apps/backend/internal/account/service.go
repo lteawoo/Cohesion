@@ -15,6 +15,7 @@ type Storer interface {
 	GetUserByID(ctx context.Context, id int64) (*User, error)
 	GetUserByUsername(ctx context.Context, username string) (*User, error)
 	CreateUser(ctx context.Context, req *CreateUserRequest, passwordHash string) (*User, error)
+	CreateInitialAdmin(ctx context.Context, req *CreateUserRequest, passwordHash string) (*User, error)
 	UpdateUser(ctx context.Context, id int64, req *UpdateUserRequest, passwordHash *string) (*User, error)
 	DeleteUser(ctx context.Context, id int64) error
 	UpdateAdminPassword(ctx context.Context, target *User, passwordHash string) error
@@ -105,12 +106,20 @@ func (s *Service) BootstrapInitialAdmin(ctx context.Context, req *CreateUserRequ
 		nickname = "Administrator"
 	}
 
-	return s.CreateUser(ctx, &CreateUserRequest{
+	initial := &CreateUserRequest{
 		Username: strings.TrimSpace(req.Username),
 		Password: strings.TrimSpace(req.Password),
 		Nickname: nickname,
 		Role:     RoleAdmin,
-	})
+	}
+	if err := validateCreateUser(initial); err != nil {
+		return nil, err
+	}
+	hash, err := hashPassword(initial.Password)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.CreateInitialAdmin(ctx, initial, hash)
 }
 
 func (s *Service) ListUsers(ctx context.Context) ([]*User, error) {
@@ -240,6 +249,9 @@ func (s *Service) ReplaceUserPermissions(ctx context.Context, userID int64, perm
 		return err
 	}
 	for _, permission := range permissions {
+		if permission == nil {
+			return errors.New("permission is required")
+		}
 		if permission.UserID != userID {
 			return errors.New("userId mismatch")
 		}

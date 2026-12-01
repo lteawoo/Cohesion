@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { apiFetch } from '@/api/client';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import type { ArchiveTransferItem, BrowserTransferStatus } from '@/stores/transferCenterStore';
@@ -54,13 +54,12 @@ export function useArchiveTransfers({
   readErrorMessage,
   setArchiveTransferStatus,
 }: UseArchiveTransfersParams): UseArchiveTransfersResult {
-  const archiveQueueRef = useRef<ArchiveQueueEntry[]>([]);
-  const activeArchiveTaskCountRef = useRef(0);
+  const runtime = useTransferCenterStore(state => state.runtime);
 
   const isArchiveTransferCanceled = useCallback((transferId: string): boolean => {
     const transfer = useTransferCenterStore.getState().transfers.find((item) => item.id === transferId);
-    return transfer?.kind === 'archive' && transfer.status === 'canceled';
-  }, []);
+    return runtime.session.signal.aborted || (transfer?.kind === 'archive' && transfer.status === 'canceled');
+  }, [runtime]);
 
   const waitForNextArchivePoll = useCallback(async () => {
     await new Promise((resolve) => window.setTimeout(resolve, 800));
@@ -83,8 +82,9 @@ export function useArchiveTransfers({
         return;
       }
       await waitForNextArchivePoll();
+      if (isArchiveTransferCanceled(transferId)) return;
       const statusResponse = await apiFetch(
-        `/api/spaces/${archiveSpaceId}/files/archive-downloads?jobId=${encodeURIComponent(archiveJob.jobId ?? '')}`
+        `/api/spaces/${archiveSpaceId}/files/archive-downloads?jobId=${encodeURIComponent(archiveJob.jobId ?? '')}`, { signal: runtime.session.signal }
       );
       if (!statusResponse.ok) {
         if (isArchiveTransferCanceled(transferId)) {
@@ -170,7 +170,7 @@ export function useArchiveTransfers({
       return;
     }
     const ticketResponse = await apiFetch(`/api/spaces/${archiveSpaceId}/files/archive-download-ticket`, {
-      method: 'POST',
+      method: 'POST', signal: runtime.session.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jobId: archiveJob.jobId }),
     });
@@ -214,6 +214,7 @@ export function useArchiveTransfers({
       return;
     }
 
+    if (isArchiveTransferCanceled(transferId)) return;
     const readyName = payload.fileName ?? archiveName;
     setArchiveTransferStatus(
       transferId,
@@ -228,43 +229,20 @@ export function useArchiveTransfers({
     if (notify) {
       message.success(t('fileOperations.archiveReady', { name: readyName }));
     }
-  }, [isArchiveTransferCanceled, message, readErrorMessage, setArchiveTransferStatus, t, waitForNextArchivePoll]);
+  }, [runtime, isArchiveTransferCanceled, message, readErrorMessage, setArchiveTransferStatus, t, waitForNextArchivePoll]);
 
   const runArchiveQueueTask = useCallback(async (task: ArchiveQueueEntry): Promise<void> => {
     const createResponse = await apiFetch(`/api/spaces/${task.archiveSpaceId}/files/archive-downloads`, {
-      method: 'POST',
+      method: 'POST', signal: runtime.session.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paths: task.relativePaths }),
     });
     if (!createResponse.ok) {
-      const errorMessage = await readErrorMessage(createResponse, t('fileOperations.downloadPrepareFailed'));
-      setArchiveTransferStatus(
-        task.transferId,
-        task.fallbackArchiveName,
-        { status: 'failed', failureReason: errorMessage },
-        'failed',
-        errorMessage,
-        task.archiveSpaceId,
-        task.relativePaths
-      );
-      throw new Error(errorMessage);
+      throw new Error(await readErrorMessage(createResponse, t('fileOperations.downloadPrepareFailed')));
     }
 
     const archiveJob = (await createResponse.json()) as ArchiveDownloadJobResponse;
-    const jobId = typeof archiveJob.jobId === 'string' ? archiveJob.jobId : '';
-    if (!jobId) {
-      const errorMessage = t('fileOperations.downloadPrepareFailed');
-      setArchiveTransferStatus(
-        task.transferId,
-        task.fallbackArchiveName,
-        { status: 'failed', failureReason: errorMessage },
-        'failed',
-        errorMessage,
-        task.archiveSpaceId,
-        task.relativePaths
-      );
-      throw new Error(errorMessage);
-    }
+    if (!archiveJob.jobId) throw new Error(t('fileOperations.downloadPrepareFailed'));
 
     await driveArchiveDownloadFlow({
       transferId: task.transferId,
@@ -274,40 +252,47 @@ export function useArchiveTransfers({
       notify: true,
       requestedPaths: task.relativePaths,
     });
-  }, [driveArchiveDownloadFlow, readErrorMessage, setArchiveTransferStatus, t]);
+  }, [runtime, driveArchiveDownloadFlow, readErrorMessage, t]);
 
   const pumpArchiveQueue = useCallback(function pumpArchiveQueue() {
-    while (activeArchiveTaskCountRef.current < MAX_ACTIVE_ARCHIVE_TASKS && archiveQueueRef.current.length > 0) {
-      const nextTask = archiveQueueRef.current.shift();
+    while (runtime.activeArchives < MAX_ACTIVE_ARCHIVE_TASKS && runtime.archiveQueue.length > 0) {
+      const nextTask = runtime.archiveQueue.shift();
       if (!nextTask) {
         return;
       }
 
-      activeArchiveTaskCountRef.current += 1;
+      runtime.activeArchives += 1;
       void runArchiveQueueTask(nextTask)
         .then(() => {
           nextTask.resolve();
         })
         .catch((error) => {
+          if (runtime.session.signal.aborted) {
+            nextTask.resolve();
+            return;
+          }
+          const reason = error instanceof Error ? error.message : t('fileOperations.downloadPrepareFailed');
+          setArchiveTransferStatus(nextTask.transferId, nextTask.fallbackArchiveName, {}, 'failed', reason,
+            nextTask.archiveSpaceId, nextTask.relativePaths);
           nextTask.reject(error);
         })
         .finally(() => {
-          activeArchiveTaskCountRef.current = Math.max(0, activeArchiveTaskCountRef.current - 1);
+          runtime.activeArchives = Math.max(0, runtime.activeArchives - 1);
           pumpArchiveQueue();
         });
     }
-  }, [runArchiveQueueTask]);
+  }, [runArchiveQueueTask, runtime, setArchiveTransferStatus, t]);
 
   const enqueueArchiveTask = useCallback((task: Omit<ArchiveQueueEntry, 'resolve' | 'reject'>): Promise<void> => {
     return new Promise((resolve, reject) => {
-      archiveQueueRef.current.push({
+      runtime.archiveQueue.push({
         ...task,
         resolve,
         reject,
       });
       pumpArchiveQueue();
     });
-  }, [pumpArchiveQueue]);
+  }, [runtime, pumpArchiveQueue]);
 
   const enqueueArchiveDownload = useCallback(async (relativePaths: string[], fallbackArchiveName: string) => {
     if (!selectedSpace) {
@@ -348,7 +333,7 @@ export function useArchiveTransfers({
         }
         const cancelResponse = await apiFetch(
           `/api/spaces/${activeArchiveTransfer.spaceId}/files/archive-downloads?jobId=${encodeURIComponent(archiveJobId)}`,
-          { method: 'DELETE' }
+          { method: 'DELETE', signal: runtime.session.signal }
         );
         if (!cancelResponse.ok) {
           const errorMessage = await readErrorMessage(cancelResponse, t('fileOperations.downloadPrepareFailed'));
@@ -367,15 +352,16 @@ export function useArchiveTransfers({
           activeArchiveTransfer.requestedPaths
         );
       })().catch((error: unknown) => {
+        if (runtime.session.signal.aborted) return;
         const errorMessage = error instanceof Error ? error.message : t('fileOperations.downloadPrepareFailed');
         message.error(errorMessage);
       });
       return true;
     }
 
-    const queuedArchiveIndex = archiveQueueRef.current.findIndex((task) => task.transferId === transferId);
+    const queuedArchiveIndex = runtime.archiveQueue.findIndex((task) => task.transferId === transferId);
     if (queuedArchiveIndex !== -1) {
-      const [queuedArchiveTask] = archiveQueueRef.current.splice(queuedArchiveIndex, 1);
+      const [queuedArchiveTask] = runtime.archiveQueue.splice(queuedArchiveIndex, 1);
       setArchiveTransferStatus(
         queuedArchiveTask.transferId,
         queuedArchiveTask.fallbackArchiveName,
@@ -390,14 +376,14 @@ export function useArchiveTransfers({
     }
 
     return false;
-  }, [message, readErrorMessage, setArchiveTransferStatus, t]);
+  }, [runtime, message, readErrorMessage, setArchiveTransferStatus, t]);
 
   const dismissArchiveTransfer = useCallback((transferId: string) => {
-    const archiveTaskIndex = archiveQueueRef.current.findIndex((task) => task.transferId === transferId);
+    const archiveTaskIndex = runtime.archiveQueue.findIndex((task) => task.transferId === transferId);
     if (archiveTaskIndex !== -1) {
-      archiveQueueRef.current.splice(archiveTaskIndex, 1);
+      runtime.archiveQueue.splice(archiveTaskIndex, 1);
     }
-  }, []);
+  }, [runtime]);
 
   const retryArchiveTransfer = useCallback((transferId: string) => {
     const transfer = useTransferCenterStore.getState().transfers.find((item) => item.id === transferId);
@@ -458,8 +444,13 @@ export function useArchiveTransfers({
       fallbackName: transfer.name,
       notify,
       requestedPaths: transfer.requestedPaths,
+    }).catch((error: unknown) => {
+      if (!runtime.session.signal.aborted) {
+        const reason = error instanceof Error ? error.message : t('fileOperations.downloadPrepareFailed');
+        setArchiveTransferStatus(transfer.id, transfer.name, { jobId: transfer.jobId }, 'failed', reason, transfer.spaceId, transfer.requestedPaths);
+      }
     });
-  }, [driveArchiveDownloadFlow]);
+  }, [driveArchiveDownloadFlow, runtime, setArchiveTransferStatus, t]);
 
   return {
     enqueueArchiveDownload,

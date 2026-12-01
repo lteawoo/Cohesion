@@ -182,6 +182,7 @@ const FolderContent: React.FC = () => {
     onFileUpload: handleFileUpload,
     selectedItems,
     currentPath: selectedPath,
+    spaceId: selectedSpace?.id,
   });
 
   const handleNavigate = useCallback((path: string, space = selectedSpace) => {

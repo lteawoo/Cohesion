@@ -5,13 +5,33 @@ import (
 	"encoding/base64"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/platform/web"
 )
+
+// A settings reload creates a new HTTP handler in the same process. The
+// shared store keeps existing tickets and their expiry cleanup together.
+type downloadTicketStore struct {
+	mu      sync.Mutex
+	byToken map[string]downloadTicket
+}
+
+func newDownloadTicketStore() *downloadTicketStore {
+	return &downloadTicketStore{byToken: make(map[string]downloadTicket)}
+}
+
+func (s *downloadTicketStore) cleanup(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanupLocked(now)
+}
 
 type downloadTicket struct {
 	Token          string
@@ -66,34 +86,36 @@ func (h *Handler) issueDownloadTicket(
 		ticket.Action = "file.download-ticket"
 	}
 
-	h.ticketMu.Lock()
-	defer h.ticketMu.Unlock()
-	h.cleanupExpiredDownloadTicketsLocked(now)
-	h.downloadTickets[token] = ticket
+	h.ticketStore.mu.Lock()
+	defer h.ticketStore.mu.Unlock()
+	h.ticketStore.cleanupLocked(now)
+	h.ticketStore.byToken[token] = ticket
 	return &ticket, nil
 }
 
-func (h *Handler) cleanupExpiredDownloadTicketsLocked(now time.Time) {
-	for token, ticket := range h.downloadTickets {
+func (s *downloadTicketStore) cleanupLocked(now time.Time) {
+	for token, ticket := range s.byToken {
 		if ticket.ExpiresAt.After(now) {
 			continue
 		}
-		delete(h.downloadTickets, token)
 		if ticket.RemoveAfterUse && ticket.FilePath != "" {
-			_ = os.Remove(ticket.FilePath)
+			if err := os.Remove(ticket.FilePath); err != nil && !os.IsNotExist(err) {
+				continue
+			}
 		}
+		delete(s.byToken, token)
 	}
 }
 
 func (h *Handler) getDownloadTicketForOwner(token string, owner string) (*downloadTicket, *web.Error) {
-	h.ticketMu.Lock()
-	defer h.ticketMu.Unlock()
+	h.ticketStore.mu.Lock()
+	defer h.ticketStore.mu.Unlock()
 
 	now := time.Now()
-	h.cleanupExpiredDownloadTicketsLocked(now)
+	h.ticketStore.cleanupLocked(now)
 
-	ticket, ok := h.downloadTickets[token]
-	if !ok {
+	ticket, ok := h.ticketStore.byToken[token]
+	if !ok || !ticket.ExpiresAt.After(now) {
 		return nil, &web.Error{Code: http.StatusNotFound, Message: "Download ticket not found"}
 	}
 	if ticket.Owner != owner {
@@ -127,7 +149,26 @@ func (h *Handler) handleDownloadByTicket(w http.ResponseWriter, r *http.Request)
 		}
 		return webErr
 	}
-	file, err := os.Open(ticket.FilePath)
+	if ticket.SpaceID == nil || h.accountService == nil {
+		return &web.Error{Code: 403, Message: "Download ticket access denied"}
+	}
+	if e := h.ensureSpacePermission(r, *ticket.SpaceID, account.PermissionRead); e != nil {
+		if e.Code == 403 {
+			h.recordDownloadTicketDeniedAudit(r, ticket)
+		}
+		return e
+	}
+	var file *os.File
+	var err error
+	if ticket.Action == "file.download-ticket" && !ticket.RemoveAfterUse {
+		data, e := h.getSpace(r, *ticket.SpaceID)
+		if e != nil {
+			return e
+		}
+		file, err = spaceTree(data.SpacePath).openFile(filepath.Clean(ticket.FilePath))
+	} else {
+		file, err = os.Open(ticket.FilePath)
+	}
 	if err != nil {
 		return storageAccessWebError(err, "Download file not found", "Failed to open download file")
 	}

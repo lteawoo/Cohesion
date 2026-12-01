@@ -38,13 +38,20 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 	folder := filepath.Clean(r.URL.Query().Get("folder"))
 	switch r.Method {
 	case http.MethodGet:
-		list, err := rt.store.FileRequests(ctx, claims.UserID, spaceID, folder)
+		var list []store.FileRequest
+		var err error
+		if r.URL.Query().Get("scope") == "space" {
+			list, err = rt.store.OwnerFileRequests(ctx, claims.UserID, spaceID)
+		} else {
+			list, err = rt.store.FileRequests(ctx, claims.UserID, spaceID, folder)
+		}
 		if err != nil {
 			return uploadIOError(err)
 		}
 		origin := config.PublicShareOrigin()
 		for i := range list {
 			list[i].PublicOrigin = origin
+			list[i].UnverifiedFolder = list[i].FolderID == ""
 		}
 		return writeJSON(w, 200, list)
 	case http.MethodPost:
@@ -67,7 +74,11 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 		if err != nil {
 			return &web.Error{Code: 400, Message: "Invalid request folder"}
 		}
+		folderID, err := requestDirectoryID(dir)
 		dir.Close()
+		if err != nil {
+			return &web.Error{Code: 409, Message: "Cannot identify the request folder on this filesystem", Err: err}
+		}
 		title := filepath.Base(folder)
 		if folder == "." {
 			title = space.SpaceName
@@ -76,7 +87,7 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 		if err != nil {
 			return uploadIOError(err)
 		}
-		link := &store.FileRequest{Owner: claims.UserID, SpaceID: spaceID, Root: root, Folder: folder, Token: token, Title: title, Expires: time.Now().AddDate(0, 0, req.Days).Unix(), ByteLimit: req.ByteLimit}
+		link := &store.FileRequest{Owner: claims.UserID, SpaceID: spaceID, Root: root, Folder: folder, FolderID: folderID, Token: token, Title: title, Expires: time.Now().AddDate(0, 0, req.Days).Unix(), ByteLimit: req.ByteLimit}
 		if err := rt.store.CreateFileRequest(ctx, link); err != nil {
 			return uploadIOError(err)
 		}
@@ -117,6 +128,13 @@ func (h *Handler) activeFileRequest(r *http.Request) (*store.FileRequest, *web.E
 	}
 	allowed, err := h.canReceiveFiles(r.Context(), f.Owner, f.SpaceID)
 	if err != nil || !allowed {
+		return nil, fileRequestUnavailable()
+	}
+	available, err := h.transferRuntime.checkRequestFolder(r.Context(), f)
+	if err != nil {
+		return nil, uploadIOError(err)
+	}
+	if !available {
 		return nil, fileRequestUnavailable()
 	}
 	return f, nil
@@ -204,7 +222,7 @@ func (h *Handler) handleFileDrop(w http.ResponseWriter, r *http.Request) *web.Er
 			return e
 		}
 	case http.MethodPut:
-		return h.completeUploadSession(w, r, u)
+		return h.completeUploadSession(w, r, u, f)
 	case http.MethodDelete:
 		if err := rt.closeUploadSession(ctx, u, ""); err != nil {
 			return uploadIOError(err)

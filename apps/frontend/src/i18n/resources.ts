@@ -26,6 +26,8 @@ export const koTranslations = {
   },
   fileRequest: {
     manage: "파일 요청",
+    folderIdentityError: "이 파일시스템에서 폴더를 식별할 수 없습니다. 안정적인 폴더 ID를 지원하는 볼륨을 선택하세요.",
+    unverifiedFolder: "기존 요청의 폴더를 확인할 수 없습니다. 원래 볼륨을 다시 연결하거나 이 요청을 닫으세요.",
     days: "유효 기간(일)",
     limit: "총 수신 한도(MiB)",
     create: "요청 링크 만들기",
@@ -226,6 +228,7 @@ export const koTranslations = {
     restartReconnectFailed: "재시작 요청은 접수되었지만 서버 재연결을 확인하지 못했습니다",
     restartSucceededOnPort: "서버가 포트 {{port}}에서 재시작되었습니다",
     restartReconnectSucceededOnPort: "서버가 포트 {{port}}에서 다시 연결되었습니다",
+    openRestartPort: "새 포트 {{port}}에서 설정 열기",
     restartRedirectingOnPort: "재시작 요청이 접수되었습니다. 포트 {{port}}로 이동합니다.",
     restartRequestFailed: "재시작 요청 실패: {{error}}",
     unknownError: "알 수 없는 오류",
@@ -421,6 +424,7 @@ export const koTranslations = {
     loadDetailFailed: "감사 로그 상세를 불러오지 못했습니다",
   },
   apiErrors: {
+    networkFailed: "네트워크 연결을 확인하고 다시 시도하세요.",
     authLoginFailed: "로그인에 실패했습니다",
     invalidCredentials: "아이디 또는 비밀번호가 올바르지 않습니다.",
     authUnauthorized: "인증되지 않은 요청입니다",
@@ -775,6 +779,8 @@ export const enTranslations = {
   },
   fileRequest: {
     manage: "File request",
+    folderIdentityError: "This filesystem cannot identify the folder. Choose a volume that supports stable directory IDs.",
+    unverifiedFolder: "The folder for this existing request could not be verified. Reconnect the original volume or close the request.",
     days: "Valid for (days)",
     limit: "Total limit (MiB)",
     create: "Create request link",
@@ -975,6 +981,7 @@ export const enTranslations = {
     restartReconnectFailed: "Restart request was accepted, but the server did not reconnect in time.",
     restartSucceededOnPort: "Server restarted on port {{port}}.",
     restartReconnectSucceededOnPort: "Server reconnected on port {{port}}.",
+    openRestartPort: "Open settings on the new port {{port}}",
     restartRedirectingOnPort: "Restart request accepted. Redirecting to port {{port}}.",
     restartRequestFailed: "Restart request failed: {{error}}",
     unknownError: "Unknown error",
@@ -1170,6 +1177,7 @@ export const enTranslations = {
     loadDetailFailed: "Failed to load audit log detail.",
   },
   apiErrors: {
+    networkFailed: "Check your network connection and try again.",
     authLoginFailed: "Login failed.",
     invalidCredentials: "Incorrect username or password.",
     authUnauthorized: "Unauthorized request.",

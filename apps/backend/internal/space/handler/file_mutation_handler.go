@@ -3,7 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
-	"io"
+
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,12 +59,12 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: new path is outside Space"}
 	}
 
-	if _, err := os.Stat(absPath); err != nil {
+	if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 		return storageAccessWebError(err, "File or directory not found", "Failed to access file")
 	}
 
 	if absPath != newAbsPath {
-		err = renameNoReplace(absPath, newAbsPath)
+		err = renameBetween(spaceTree(spaceData.SpacePath), absPath, spaceTree(spaceData.SpacePath), newAbsPath, false)
 	}
 	if err != nil {
 		h.recordSpaceAudit(r, audit.Event{
@@ -258,13 +258,11 @@ func (h *Handler) handleTrashList(w http.ResponseWriter, r *http.Request, spaceI
 	for _, item := range items {
 		absStoragePath, pathErr := resolveAbsPath(spaceData.SpacePath, item.StoragePath)
 		if pathErr != nil {
-			_ = h.trashService.DeleteTrashItem(r.Context(), item.ID)
 			continue
 		}
 
-		if _, statErr := os.Stat(absStoragePath); statErr != nil {
+		if _, statErr := spaceTree(spaceData.SpacePath).stat(absStoragePath); statErr != nil {
 			if os.IsNotExist(statErr) {
-				_ = h.trashService.DeleteTrashItem(r.Context(), item.ID)
 				continue
 			}
 			return storageAccessWebError(statErr, "", "Failed to inspect trash item")
@@ -335,6 +333,8 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 	skipped := make([]restoreSuccess, 0)
 	failed := make([]restoreFailed, 0)
 
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
 	for _, id := range req.IDs {
 		item, getErr := h.trashService.GetTrashItem(r.Context(), id)
 		if getErr != nil || item.SpaceID != spaceID {
@@ -344,7 +344,6 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 
 		absStoragePath, storagePathErr := resolveAbsPath(spaceData.SpacePath, item.StoragePath)
 		if storagePathErr != nil {
-			_ = h.trashService.DeleteTrashItem(r.Context(), item.ID)
 			failed = append(failed, restoreFailed{
 				ID:           item.ID,
 				OriginalPath: item.OriginalPath,
@@ -353,10 +352,9 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 			continue
 		}
 
-		storageInfo, storageStatErr := os.Stat(absStoragePath)
+		storageInfo, storageStatErr := spaceTree(spaceData.SpacePath).stat(absStoragePath)
 		if storageStatErr != nil {
 			if os.IsNotExist(storageStatErr) {
-				_ = h.trashService.DeleteTrashItem(r.Context(), item.ID)
 				failed = append(failed, restoreFailed{
 					ID:           item.ID,
 					OriginalPath: item.OriginalPath,
@@ -382,7 +380,11 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 			continue
 		}
 
-		if mkdirErr := os.MkdirAll(filepath.Dir(destAbsPath), 0o755); mkdirErr != nil {
+		restoreParent, mkdirErr := spaceTree(spaceData.SpacePath).openDir(filepath.Dir(destAbsPath), true)
+		if mkdirErr == nil {
+			restoreParent.Close()
+		}
+		if mkdirErr != nil {
 			failed = append(failed, restoreFailed{
 				ID:           item.ID,
 				OriginalPath: item.OriginalPath,
@@ -392,7 +394,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 		}
 
 		finalDestAbsPath := destAbsPath
-		if destInfo, destStatErr := os.Stat(destAbsPath); destStatErr == nil {
+		if destInfo, destStatErr := spaceTree(spaceData.SpacePath).stat(destAbsPath); destStatErr == nil {
 			if !hasConflictPolicy {
 				failed = append(failed, restoreFailed{
 					ID:           item.ID,
@@ -414,7 +416,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 					})
 					continue
 				}
-				if overwriteErr := moveWithDestinationSwap(absStoragePath, finalDestAbsPath); overwriteErr != nil {
+				if overwriteErr := renameBetween(spaceTree(spaceData.SpacePath), absStoragePath, spaceTree(spaceData.SpacePath), finalDestAbsPath, true); overwriteErr != nil {
 					failed = append(failed, restoreFailed{
 						ID:           item.ID,
 						OriginalPath: item.OriginalPath,
@@ -431,7 +433,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 				succeeded = append(succeeded, restoreSuccess{ID: item.ID, OriginalPath: item.OriginalPath})
 				continue
 			case uploadConflictPolicyRename:
-				renamedAbsPath, _, renameErr := resolveUploadRenamePath(destAbsPath)
+				renamedAbsPath, _, renameErr := resolveUploadRenamePath(spaceTree(spaceData.SpacePath), destAbsPath)
 				if renameErr != nil {
 					failed = append(failed, restoreFailed{
 						ID:           item.ID,
@@ -454,7 +456,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 			continue
 		}
 
-		if moveErr := os.Rename(absStoragePath, finalDestAbsPath); moveErr != nil {
+		if moveErr := renameBetween(spaceTree(spaceData.SpacePath), absStoragePath, spaceTree(spaceData.SpacePath), finalDestAbsPath, false); moveErr != nil {
 			failed = append(failed, restoreFailed{
 				ID:           item.ID,
 				OriginalPath: item.OriginalPath,
@@ -533,7 +535,7 @@ func (h *Handler) handleTrashDelete(w http.ResponseWriter, r *http.Request, spac
 			continue
 		}
 
-		if removeErr := os.RemoveAll(absStoragePath); removeErr != nil && !os.IsNotExist(removeErr) {
+		if removeErr := spaceTree(spaceData.SpacePath).removeAll(absStoragePath); removeErr != nil {
 			failed = append(failed, deleteFailed{ID: item.ID, Reason: safeFilesystemReason("Failed to delete trash file", removeErr)})
 			continue
 		}
@@ -589,7 +591,7 @@ func (h *Handler) handleTrashEmpty(w http.ResponseWriter, r *http.Request, space
 			continue
 		}
 
-		if removeErr := os.RemoveAll(absStoragePath); removeErr != nil && !os.IsNotExist(removeErr) {
+		if removeErr := spaceTree(spaceData.SpacePath).removeAll(absStoragePath); removeErr != nil {
 			failed = append(failed, emptyFailed{ID: item.ID, Reason: safeFilesystemReason("Failed to delete trash file", removeErr)})
 			continue
 		}
@@ -646,7 +648,7 @@ func (h *Handler) handleFileCreateFolder(w http.ResponseWriter, r *http.Request,
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
 	}
 
-	parentInfo, err := os.Stat(absParent)
+	parentInfo, err := spaceTree(spaceData.SpacePath).stat(absParent)
 	if err != nil {
 		return storageAccessWebError(err, "Parent directory not found", "Failed to access parent directory")
 	}
@@ -659,7 +661,7 @@ func (h *Handler) handleFileCreateFolder(w http.ResponseWriter, r *http.Request,
 	}
 
 	folderPath := filepath.Join(absParent, req.FolderName)
-	if _, err := os.Stat(folderPath); err == nil {
+	if _, err := spaceTree(spaceData.SpacePath).stat(folderPath); err == nil {
 		return &web.Error{Code: http.StatusConflict, Message: "Folder already exists"}
 	}
 
@@ -667,7 +669,7 @@ func (h *Handler) handleFileCreateFolder(w http.ResponseWriter, r *http.Request,
 		return webErr
 	}
 
-	if err := os.Mkdir(folderPath, 0o755); err != nil {
+	if err := spaceTree(spaceData.SpacePath).mkdir(folderPath); err != nil {
 		return storageOperationWebError(err, "Failed to create folder")
 	}
 	h.invalidateQuotaForSpaces(spaceID)
@@ -741,7 +743,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid destination path"}
 	}
 
-	destDirInfo, err := os.Stat(absDestDir)
+	destDirInfo, err := spaceTree(dstSpace.SpacePath).stat(absDestDir)
 	if err != nil {
 		return storageAccessWebError(err, "Destination directory not found", "Failed to access destination directory")
 	}
@@ -770,7 +772,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		srcInfo, err := os.Stat(absSrc)
+		srcInfo, err := spaceTree(srcSpace.SpacePath).stat(absSrc)
 		if err != nil {
 			if os.IsNotExist(err) {
 				failed = append(failed, moveResult{Path: relSrc, Reason: "Source not found"})
@@ -779,22 +781,20 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			}
 			continue
 		}
-		sourceSize, sizeErr := h.quotaService.CalculatePathSize(r.Context(), absSrc)
+		sourceSize, sizeErr := spaceTree(srcSpace.SpacePath).pathSize(r.Context(), absSrc)
 		if sizeErr != nil {
 			failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to evaluate source size", sizeErr)})
 			continue
 		}
 
-		cleanSrc := filepath.Clean(absSrc)
-		cleanDst := filepath.Clean(absDestDir)
-		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) {
+		if srcInfo.IsDir() && containsDirectory(srcInfo, absDestDir) {
 			failed = append(failed, moveResult{Path: relSrc, Reason: "Cannot move to a subdirectory of itself"})
 			continue
 		}
 
 		destPath := filepath.Join(absDestDir, filepath.Base(absSrc))
-		cleanDestPath := filepath.Clean(destPath)
-		if cleanSrc == cleanDestPath {
+		destinationInfo, _ := spaceTree(dstSpace.SpacePath).stat(destPath)
+		if filepath.Clean(absSrc) == filepath.Clean(destPath) || (destinationInfo != nil && os.SameFile(srcInfo, destinationInfo)) {
 			failed = append(failed, moveResult{
 				Path:   relSrc,
 				Reason: "Cannot move to the same destination",
@@ -808,7 +808,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			projectedDelta = 0
 		}
 
-		if destInfo, statErr := os.Stat(destPath); statErr == nil {
+		if destInfo, statErr := spaceTree(dstSpace.SpacePath).stat(destPath); statErr == nil {
 			if !hasConflictPolicy {
 				failed = append(failed, moveResult{
 					Path:   relSrc,
@@ -820,6 +820,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 
 			switch conflictPolicy {
 			case uploadConflictPolicyOverwrite:
+				if destInfo.IsDir() && containsDirectory(destInfo, filepath.Dir(absSrc)) {
+					failed = append(failed, moveResult{Path: relSrc, Reason: "Cannot overwrite an ancestor of the source"})
+					continue
+				}
 				if srcInfo.IsDir() != destInfo.IsDir() {
 					failed = append(failed, moveResult{
 						Path:   relSrc,
@@ -828,7 +832,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				existingSize, existingSizeErr := h.quotaService.CalculatePathSize(r.Context(), destPath)
+				existingSize, existingSizeErr := spaceTree(dstSpace.SpacePath).pathSize(r.Context(), destPath)
 				if existingSizeErr != nil {
 					failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to evaluate destination size", existingSizeErr)})
 					continue
@@ -842,7 +846,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				overwriteErr := moveWithDestinationSwap(absSrc, destPath)
+				overwriteErr := renameBetween(spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, true)
 				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 				if overwriteErr != nil {
 					failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
@@ -851,7 +855,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 				succeeded = append(succeeded, relSrc)
 				continue
 			case uploadConflictPolicyRename:
-				renamedPath, _, renameErr := resolveUploadRenamePath(destPath)
+				renamedPath, _, renameErr := resolveUploadRenamePath(spaceTree(dstSpace.SpacePath), destPath)
 				if renameErr != nil {
 					failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to resolve rename destination", renameErr)})
 					continue
@@ -875,7 +879,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		if err := os.Rename(absSrc, destPath); err != nil {
+		if err := renameBetween(spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false); err != nil {
 			failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to move", err)})
 		} else {
 			succeeded = append(succeeded, relSrc)
@@ -964,7 +968,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid destination path"}
 	}
 
-	destDirInfo, err := os.Stat(absDestDir)
+	destDirInfo, err := spaceTree(dstSpace.SpacePath).stat(absDestDir)
 	if err != nil {
 		return storageAccessWebError(err, "Destination directory not found", "Failed to access destination directory")
 	}
@@ -993,7 +997,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		sourceInfo, err := os.Stat(absSrc)
+		sourceInfo, err := spaceTree(srcSpace.SpacePath).stat(absSrc)
 		if err != nil {
 			if os.IsNotExist(err) {
 				failed = append(failed, copyResult{Path: relSrc, Reason: "Source not found"})
@@ -1002,22 +1006,20 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 			}
 			continue
 		}
-		sourceSize, sizeErr := h.quotaService.CalculatePathSize(r.Context(), absSrc)
+		sourceSize, sizeErr := spaceTree(srcSpace.SpacePath).pathSize(r.Context(), absSrc)
 		if sizeErr != nil {
 			failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to evaluate source size", sizeErr)})
 			continue
 		}
 
-		cleanSrc := filepath.Clean(absSrc)
-		cleanDst := filepath.Clean(absDestDir)
-		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) {
+		if sourceInfo.IsDir() && containsDirectory(sourceInfo, absDestDir) {
 			failed = append(failed, copyResult{Path: relSrc, Reason: "Cannot copy to a subdirectory of itself"})
 			continue
 		}
 
 		destPath := filepath.Join(absDestDir, filepath.Base(absSrc))
-		cleanDestPath := filepath.Clean(destPath)
-		if cleanSrc == cleanDestPath {
+		destinationInfo, _ := spaceTree(dstSpace.SpacePath).stat(destPath)
+		if filepath.Clean(absSrc) == filepath.Clean(destPath) || (destinationInfo != nil && os.SameFile(sourceInfo, destinationInfo)) {
 			failed = append(failed, copyResult{
 				Path:   relSrc,
 				Reason: "Cannot copy to the same destination",
@@ -1027,7 +1029,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 		}
 
 		projectedDelta := sourceSize
-		if destInfo, statErr := os.Stat(destPath); statErr == nil {
+		if destInfo, statErr := spaceTree(dstSpace.SpacePath).stat(destPath); statErr == nil {
 			if !hasConflictPolicy {
 				failed = append(failed, copyResult{
 					Path:   relSrc,
@@ -1039,6 +1041,10 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 
 			switch conflictPolicy {
 			case uploadConflictPolicyOverwrite:
+				if destInfo.IsDir() && containsDirectory(destInfo, filepath.Dir(absSrc)) {
+					failed = append(failed, copyResult{Path: relSrc, Reason: "Cannot overwrite an ancestor of the source"})
+					continue
+				}
 				if sourceInfo.IsDir() != destInfo.IsDir() {
 					failed = append(failed, copyResult{
 						Path:   relSrc,
@@ -1047,7 +1053,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				existingSize, existingSizeErr := h.quotaService.CalculatePathSize(r.Context(), destPath)
+				existingSize, existingSizeErr := spaceTree(dstSpace.SpacePath).pathSize(r.Context(), destPath)
 				if existingSizeErr != nil {
 					failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to evaluate destination size", existingSizeErr)})
 					continue
@@ -1061,7 +1067,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				overwriteErr := copyWithDestinationSwap(absSrc, destPath, sourceInfo.IsDir())
+				overwriteErr := copyBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, true)
 				h.invalidateQuotaForSpaces(dstSpaceID)
 				if overwriteErr != nil {
 					failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
@@ -1070,7 +1076,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 				succeeded = append(succeeded, relSrc)
 				continue
 			case uploadConflictPolicyRename:
-				renamedPath, _, renameErr := resolveUploadRenamePath(destPath)
+				renamedPath, _, renameErr := resolveUploadRenamePath(spaceTree(dstSpace.SpacePath), destPath)
 				if renameErr != nil {
 					failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to resolve rename destination", renameErr)})
 					continue
@@ -1094,12 +1100,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		var copyErr error
-		if sourceInfo.IsDir() {
-			copyErr = copyDir(absSrc, destPath)
-		} else {
-			copyErr = copyFile(absSrc, destPath)
-		}
+		copyErr := copyBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false)
 		h.invalidateQuotaForSpaces(dstSpaceID)
 		if copyErr != nil {
 			failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to copy", copyErr)})
@@ -1135,59 +1136,5 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 			"toSpaceId":   dstSpaceID,
 		},
 	}, spaceID)
-	return nil
-}
-
-func copyFile(src, dst string) error {
-	sourceFile, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer sourceFile.Close()
-
-	destFile, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer destFile.Close()
-
-	if _, err = io.Copy(destFile, sourceFile); err != nil {
-		return err
-	}
-
-	sourceInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	return os.Chmod(dst, sourceInfo.Mode())
-}
-
-func copyDir(src, dst string) error {
-	srcInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dst, srcInfo.Mode()); err != nil {
-		return err
-	}
-
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		srcPath := filepath.Join(src, entry.Name())
-		dstPath := filepath.Join(dst, entry.Name())
-		if entry.IsDir() {
-			if err := copyDir(srcPath, dstPath); err != nil {
-				return err
-			}
-		} else {
-			if err := copyFile(srcPath, dstPath); err != nil {
-				return err
-			}
-		}
-	}
 	return nil
 }

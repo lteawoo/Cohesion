@@ -35,9 +35,21 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := installSearchIndex(ctx, db); err != nil {
 		return err
 	}
+	if err := migrateSearchFoldedName(ctx, db); err != nil {
+		return err
+	}
 	// Install the foreign keys after legacy migrations that replace the space table.
 	if _, err := db.ExecContext(ctx, fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
+	}
+	hasFolderID, err := tableHasColumn(ctx, db, "file_requests", "folder_id")
+	if err != nil {
+		return err
+	}
+	if !hasFolderID {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE file_requests ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
 	}
 	hasManifest, err := tableHasColumn(ctx, db, "download_links", "manifest")
 	if err != nil || hasManifest {
@@ -70,6 +82,25 @@ func installSearchIndex(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	if _, err := tx.ExecContext(ctx, searchIndexDDL); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func migrateSearchFoldedName(ctx context.Context, db *sql.DB) error {
+	has, err := tableHasColumn(ctx, db, "file_search_index", "folded_name")
+	if err != nil || has {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "ALTER TABLE file_search_index ADD COLUMN folded_name TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE file_search_index_state SET dirty=1"); err != nil {
 		return err
 	}
 	return tx.Commit()

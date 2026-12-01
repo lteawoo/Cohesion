@@ -12,6 +12,7 @@ interface SpaceStore {
   error: Error | null;
 
   fetchSpaces: () => Promise<void>;
+  clearSpaces: () => void;
   setSelectedSpace: (space: Space | undefined) => void;
   createSpace: (name: string, path: string) => Promise<void>;
   validateSpaceRoot: (path: string) => Promise<SpaceRootValidationResult>;
@@ -40,6 +41,11 @@ export const useSpaceStore = create<SpaceStore>((set, get) => ({
   selectedSpace: undefined,
   isLoading: false,
   error: null,
+
+  clearSpaces: () => {
+    latestListRequest++;
+    set({ spaces: [], selectedSpace: undefined, isLoading: false, error: null });
+  },
 
   fetchSpaces: async () => {
     const request = ++latestListRequest;

@@ -25,7 +25,7 @@ func (r *TransferRuntime) lockSession(id string) func() {
 	return lock.Unlock
 }
 
-func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, u *store.UploadSession) *web.Error {
+func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, u *store.UploadSession, link *store.FileRequest) *web.Error {
 	if u.Offset != u.Size {
 		return &web.Error{Code: 409, Message: "Upload is incomplete"}
 	}
@@ -49,6 +49,12 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		return storageOperationWebError(err, "Cannot access upload directory")
 	}
 	defer dir.Close()
+	if link != nil {
+		id, err := requestDirectoryID(dir)
+		if err != nil || id != link.FolderID {
+			return fileRequestUnavailable()
+		}
+	}
 	ctx := r.Context()
 	h.invalidateQuotaForSpaces(u.SpaceID)
 	if u.Destination == "" {
@@ -71,7 +77,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	temp := uploadStagePrefix + u.ID
-	rt.quota.TrackUploadStage(filepath.Join(u.Root, u.Path, temp))
+	rt.quota.TrackUploadStage(filepath.Join(dir.Name(), temp))
 	if !u.PublishReady {
 		if err := copyForPublication(dir, temp, u); err != nil {
 			return storageOperationWebError(err, "Cannot prepare uploaded file")
@@ -114,7 +120,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 				if err := dir.Remove(temp); err != nil {
 					return uploadIOError(err)
 				}
-				rt.quota.ForgetUploadStage(filepath.Join(u.Root, u.Path, temp))
+				rt.quota.ForgetUploadStage(filepath.Join(dir.Name(), temp))
 				return &web.Error{Code: 409, Message: "Retry submission"}
 			}
 			if err != nil {
@@ -140,7 +146,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 			if err := dir.Remove(temp); err != nil {
 				return uploadIOError(err)
 			}
-			rt.quota.ForgetUploadStage(filepath.Join(u.Root, u.Path, temp))
+			rt.quota.ForgetUploadStage(filepath.Join(dir.Name(), temp))
 			if err := rt.store.SaveSession(ctx, u); err != nil {
 				return uploadIOError(err)
 			}
@@ -155,7 +161,15 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size-existingBytes, u.ID); e != nil {
 			return e
 		}
-		if err := dir.Rename(temp, u.Destination); err != nil {
+		if u.Policy == "overwrite" {
+			err = dir.Rename(temp, u.Destination)
+		} else {
+			err = renameChild(dir, temp, dir, u.Destination)
+		}
+		if errors.Is(err, os.ErrExist) {
+			return &web.Error{Code: 409, Message: "File already exists"}
+		}
+		if err != nil {
 			return storageOperationWebError(err, "Cannot publish uploaded file")
 		}
 		h.invalidateQuotaForSpaces(u.SpaceID)
@@ -266,7 +280,7 @@ func (rt *TransferRuntime) closeUploadSession(ctx context.Context, u *store.Uplo
 		if status == "" && u.PublishReady && errors.Is(err, os.ErrNotExist) && matchesPublishedFile(dir, u) {
 			status = "uploaded"
 		}
-		rt.quota.ForgetUploadStage(filepath.Join(u.Root, u.Path, temp))
+		rt.quota.ForgetUploadStage(filepath.Join(dir.Name(), temp))
 	}
 	if err := rt.store.CloseSession(ctx, u, status, sessionExpiry()); err != nil {
 		return err
@@ -293,7 +307,10 @@ func (rt *TransferRuntime) restoreUploadSessions(ctx context.Context) error {
 		}
 		rt.quota.TrackUploadStage(u.Stage)
 		if u.Destination != "" {
-			rt.quota.TrackUploadStage(filepath.Join(u.Root, u.Path, uploadStagePrefix+id))
+			if dir, err := openUploadDir(u); err == nil {
+				rt.quota.TrackUploadStage(filepath.Join(dir.Name(), uploadStagePrefix+id))
+				dir.Close()
+			}
 		}
 	}
 	return rt.expireUploadSessions(ctx)
@@ -323,6 +340,9 @@ func (rt *TransferRuntime) expireUploadSessions(ctx context.Context) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			log.Warn().Err(err).Msg("failed to clean up expired upload session")
 		}
+	}
+	if err := rt.store.DeleteInactiveFileRequests(ctx, now); err != nil {
+		return err
 	}
 	return rt.store.ExpireReceipts(ctx, now)
 }

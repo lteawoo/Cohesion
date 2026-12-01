@@ -20,7 +20,11 @@ type fakeQuotaSpaceStore struct {
 }
 
 func (f *fakeQuotaSpaceStore) GetAll(ctx context.Context) ([]*space.Space, error) {
-	return nil, errors.New("not implemented")
+	items := make([]*space.Space, 0, len(f.spacesByID))
+	for _, item := range f.spacesByID {
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 func (f *fakeQuotaSpaceStore) GetByName(ctx context.Context, name string) (*space.Space, error) {

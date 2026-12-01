@@ -2,8 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 
@@ -13,12 +15,13 @@ import (
 )
 
 type spaceUsageResponse struct {
-	SpaceID    int64  `json:"spaceId"`
-	SpaceName  string `json:"spaceName"`
-	UsedBytes  int64  `json:"usedBytes"`
-	QuotaBytes *int64 `json:"quotaBytes,omitempty"`
-	OverQuota  bool   `json:"overQuota"`
-	ScannedAt  string `json:"scannedAt"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+	SpaceID     int64  `json:"spaceId"`
+	SpaceName   string `json:"spaceName"`
+	UsedBytes   int64  `json:"usedBytes"`
+	QuotaBytes  *int64 `json:"quotaBytes,omitempty"`
+	OverQuota   bool   `json:"overQuota"`
+	ScannedAt   string `json:"scannedAt"`
 }
 
 func (h *Handler) handleSpaceUsage(w http.ResponseWriter, r *http.Request) *web.Error {
@@ -48,6 +51,11 @@ func (h *Handler) handleSpaceUsage(w http.ResponseWriter, r *http.Request) *web.
 
 		usage, usageErr := h.quotaService.GetSpaceUsage(r.Context(), item.ID)
 		if usageErr != nil {
+			var pathErr *os.PathError
+			if errors.As(usageErr, &pathErr) {
+				items = append(items, spaceUsageResponse{SpaceID: item.ID, SpaceName: item.SpaceName, QuotaBytes: item.QuotaBytes, Unavailable: true})
+				continue
+			}
 			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to get space usage", Err: usageErr}
 		}
 

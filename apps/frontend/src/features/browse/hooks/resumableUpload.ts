@@ -31,9 +31,9 @@ async function sessionResponse(response: Response): Promise<SessionResponse> {
   return response.json();
 }
 
-export async function cancelSession(item: UploadTransferItem): Promise<UploadResult | undefined> {
+export async function cancelSession(item: UploadTransferItem, signal: AbortSignal): Promise<UploadResult | undefined> {
   if (!item.resume?.sessionId) return;
-  const response = await apiFetch(sessionUrl(item), { method: 'DELETE' });
+  const response = await apiFetch(sessionUrl(item), { method: 'DELETE', signal });
   if (response.status === 404 || response.status === 204) return;
   const result = await sessionResponse(response);
   if (result.status !== 'active') return { status: result.status, filename: result.filename ?? item.name };
@@ -52,6 +52,7 @@ export async function sendResumableUpload(
   }));
   if (state.status !== 'active') return { status: state.status, filename: state.filename ?? file.name };
   if (!state.id || !Number.isSafeInteger(state.offset) || state.offset < 0 || state.offset > file.size) throw new Error('Invalid upload session');
+  signal.throwIfAborted();
   const active = { ...item, resume: { ...resume, sessionId: state.id } };
   useTransferCenterStore.getState().upsertTransfer(active);
   const activeUrl = sessionUrl(active);

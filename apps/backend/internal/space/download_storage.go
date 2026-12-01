@@ -34,6 +34,17 @@ func (s *Service) OverlapsDownloadStorage(path string) (bool, error) {
 	if s.downloadStorage == "" {
 		return false, nil
 	}
+	// Known ancestors and descendants remain reserved even if resolving an
+	// inaccessible directory fails (for example while a volume is offline).
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false, err
+	}
+	for _, pair := range [][2]string{{abs, s.downloadStorage}, {s.downloadStorage, abs}} {
+		if rel, err := filepath.Rel(pair[0], pair[1]); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			return true, nil
+		}
+	}
 	a, err := canonicalStoragePath(path)
 	if err != nil {
 		return false, err

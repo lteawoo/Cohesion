@@ -104,7 +104,7 @@ func (h *Handler) handleSearchFiles(w http.ResponseWriter, r *http.Request) *web
 	}
 
 	if h.searchIndexer != nil {
-		indexedResults, err := h.searchIndexer.Search(r.Context(), readableSpaceIDs, queryLower)
+		indexedResults, err := h.searchIndexer.Search(r.Context(), readableSpaceIDs, queryLower, limit+1)
 		if err != nil {
 			return &web.Error{
 				Code:    http.StatusInternalServerError,

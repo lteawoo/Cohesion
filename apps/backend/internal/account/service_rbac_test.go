@@ -167,3 +167,91 @@ func TestReplaceRolePermissions_DeniesEmptySystemRole(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestMigratePreservesSelectedRoleGrants(t *testing.T) {
+	svc, db := setupRBACService(t)
+	defer db.Close()
+	ctx := t.Context()
+	for _, role := range []string{"admin", "user"} {
+		if err := svc.ReplaceRolePermissions(ctx, role, []string{"profile.read"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"admin", "user"} {
+		got, err := svc.GetRolePermissionKeys(ctx, role)
+		if err != nil || len(got) != 1 || got[0] != "profile.read" {
+			t.Errorf("role %s after migration: %v, %v", role, got, err)
+		}
+	}
+}
+
+func TestStoreChecksRoleReferencesAtWrite(t *testing.T) {
+	svc, db := setupRBACService(t)
+	defer db.Close()
+	ctx := t.Context()
+	st := store.NewStore(db)
+	if _, err := svc.CreateRole(ctx, "operators", "Operators"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := st.CreateUser(ctx, &account.CreateUserRequest{Username: "operator", Nickname: "Operator", Role: "operators"}, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteRole(ctx, "operators"); err == nil {
+		t.Fatal("deleted an assigned role")
+	}
+	active := account.RoleUser
+	if _, err := st.UpdateUser(ctx, user.ID, &account.UpdateUserRequest{Role: &active}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteRole(ctx, "operators"); err != nil {
+		t.Fatal(err)
+	}
+	old := account.Role("operators")
+	if _, err := st.UpdateUser(ctx, user.ID, &account.UpdateUserRequest{Role: &old}, nil); err == nil {
+		t.Fatal("assigned a deleted role")
+	}
+	if _, err := st.CreateUser(ctx, &account.CreateUserRequest{Username: "another", Nickname: "Another", Role: old}, "fixture"); err == nil {
+		t.Fatal("created a user with a deleted role")
+	}
+}
+
+func TestInitialAdministratorStoreSerializesSetup(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "initial.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewStore(db)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, name := range []string{"operator-one", "operator-two"} {
+		go func() {
+			<-start
+			_, err := st.CreateInitialAdmin(ctx, &account.CreateUserRequest{Username: name, Nickname: name}, "fixture")
+			results <- err
+		}()
+	}
+	close(start)
+	ok, done := 0, 0
+	for range 2 {
+		switch err := <-results; {
+		case err == nil:
+			ok++
+		case errors.Is(err, account.ErrInitialSetupCompleted):
+			done++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if ok != 1 || done != 1 {
+		t.Fatalf("inserted %d, already completed %d", ok, done)
+	}
+}

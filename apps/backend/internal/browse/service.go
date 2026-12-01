@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"taeu.kr/cohesion/internal/platform/fsops"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -209,7 +210,29 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 		return nil, fmt.Errorf("fail to read directory: %w", err)
 	}
 
-	var files []FileInfo
+	return listEntries(isOnlyDir, cleanPath, entries, os.DirEntry.Info), nil
+}
+
+func (s *Service) ListSpaceDirectory(root, path string) ([]FileInfo, error) {
+	dir, err := fsops.OpenDir(root, path, false)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	file, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	entries, err := file.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	return listEntries(false, path, entries, func(entry os.DirEntry) (os.FileInfo, error) { return dir.Lstat(entry.Name()) }), nil
+}
+
+func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error)) []FileInfo {
+	files := make([]FileInfo, 0, len(entries))
 
 	for _, entry := range entries {
 		// 숨김 파일/폴더는 제외
@@ -222,7 +245,7 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 			continue
 		}
 
-		info, err := entry.Info()
+		info, err := stat(entry)
 		var size int64
 		var modTime time.Time
 		if err == nil {
@@ -253,5 +276,5 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 		return files[i].Name < files[j].Name
 	})
 
-	return files, nil
+	return files
 }
