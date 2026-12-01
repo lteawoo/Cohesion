@@ -187,6 +187,15 @@ export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: Spac
               <div className="space-nav-folder" onFocus={revealFocusedFolder}>
                 {selectedPath && (
                   <>
+                    <button
+                      type="button"
+                      className="space-nav-row"
+                      aria-label={t("mainSider.parentFolder", { name: parentName || space.space_name })}
+                      onClick={(event) => selectFolder(event, parentPath, space)}
+                    >
+                      <span className="space-nav-icon space-nav-parent-icon" aria-hidden="true">..</span>
+                      <bdi className="space-nav-label">{parentName || space.space_name}</bdi>
+                    </button>
                     <div
                       className="space-nav-row space-nav-current"
                       ref={currentFolderRef}
@@ -198,15 +207,6 @@ export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: Spac
                       <FolderOpenOutlined className="space-nav-icon" aria-hidden="true" />
                       <bdi className="space-nav-label">{currentName}</bdi>
                     </div>
-                    <button
-                      type="button"
-                      className="space-nav-row"
-                      aria-label={t("mainSider.parentFolder", { name: parentName || space.space_name })}
-                      onClick={(event) => selectFolder(event, parentPath, space)}
-                    >
-                      <span className="space-nav-icon space-nav-parent-icon" aria-hidden="true">..</span>
-                      <bdi className="space-nav-label">{parentName || space.space_name}</bdi>
-                    </button>
                   </>
                 )}
                 {isLoading && childFolders.length === 0 && (

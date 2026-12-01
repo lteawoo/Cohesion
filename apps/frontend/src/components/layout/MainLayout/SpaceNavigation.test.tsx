@@ -30,18 +30,43 @@ describe("SpaceNavigation", () => {
     });
   });
 
-  it("shows every space and only the selected folder's parent and immediate folders", () => {
+  it("shows the parent, current folder and immediate child folders in document order", async () => {
+    const user = userEvent.setup();
     const view = render(<SpaceNavigation isBrowsing onSelect={vi.fn()} />);
 
+    const parent = view.getByRole("button", { name: `상위 폴더: ${parentName}` });
     const current = view.getByRole("group", { name: `현재 폴더: ${currentName}` });
+    const child = view.getByRole("button", { name: childName });
+    expect(parent.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(current.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(current.getAttribute("aria-current")).toBe("location");
     expect(view.getByRole("button", { name: alpha.space_name })).toBeTruthy();
-    expect(view.getByRole("button", { name: `상위 폴더: ${parentName}` }).textContent)
-      .toBe(`..${parentName}`);
-    expect(view.getByRole("button", { name: childName })).toBeTruthy();
+    expect(parent.textContent).toBe(`..${parentName}`);
     expect(view.getByRole("button", { name: beta.space_name })).toBeTruthy();
     expect(view.queryByText("File.txt")).toBeNull();
     expect(view.queryByRole("button", { name: /스페이스 관리/ })).toBeNull();
+
+    current.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(child);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(parent);
+  });
+
+  it("uses the space title as the current location at the root and opens its child by name", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    useBrowseStore.setState({ selectedPath: "", content: [{ ...createNode(childName), path: childName }] });
+    const view = render(<SpaceNavigation isBrowsing onSelect={onSelect} />);
+
+    const root = view.getByRole("button", { name: alpha.space_name });
+    const child = view.getByRole("button", { name: childName });
+    expect(root.getAttribute("aria-current")).toBe("location");
+    expect(root.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(view.queryByRole("group", { name: /현재 폴더/ })).toBeNull();
+    expect(view.queryByRole("button", { name: /상위 폴더/ })).toBeNull();
+    await user.click(child);
+    expect(onSelect).toHaveBeenCalledWith(childName, alpha);
   });
 
   it("navigates one level at a time and restores keyboard focus as folder rows change", async () => {
@@ -55,7 +80,7 @@ describe("SpaceNavigation", () => {
     expect(document.activeElement).toBe(view.getByRole("group", { name: `현재 폴더: ${childName}` }));
 
     for (const name of [currentName, parentName, alpha.space_name]) {
-      await user.tab();
+      await user.tab({ shift: true });
       expect(document.activeElement).toBe(view.getByRole("button", { name: `상위 폴더: ${name}` }));
       await user.keyboard(" ");
     }
