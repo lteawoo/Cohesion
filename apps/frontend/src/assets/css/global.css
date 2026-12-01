@@ -367,6 +367,19 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
   overflow: auto;
 }
 
+/* Cover scrolled rows in the padding above the pinned space header. */
+.layout-sider-body:has(> nav > .space-nav-list)::before {
+  content: "";
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 8px;
+  margin: -8px 1px 0;
+  background: var(--ant-color-bg-container);
+  pointer-events: none;
+}
+
 .layout-sider-footer {
   flex: 0 0 auto;
   padding: 8px;
