@@ -85,6 +85,7 @@ const ServerSettings = () => {
   const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [restartDestination, setRestartDestination] = useState<URL | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const canWriteServerSettings = user?.permissions?.includes('server.config.write') ?? false;
@@ -146,6 +147,7 @@ const ServerSettings = () => {
           return;
         }
 
+        setRestartDestination(null);
         setRestarting(true);
         try {
           // 먼저 저장
@@ -172,8 +174,9 @@ const ServerSettings = () => {
           const currentPort = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
           const newPort = restartResponse.newPort;
           // A reverse proxy may keep serving the public origin on a different port.
-          const directPortChange = !isDev && currentPort !== newPort
-            && window.location.protocol === 'http:' && currentPort === firstServerPort.current;
+          const canTryNewPort = !isDev && currentPort !== newPort
+            && window.location.protocol === 'http:' && parsePortValue(newPort) !== null;
+          const directPortChange = canTryNewPort && currentPort === firstServerPort.current;
           const sameOrigin = await waitForReconnect(directPortChange ? 3 : undefined);
           if (sameOrigin) {
             message.success({ content: t('serverSettings.restartReconnectSucceeded'), key: 'restart' });
@@ -188,6 +191,11 @@ const ServerSettings = () => {
             destination.port = newPort;
             setTimeout(() => window.location.assign(destination.href), 1000);
           } else {
+            if (canTryNewPort) {
+              const destination = new URL(window.location.href);
+              destination.port = newPort;
+              setRestartDestination(destination);
+            }
             message.error({ content: t('serverSettings.restartReconnectFailed'), key: 'restart' });
           }
         } catch (error) {
@@ -238,6 +246,11 @@ const ServerSettings = () => {
   return (
     <Space vertical size="small" className="settings-section">
       <SettingSectionHeader title={t('serverSettings.sectionTitle')} subtitle={t('serverSettings.sectionSubtitle')} />
+      {restartDestination && (
+        <a href={restartDestination.href}>
+          {t('serverSettings.openRestartPort', { port: restartDestination.port || '80' })}
+        </a>
+      )}
 
       <Alert
         title={t('serverSettings.restartRequired')}
