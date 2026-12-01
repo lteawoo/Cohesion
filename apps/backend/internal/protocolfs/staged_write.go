@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -98,7 +99,7 @@ func (e *Entry) Stage(ctx context.Context) (*StagedWrite, error) {
 		return nil, err
 	}
 	stage := &StagedWrite{ctx: ctx, entry: &entry, name: name, path: stagePath, writes: writes, initial: initial, baseSize: size}
-	if err := parent.Mkdir(name, 0700); err != nil {
+	if err := makePrivateStage(parent, name); err != nil {
 		writes.forget(stagePath)
 		parent.Close()
 		return nil, err
@@ -118,6 +119,15 @@ func checkStagingParent(parent *os.Root) error {
 	}
 	defer dir.Close()
 	return fsops.CheckStagingParent(dir)
+}
+
+func makePrivateStage(parent *os.Root, name string) error {
+	dir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return fsops.MakePrivateStagingDir(dir, name)
 }
 
 func (s *StagedWrite) Original() os.FileInfo { return s.initial["."] }
@@ -208,7 +218,10 @@ func (s *StagedWrite) Finish() error {
 			return err
 		}
 	}
-	if err := s.prepareFileMetadata(); err != nil {
+	if err := s.preparePublicationMetadata(); err != nil {
+		return err
+	}
+	if err := s.ctx.Err(); err != nil {
 		return err
 	}
 	source := &Path{Dir: s.dir, Name: stagePayload}
@@ -231,8 +244,9 @@ func (s *StagedWrite) Finish() error {
 	return nil
 }
 
-func (s *StagedWrite) prepareFileMetadata() error {
-	if s.topFileMode == nil {
+func (s *StagedWrite) preparePublicationMetadata() error {
+	restoreCollectionACL := s.topFileMode == nil && runtime.GOOS == "windows"
+	if s.topFileMode == nil && !restoreCollectionACL {
 		return nil
 	}
 	parent := s.entry.Dir
@@ -257,12 +271,21 @@ func (s *StagedWrite) prepareFileMetadata() error {
 	if err != nil {
 		return err
 	}
+	removeTemplate := func() { s.writes.finishCleanup(path, parent.Remove(template)) }
+	if restoreCollectionACL {
+		if err := parent.Mkdir(template, 0700); err != nil {
+			s.writes.forget(path)
+			return err
+		}
+		defer removeTemplate()
+		return fsops.RestoreCollectionInheritance(sourceDir, template, stagedDir, stagePayload)
+	}
 	file, err := parent.OpenFile(template, os.O_WRONLY|os.O_CREATE|os.O_EXCL, *s.topFileMode)
 	if err != nil {
 		s.writes.forget(path)
 		return err
 	}
-	defer func() { s.writes.finishCleanup(path, parent.Remove(template)) }()
+	defer removeTemplate()
 	if err := file.Close(); err != nil {
 		return err
 	}
@@ -413,6 +436,9 @@ func (s *StagedWrite) replaceCollection(source *Path) error {
 	previous := &Path{Dir: s.dir, Name: stagePrevious}
 	if err := target.rename(previous, false); err != nil {
 		return err
+	}
+	if err := s.ctx.Err(); err != nil {
+		return errors.Join(err, previous.rename(target, false))
 	}
 	if err := source.rename(target, false); err != nil {
 		return errors.Join(err, previous.rename(target, false))

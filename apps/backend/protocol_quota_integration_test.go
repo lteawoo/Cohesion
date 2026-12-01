@@ -379,10 +379,90 @@ func TestProtocolClientsQuota(t *testing.T) {
 		assertMissingProtocolFile(t, sp.SpacePath, "restricted/new.txt")
 		assertProtocolStagesClean(t, db, sp.SpacePath)
 	})
+
+	t.Run("Windows pending data ACL and destination inheritance", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("Windows DACL fixture")
+		}
+		sp := newSpace(t, "NTFS", 25, map[string]string{"private.txt": "old", "src/a.txt": "data"})
+		acl := func(path string, args ...string) string {
+			t.Helper()
+			output, err := exec.Command("icacls.exe", append([]string{path}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("icacls %s failed: %v %s", path, err, output)
+			}
+			return string(output)
+		}
+		identity, err := exec.Command("whoami.exe").Output()
+		must(t, err)
+		acl(sp.SpacePath, "/grant", "*S-1-1-0:(OI)(CI)(RX)")
+		const everyoneACE = "Everyone:"
+		if !strings.Contains(acl(sp.SpacePath), everyoneACE) {
+			t.Fatal("test parent lacks public read access")
+		}
+		private := filepath.Join(sp.SpacePath, "private.txt")
+		acl(private, "/inheritance:r", "/grant:r", strings.TrimSpace(string(identity))+":(F)")
+		if strings.Contains(acl(private), everyoneACE) {
+			t.Fatal("test original should have restricted access")
+		}
+
+		read, write := io.Pipe()
+		defer write.Close()
+		req, err := http.NewRequest(http.MethodPut, httpServer.URL+"/dav/NTFS/private.txt", read)
+		must(t, err)
+		req.SetBasicAuth(username, password)
+		type result struct {
+			status int
+			err    error
+		}
+		done := make(chan result, 1)
+		go func() {
+			resp, err := client.Do(req)
+			if err != nil {
+				done <- result{err: err}
+				return
+			}
+			resp.Body.Close()
+			done <- result{status: resp.StatusCode}
+		}()
+		_, err = write.Write([]byte("new"))
+		must(t, err)
+		payload := awaitProtocolStage(t, sp.SpacePath)
+		if stageACL := acl(payload); strings.Contains(stageACL, everyoneACE) {
+			t.Fatalf("pending payload inherited public read access: %s", stageACL)
+		}
+		assertProtocolFile(t, sp.SpacePath, "private.txt", "old")
+		must(t, write.Close())
+		outcome := <-done
+		must(t, outcome.err)
+		if outcome.status != http.StatusCreated {
+			t.Fatalf("staged PUT status=%d", outcome.status)
+		}
+		if observed := acl(private); strings.Contains(observed, everyoneACE) {
+			t.Fatalf("existing destination became public: %s", observed)
+		}
+		assertProtocolFile(t, sp.SpacePath, "private.txt", "new")
+
+		status, body := request(t, http.MethodPut, "/dav/NTFS/public.txt", strings.NewReader("public"), nil)
+		if status != http.StatusCreated {
+			t.Fatalf("new file PUT status=%d: %s", status, body)
+		}
+		status, body = request(t, "COPY", "/dav/NTFS/src", nil, map[string]string{"Destination": "/dav/NTFS/dst"})
+		if status != http.StatusCreated {
+			t.Fatalf("new collection COPY status=%d: %s", status, body)
+		}
+		for _, path := range []string{"public.txt", "dst", "dst/a.txt"} {
+			if observed := acl(filepath.Join(sp.SpacePath, path)); !strings.Contains(observed, everyoneACE) {
+				t.Fatalf("missing ordinary inherited access on %s: %s", path, observed)
+			}
+		}
+		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "data")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
 	assertProtocolStagesClean(t, db, dir)
 }
 
-func awaitProtocolStage(t *testing.T, directory string) {
+func awaitProtocolStage(t *testing.T, directory string) string {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -390,12 +470,13 @@ func awaitProtocolStage(t *testing.T, directory string) {
 		must(t, err)
 		for _, stage := range stages {
 			if stat, err := os.Stat(stage); err == nil && stat.Size() > 0 {
-				return
+				return stage
 			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("client did not write to a protocol stage")
+	return ""
 }
 
 func must(t *testing.T, err error) {
