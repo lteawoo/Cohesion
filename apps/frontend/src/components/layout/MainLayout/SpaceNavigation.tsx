@@ -3,7 +3,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Dropdown } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent, Ref } from "react";
+import type { FocusEvent, MouseEvent, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { Space } from "@/features/space/types";
 import { useBrowseStore } from "@/stores/browseStore";
@@ -22,6 +22,20 @@ interface SpaceHeaderProps {
   isCurrentRoot: boolean;
   onSelect: () => void;
   onDelete?: (space: Space) => void;
+}
+
+function revealFocusedFolder({ currentTarget, target }: FocusEvent<HTMLDivElement>) {
+  const header = currentTarget.previousElementSibling;
+  const scrollArea = currentTarget.closest(".layout-sider-body");
+  if (!header || !scrollArea) return;
+
+  window.requestAnimationFrame(() => {
+    if (target !== document.activeElement) return;
+
+    // A row behind the sticky header can still count as visible to the browser.
+    const covered = header.getBoundingClientRect().bottom - target.getBoundingClientRect().top;
+    if (covered > 0) scrollArea.scrollTop -= Math.ceil(covered);
+  });
 }
 
 function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, onDelete }: SpaceHeaderProps) {
@@ -170,7 +184,7 @@ export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: Spac
               onDelete={onDelete}
             />
             {isActive && (
-              <div className="space-nav-folder" onFocus={(event) => event.target.scrollIntoView?.({ block: "nearest" })}>
+              <div className="space-nav-folder" onFocus={revealFocusedFolder}>
                 {selectedPath && (
                   <>
                     <div
