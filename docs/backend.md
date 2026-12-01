@@ -153,6 +153,10 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 | `POST …/upload-sessions?id={id}` | 전체 수신을 확인하고 파일을 게시한다. 대상 이름 충돌 시 같은 세션에 `conflictPolicy=rename\|overwrite\|skip`을 지정해 재시도할 수 있다. |
 | `DELETE …/upload-sessions?id={id}` | 수신을 취소하고 임시 파일과 예약을 회수한다. |
 
+## 스페이스별 파일 쓰기 권한
+
+`GET /api/spaces`는 각 스페이스에 `can_write_files`를 반환한다. 계정 역할에 `file.write`가 있고 스페이스에 쓰기 권한이 있으면 참이다. 파일 복사와 이동은 원본과 대상 스페이스 모두에 이 권한이 필요하다.
+
 ## 비로그인 파일 요청
 
 쓰기 권한이 있는 계정은 `/api/spaces/{spaceId}/files/file-requests?folder={path}`에서 자신이 만든 활성 링크를 조회하거나 생성한다. 생성 본문은 `days`(1~365일)와 `byteLimit`(바이트)이다. 같은 경로에 `DELETE`와 `id`를 보내면 링크가 닫힌다.

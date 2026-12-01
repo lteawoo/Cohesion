@@ -23,6 +23,13 @@ function getRequestUrl(input: RequestInfo | URL): string {
   return '';
 }
 
+function refreshDeniedSpaceAccess(response: Response, url: string): Response {
+  if (response.status === 403 && /\/api\/spaces\/\d+\//.test(url)) {
+    window.dispatchEvent(new Event('cohesion:space-access-denied'));
+  }
+  return response;
+}
+
 function isAuthBypassPath(url: string): boolean {
   return (
     url.includes('/api/auth/login') ||
@@ -82,7 +89,7 @@ export async function apiFetch(
     if (response.ok) {
       redirectedToLogin = false;
     }
-    return response;
+    return refreshDeniedSpaceAccess(response, requestUrl);
   }
 
   const refreshed = await attemptRefreshToken();
@@ -97,7 +104,7 @@ export async function apiFetch(
   } else {
     redirectedToLogin = false;
   }
-  return response;
+  return refreshDeniedSpaceAccess(response, requestUrl);
 }
 
 function getRequestTarget(input: RequestInfo | URL): string {
@@ -208,7 +215,7 @@ export async function apiUpload(
     if (response.ok) {
       redirectedToLogin = false;
     }
-    return response;
+    return refreshDeniedSpaceAccess(response, requestUrl);
   }
 
   const refreshed = await attemptRefreshToken();
@@ -223,5 +230,5 @@ export async function apiUpload(
   } else {
     redirectedToLogin = false;
   }
-  return response;
+  return refreshDeniedSpaceAccess(response, requestUrl);
 }

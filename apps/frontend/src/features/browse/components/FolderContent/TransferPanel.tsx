@@ -20,6 +20,7 @@ import {
   isClearableTransferStatus,
   useTransferCenterStore,
 } from '@/stores/transferCenterStore';
+import { useSpaceStore } from '@/stores/spaceStore';
 import type { BrowserTransferItem } from '@/stores/transferCenterStore';
 
 interface TransferPanelProps {
@@ -162,7 +163,8 @@ function TransferRow({
   const { t } = useTranslation();
   const label = getTransferLabel(transfer, t);
   const statusText = getTransferStatusText(transfer, t);
-  const canResume = transfer.kind === 'upload' && Boolean(transfer.resume) && transfer.status === 'failed';
+  const canWriteDestination = useSpaceStore(state => state.spaces.some(space => space.id === transfer.spaceId && space.can_write_files));
+  const canResume = canWriteDestination && transfer.kind === 'upload' && Boolean(transfer.resume) && transfer.status === 'failed';
   const canCancel = canResume || (
     (transfer.kind === 'upload' && (transfer.status === 'queued' || transfer.status === 'uploading'))
     || (transfer.kind === 'archive' && (transfer.status === 'queued' || transfer.status === 'running'))

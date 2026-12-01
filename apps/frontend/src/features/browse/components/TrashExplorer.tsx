@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Empty, Radio, Space as AntSpace, Table, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { DeleteOutlined, FolderFilled, RollbackOutlined } from '@ant-design/icons';
@@ -105,15 +105,25 @@ const TrashExplorer: React.FC = () => {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
 
-  const spaces = useSpaceStore((state) => state.spaces);
+  const allSpaces = useSpaceStore((state) => state.spaces);
+  const spaces = useMemo(() => allSpaces.filter(space => space.can_write_files), [allSpaces]);
+  const writableSpaceIds = spaces.map(space => space.id).join(',');
+  const confirmDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
+  const conflictDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
+  useEffect(() => () => {
+    conflictDialog.current?.destroy();
+    confirmDialog.current?.destroy();
+  }, [writableSpaceIds]);
   const selectedPath = useBrowseStore((state) => state.selectedPath);
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
   const fetchSpaceContents = useBrowseStore((state) => state.fetchSpaceContents);
 
-  const [items, setItems] = useState<GlobalTrashItem[]>([]);
+  const [loadedItems, setItems] = useState<GlobalTrashItem[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
+
+  const items = useMemo(() => loadedItems.filter(item => spaces.some(space => space.id === item.spaceId)), [loadedItems, spaces]);
 
   const selectedItems = useMemo(() => {
     if (selectedRowKeys.length === 0) {
@@ -254,7 +264,8 @@ const TrashExplorer: React.FC = () => {
         resolve(value);
       };
 
-      modal.confirm({
+      conflictDialog.current = modal.confirm({
+        afterClose: () => settle(null),
         title: t('trashExplorer.conflictPolicyTitle'),
         content: (
           <AntSpace direction="vertical" size={12} style={{ width: '100%' }}>
@@ -296,7 +307,7 @@ const TrashExplorer: React.FC = () => {
       return;
     }
 
-    modal.confirm({
+    confirmDialog.current = modal.confirm({
       title: t('folderContent.restoreConfirmTitle'),
       content: t('folderContent.restoreConfirmContent', { count: selectedItems.length }),
       okText: t('folderContent.restore'),
@@ -394,7 +405,7 @@ const TrashExplorer: React.FC = () => {
       return;
     }
 
-    modal.confirm({
+    confirmDialog.current = modal.confirm({
       title: t('folderContent.permanentDeleteConfirmTitle'),
       content: t('folderContent.permanentDeleteConfirmContent', { count: selectedItems.length }),
       okText: t('folderContent.permanentDelete'),
@@ -443,7 +454,7 @@ const TrashExplorer: React.FC = () => {
       return;
     }
 
-    modal.confirm({
+    confirmDialog.current = modal.confirm({
       title: t('folderContent.emptyTrashConfirmTitle'),
       content: t('folderContent.emptyTrashConfirmContent', { count: items.length }),
       okText: t('folderContent.emptyTrash'),
@@ -555,7 +566,7 @@ const TrashExplorer: React.FC = () => {
         <Typography.Title level={5} style={{ margin: 0 }}>
           {t('trashExplorer.title')}
         </Typography.Title>
-        <AntSpace wrap>
+        {spaces.length > 0 && <AntSpace wrap>
           <Button icon={<RollbackOutlined />} onClick={handleRestoreConfirm} disabled={selectedItems.length === 0 || loading || processing}>
             {t('trashExplorer.restore')}
           </Button>
@@ -565,7 +576,7 @@ const TrashExplorer: React.FC = () => {
           <Button danger onClick={handleEmptyConfirm} disabled={items.length === 0 || loading || processing}>
             {t('trashExplorer.empty')}
           </Button>
-        </AntSpace>
+        </AntSpace>}
       </div>
 
       <div style={{ minHeight: 0, flex: 1 }}>

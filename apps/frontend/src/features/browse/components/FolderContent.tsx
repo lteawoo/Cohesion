@@ -28,7 +28,7 @@ import CreateFolderModal from './FolderContent/CreateFolderModal';
 import TrashModal from './FolderContent/TrashModal';
 import UploadOverlay from './FolderContent/UploadOverlay';
 import BoxSelectionOverlay from './FolderContent/BoxSelectionOverlay';
-import { useAuth } from '@/features/auth/useAuth';
+import { useContextMenuStore } from '@/stores/contextMenuStore';
 import BottomSheet from '@/components/common/BottomSheet';
 import { useTranslation } from 'react-i18next';
 
@@ -57,13 +57,11 @@ const FolderContent: React.FC = () => {
     ? locationState.fromSearchQuery.trim()
     : '';
   const searchModeHelpText = t('folderContent.searchHint');
-  const { user } = useAuth();
-  const permissions = user?.permissions ?? [];
-  const canWriteFiles = !isSearchMode && permissions.includes('file.write');
 
   // Store selectors
   const selectedPath = useBrowseStore((state) => state.selectedPath);
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
+  const canWriteFiles = !isSearchMode && selectedSpace?.can_write_files === true;
   const content = useBrowseStore((state) => state.content);
   const isLoading = useBrowseStore((state) => state.isLoading);
   const browseError = useBrowseStore((state) => state.error);
@@ -110,7 +108,10 @@ const FolderContent: React.FC = () => {
 
   // Modal management
   const { modals, openModal, closeModal, updateModalData } = useModalManager();
-  const prevNavRef = useRef<{ path: string; spaceId?: number }>({ path: '', spaceId: undefined });
+  // Context menus keep callbacks outside React. Discard them when their source changes.
+  useLayoutEffect(() => () => useContextMenuStore.getState().closeContextMenu(),
+    [selectedSpace?.id, selectedPath, canWriteFiles, canManageLinks]);
+  const prevNavRef = useRef({ path: selectedPath, spaceId: selectedSpace?.id, canWriteFiles });
 
   // Custom hooks
   const { selectedItems, handleItemClick, setSelection, clearSelection } = useFileSelection();
@@ -256,8 +257,8 @@ const FolderContent: React.FC = () => {
       onDownload: (path: string) => {
         void handleBulkDownload([path]);
       },
-      onCopy: () => openModal('destination', { mode: 'copy', sources: Array.from(selectedItems) }),
-      onMove: () => openModal('destination', { mode: 'move', sources: Array.from(selectedItems) }),
+      onCopy: (sources) => openModal('destination', { mode: 'copy', sources }),
+      onMove: (sources) => openModal('destination', { mode: 'move', sources }),
       onRename: (record: FileNode) => {
         openModal('rename', { record, newName: record.name });
       },
@@ -273,21 +274,24 @@ const FolderContent: React.FC = () => {
       useBrowseStore.getState().fetchSpaceContents(selectedSpace.id, selectedPath);
     }
 
-    const currentNav = { path: selectedPath, spaceId: selectedSpace?.id };
+    const currentNav = { path: selectedPath, spaceId: selectedSpace?.id, canWriteFiles };
     const prevNav = prevNavRef.current;
     const hasNavigated = prevNav.path !== currentNav.path || prevNav.spaceId !== currentNav.spaceId;
 
-    // 이동/복사 모달이 열려 있을 때는 selection을 유지해야 source 목록이 안정적으로 유지됨
-    if (hasNavigated && !modals.destination.visible) {
+    if (hasNavigated || prevNav.canWriteFiles !== canWriteFiles) {
       // Effect 내부의 동기 setState 호출을 피하고 다음 프레임에 반영
       requestAnimationFrame(() => {
         setDownloadLinks(null);
+        setFileRequestOpen(false);
+        closeModal('destination');
+        closeModal('rename');
+        closeModal('createFolder');
         handleClearSelection();
       });
     }
 
     prevNavRef.current = currentNav;
-  }, [selectedPath, selectedSpace, handleClearSelection, isSearchMode, modals.destination.visible]);
+  }, [selectedPath, selectedSpace, handleClearSelection, isSearchMode, canWriteFiles, closeModal]);
 
   const handleNavigateSearch = useCallback((query: string) => {
     navigate(`/search?q=${encodeURIComponent(query)}`);
@@ -326,7 +330,7 @@ const FolderContent: React.FC = () => {
     handleTrashDeleteConfirm,
     handleTrashEmptyConfirm,
   } = useTrashModalManager({
-    selectedSpace,
+    selectedSpace: canWriteFiles ? selectedSpace : undefined,
     isSearchMode,
     trashOpenRequest,
     clearTrashOpenRequest,
@@ -844,14 +848,14 @@ const FolderContent: React.FC = () => {
       {canManageLinks && downloadLinks && downloadLinks.spaceId === selectedSpace?.id && (
         <DownloadLinkManager key={JSON.stringify(downloadLinks)} {...downloadLinks} onClose={() => setDownloadLinks(null)} />
       )}
-      {fileRequestOpen && selectedSpace && <FileRequestManager key={selectedSpace.id + selectedPath} spaceId={selectedSpace.id} folder={selectedPath} onClose={() => setFileRequestOpen(false)} />}
-      <input
+      {fileRequestOpen && canWriteFiles && selectedSpace && <FileRequestManager key={selectedSpace.id + selectedPath} spaceId={selectedSpace.id} folder={selectedPath} onClose={() => setFileRequestOpen(false)} />}
+      {canWriteFiles && <input
         ref={fileInputRef}
         type="file"
         multiple
         style={{ display: 'none' }}
         onChange={handleFileSelect}
-      />
+      />}
 
       <div style={{ height: topRowSlotHeight }}>
         {showMobileSelectionBar ? (
@@ -1173,6 +1177,7 @@ const FolderContent: React.FC = () => {
                 onFolderDragLeave={handleFolderDragLeave}
                 onFolderDrop={handleFolderDrop}
                 itemsRef={itemsRef}
+                disableDrop={!canWriteFiles}
                 disableDraggable={isSearchMode || isSelecting || isTouchInteraction || !canWriteFiles}
                 renderName={isSearchMode ? renderSearchName : undefined}
                 renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
@@ -1258,7 +1263,7 @@ const FolderContent: React.FC = () => {
       </div>
 
       <RenameModal
-        visible={modals.rename.visible}
+        visible={canWriteFiles && modals.rename.visible}
         initialName={modals.rename.data.newName}
         onConfirm={handleRenameConfirm}
         onCancel={() => {
@@ -1269,7 +1274,7 @@ const FolderContent: React.FC = () => {
       />
 
       <CreateFolderModal
-        visible={modals.createFolder.visible}
+        visible={canWriteFiles && modals.createFolder.visible}
         folderName={modals.createFolder.data.folderName}
         onConfirm={handleCreateFolderConfirm}
         onCancel={() => {
@@ -1280,7 +1285,7 @@ const FolderContent: React.FC = () => {
       />
 
       <DestinationPickerModal
-        visible={modals.destination.visible}
+        visible={canWriteFiles && modals.destination.visible}
         mode={modals.destination.data.mode}
         sourceCount={modals.destination.data.sources.length}
         sources={modals.destination.data.sources}
@@ -1291,7 +1296,7 @@ const FolderContent: React.FC = () => {
       />
 
       <TrashModal
-        open={isTrashModalOpen}
+        open={canWriteFiles && isTrashModalOpen}
         spaceName={selectedSpace?.space_name}
         items={trashItems}
         selectedIds={selectedTrashIds}

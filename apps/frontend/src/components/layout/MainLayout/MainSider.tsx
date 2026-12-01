@@ -32,6 +32,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
   const { user } = useAuth();
   const canWriteSpaces = (user?.permissions ?? []).includes("space.write");
   const [isOpen, setIsOpen] = useState(false);
+  const canOpenTrash = useSpaceStore(state => state.spaces.some(space => space.can_write_files));
   const deleteSpaceAction = useSpaceStore((state) => state.deleteSpace);
   const selectedPath = useBrowseStore((state) => state.selectedPath);
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
@@ -127,7 +128,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
           isSearchMode={isSearchMode}
           bypassSameSelectionGuard={isSearchMode || isTrashMode}
         />
-        <Tree.DirectoryTree
+        {canOpenTrash && <Tree.DirectoryTree
           className="folder-tree layout-sider-tree-action"
           selectable
           selectedKeys={trashTreeSelectedKeys}
@@ -152,7 +153,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
           onSelect={() => handleOpenTrash()}
           expandAction={false}
           showIcon={false}
-        />
+        />}
       </SidePanelShell>
     </>
   );

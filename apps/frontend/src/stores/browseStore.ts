@@ -41,7 +41,9 @@ interface BrowseStore {
   clearContent: () => void;
 }
 
-export const useBrowseStore = create<BrowseStore>((set) => ({
+let latestDirectoryRequest = 0;
+
+export const useBrowseStore = create<BrowseStore>((set, get) => ({
   selectedPath: '',
   selectedSpace: undefined,
   content: [],
@@ -54,8 +56,13 @@ export const useBrowseStore = create<BrowseStore>((set) => ({
   setPath: (path: string, space?: Space) => {
     set((state) => {
       const nextSpace = space !== undefined ? space : state.selectedSpace;
+      const nextPath = nextSpace ? normalizeRelativePath(path) : path;
+      if (nextSpace?.id === state.selectedSpace?.id && nextPath === state.selectedPath) return {};
+      latestDirectoryRequest++;
       return {
-        selectedPath: nextSpace ? normalizeRelativePath(path) : path,
+        content: [],
+        error: null,
+        selectedPath: nextPath,
         selectedSpace: nextSpace,
       };
     });
@@ -69,7 +76,9 @@ export const useBrowseStore = create<BrowseStore>((set) => ({
 
       const nextSelectedSpace = spaces.find((space) => space.id === state.selectedSpace?.id);
       if (!nextSelectedSpace) {
+        latestDirectoryRequest++;
         return {
+          isLoading: false,
           content: [],
           selectedPath: '',
           selectedSpace: undefined,
@@ -109,6 +118,9 @@ export const useBrowseStore = create<BrowseStore>((set) => ({
   },
 
   fetchSpaceContents: async (spaceId: number, relativePath: string) => {
+    const current = get();
+    if (current.selectedSpace && (current.selectedSpace.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath))) return;
+    const request = ++latestDirectoryRequest;
     set({ isLoading: true, error: null });
     try {
       const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(relativePath)}`;
@@ -118,15 +130,16 @@ export const useBrowseStore = create<BrowseStore>((set) => ({
       }
       const data: FileNode[] = await response.json();
 
-      // Space 정보는 ID로 확정 (매칭 불필요!)
+      if (request !== latestDirectoryRequest) return;
       const space = useSpaceStore.getState().spaces.find(s => s.id === spaceId);
 
       set({
-        content: data,
+        content: space ? data : [],
         isLoading: false,
         selectedSpace: space,
       });
     } catch (e) {
+      if (request !== latestDirectoryRequest) return;
       set({
         error: normalizeBrowseError(e, {
           fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
@@ -169,6 +182,7 @@ export const useBrowseStore = create<BrowseStore>((set) => ({
   },
 
   clearContent: () => {
-    set({ content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null });
+    latestDirectoryRequest++;
+    set({ isLoading: false, content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null });
   },
 }));

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => {
     selectedSpace: null as { id: number } | null,
   };
   const spaceState = {
+    spaces: [{ id: 1, can_write_files: false }],
     deleteSpace,
   };
 
@@ -129,6 +130,7 @@ describe('MainSider space write policy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.permissionsState.permissions = [];
+    h.spaceState.spaces[0].can_write_files = false;
     h.browseState.selectedPath = '/';
     h.browseState.selectedSpace = null;
   });
@@ -151,14 +153,14 @@ describe('MainSider space write policy', () => {
 
   it('hides add-space action and keeps modal closed without space.write', async () => {
     h.permissionsState.permissions = ['space.read'];
-    const user = userEvent.setup();
-
     const view = render(<MainSider />);
 
     expect(view.queryByRole('button', { name: 'mainSider.addSpace' })).toBeNull();
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
 
-    await user.click(view.getByTestId('trash-entry'));
-    expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
+    expect(view.queryByTestId('trash-entry')).toBeNull();
+    h.spaceState.spaces[0].can_write_files = true;
+    view.rerender(<MainSider />);
+    expect(view.getByTestId('trash-entry')).toBeTruthy();
   });
 });

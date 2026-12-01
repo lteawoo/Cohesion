@@ -21,7 +21,7 @@ const h = vi.hoisted(() => {
   const transferItems: Array<{ id: string; kind: 'upload' | 'archive'; name: string; status: string }> = [];
   const locationPathState = { pathname: '/browse' };
   const breakpointState = { lg: true };
-  const selectedSpace = { id: 1, name: 'Workspace' };
+  const selectedSpace = { id: 1, name: 'Workspace', can_write_files: false };
   const contentItems = [
     {
       name: 'docs',
@@ -87,7 +87,8 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({
     t: (key: string) => key,
   }),
@@ -255,7 +256,7 @@ vi.mock('../hooks/useTrashModalManager', () => ({
 }));
 
 vi.mock('./FolderContent/FolderContentToolbar', () => ({
-  default: () => <div data-testid="toolbar" />,
+  default: ({ canUpload }: { canUpload: boolean }) => <div data-testid="toolbar" data-upload={canUpload} />,
 }));
 
 vi.mock('./FolderContent/FolderContentTable', () => ({
@@ -370,6 +371,7 @@ describe('FolderContent activation behavior', () => {
     vi.clearAllMocks();
     h.transferItems.length = 0;
     useTransferCenterStore.getState().reset();
+    h.selectedSpace.can_write_files = false;
     h.storeState.content = h.contentItems;
     h.storeState.error = null;
     h.storeState.isLoading = false;
@@ -384,6 +386,19 @@ describe('FolderContent activation behavior', () => {
     h.searchModeState.canLoadMore = false;
     setMobileLayout(false);
     setTouchSupport(false);
+  });
+
+  it('enables writes only for the selected space and removes the file picker on revocation', () => {
+    const view = render(<FolderContent />);
+    expect(view.getByTestId('toolbar').getAttribute('data-upload')).toBe('false');
+    expect(view.container.querySelector('input[type=file]')).toBeNull();
+    h.selectedSpace.can_write_files = true;
+    view.rerender(<FolderContent />);
+    expect(view.getByTestId('toolbar').getAttribute('data-upload')).toBe('true');
+    expect(view.container.querySelector('input[type=file]')).toBeTruthy();
+    h.selectedSpace.can_write_files = false;
+    view.rerender(<FolderContent />);
+    expect(view.container.querySelector('input[type=file]')).toBeNull();
   });
 
   it('keeps the transfer center available in an empty destination', () => {

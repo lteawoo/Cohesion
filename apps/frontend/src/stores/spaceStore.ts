@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import type { Space, SpaceRootValidationResult } from '@/features/space/types';
 import { apiFetch } from '@/api/client';
 import { toApiError } from '@/api/error';
@@ -32,6 +33,8 @@ function reconcileSelectedSpace(spaces: Space[], selectedSpace: Space | undefine
   return spaces.find((space) => space.id === selectedSpace.id);
 }
 
+let latestListRequest = 0;
+
 export const useSpaceStore = create<SpaceStore>((set, get) => ({
   spaces: [],
   selectedSpace: undefined,
@@ -39,19 +42,26 @@ export const useSpaceStore = create<SpaceStore>((set, get) => ({
   error: null,
 
   fetchSpaces: async () => {
+    const request = ++latestListRequest;
     set({ isLoading: true, error: null });
     try {
       const response = await apiFetch('/api/spaces');
       if (!response.ok) {
+        if (request === latestListRequest && (response.status === 401 || response.status === 403)) {
+          set({ spaces: [], selectedSpace: undefined });
+        }
         throw await toApiError(response, i18n.t('storeErrors.loadSpaceListFailed'));
       }
       const data: Space[] = await response.json();
-      set((state) => ({
-        spaces: data,
-        selectedSpace: reconcileSelectedSpace(data, state.selectedSpace),
-        isLoading: false,
-      }));
+      if (request !== latestListRequest) return;
+      set((state) => {
+        // Keep the expanded tree and current folder when a background refresh finds no changes.
+        const unchanged = data.length === state.spaces.length && data.every((space, i) => shallow(space, state.spaces[i]));
+        const spaces = unchanged ? state.spaces : data;
+        return { spaces, selectedSpace: reconcileSelectedSpace(spaces, state.selectedSpace), isLoading: false };
+      });
     } catch (e) {
+      if (request !== latestListRequest) return;
       set({ error: normalizeUnknownError(e, i18n.t('storeErrors.loadSpaceListFailed')), isLoading: false });
     }
   },
