@@ -223,7 +223,7 @@ func copyWindowsFileAttributes(dir uintptr, name string, old, next windows.ByHan
 func preserveWindowsSecurity(source, staged windows.Handle, dir uintptr, name string) error {
 	old, err := windows.GetSecurityInfo(source, windows.SE_FILE_OBJECT, accessSecurity)
 	if err != nil {
-		return err
+		return fmt.Errorf("read original file security descriptor: %w", err)
 	}
 	want := old.String()
 	if want == "" {
@@ -231,7 +231,7 @@ func preserveWindowsSecurity(source, staged windows.Handle, dir uintptr, name st
 	}
 	next, err := windows.GetSecurityInfo(staged, windows.SE_FILE_OBJECT, accessSecurity)
 	if err != nil {
-		return err
+		return fmt.Errorf("read staged file security descriptor: %w", err)
 	}
 	if want != next.String() {
 		if err := setWindowsSecurity(dir, name, old, next); err != nil {
@@ -239,7 +239,7 @@ func preserveWindowsSecurity(source, staged windows.Handle, dir uintptr, name st
 		}
 		actual, err := windows.GetSecurityInfo(staged, windows.SE_FILE_OBJECT, accessSecurity)
 		if err != nil {
-			return err
+			return fmt.Errorf("verify staged file security descriptor: %w", err)
 		}
 		if actual.String() != want {
 			return fmt.Errorf("access descriptor could not be preserved: %w", errors.ErrUnsupported)
@@ -247,7 +247,7 @@ func preserveWindowsSecurity(source, staged windows.Handle, dir uintptr, name st
 	}
 	latest, err := windows.GetSecurityInfo(source, windows.SE_FILE_OBJECT, accessSecurity)
 	if err != nil {
-		return err
+		return fmt.Errorf("recheck original file security descriptor: %w", err)
 	}
 	if latest.String() != want {
 		return fmt.Errorf("original access descriptor changed: %w", windows.ERROR_RETRY)
@@ -286,7 +286,7 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 	} else {
 		security |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
 	}
-	access := uint32(windows.WRITE_DAC)
+	access := uint32(windows.WRITE_DAC | windows.FILE_READ_ATTRIBUTES)
 	if !owner.Equals(nextOwner) {
 		access |= windows.WRITE_OWNER
 		security |= windows.OWNER_SECURITY_INFORMATION
@@ -297,8 +297,11 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 	}
 	staged, _, err := openMetadataFile(dir, name, access)
 	if err != nil {
-		return err
+		return fmt.Errorf("open staged file to apply security descriptor: %w", err)
 	}
 	defer windows.CloseHandle(staged)
-	return windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, security, owner, group, dacl, nil)
+	if err := windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, security, owner, group, dacl, nil); err != nil {
+		return fmt.Errorf("apply staged file security descriptor: %w", err)
+	}
+	return nil
 }
