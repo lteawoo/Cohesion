@@ -17,7 +17,6 @@ import (
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
-	"taeu.kr/cohesion/internal/platform/logging"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
 )
@@ -75,13 +74,13 @@ func numberedUploadName(base string, index int) string {
 	return fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(base, ext), index, ext)
 }
 
-func resolveUploadRenamePath(destPath string) (string, string, error) {
+func resolveUploadRenamePath(tree spaceTree, destPath string) (string, string, error) {
 	dir := filepath.Dir(destPath)
 	base := filepath.Base(destPath)
 	for i := 1; ; i++ {
 		candidateName := numberedUploadName(base, i)
 		candidatePath := filepath.Join(dir, candidateName)
-		if _, err := os.Stat(candidatePath); err == nil {
+		if _, err := tree.stat(candidatePath); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
 			return "", "", err
@@ -90,114 +89,21 @@ func resolveUploadRenamePath(destPath string) (string, string, error) {
 	}
 }
 
-func resolveUniqueSiblingPath(destPath, purpose string) (string, error) {
-	dir := filepath.Dir(destPath)
-	base := filepath.Base(destPath)
-
-	for i := 1; ; i++ {
-		candidatePath := filepath.Join(dir, fmt.Sprintf(".%s.cohesion-%s-%d", base, purpose, i))
-		if _, err := os.Stat(candidatePath); err == nil {
-			continue
-		} else if !os.IsNotExist(err) {
-			return "", err
-		}
-		return candidatePath, nil
-	}
-}
-
-func moveWithDestinationSwap(srcPath, destPath string) error {
-	backupPath, err := resolveUniqueSiblingPath(destPath, "bak")
-	if err != nil {
-		return fmt.Errorf("failed to allocate backup path: %w", err)
-	}
-
-	if err := os.Rename(destPath, backupPath); err != nil {
-		return fmt.Errorf("failed to backup destination: %w", err)
-	}
-
-	if err := os.Rename(srcPath, destPath); err != nil {
-		if restoreErr := os.Rename(backupPath, destPath); restoreErr != nil {
-			return fmt.Errorf("failed to move source: %v; additionally failed to restore destination backup %q: %v", err, backupPath, restoreErr)
-		}
-		return err
-	}
-
-	if removeErr := os.RemoveAll(backupPath); removeErr != nil {
-		logging.Event(log.Warn(), logging.ComponentStorage, "warn.storage.cleanup_failed").
-			Str("operation", "move-overwrite-backup-cleanup").
-			Str("path", backupPath).
-			Err(removeErr).
-			Msg("cleanup failed")
-	}
-
-	return nil
-}
-
-func copyWithDestinationSwap(srcPath, destPath string, isDir bool) error {
-	stagedPath, err := resolveUniqueSiblingPath(destPath, "stage")
-	if err != nil {
-		return fmt.Errorf("failed to allocate staging path: %w", err)
-	}
-
-	var copyErr error
-	if isDir {
-		copyErr = copyDir(srcPath, stagedPath)
-	} else {
-		copyErr = copyFile(srcPath, stagedPath)
-	}
-	if copyErr != nil {
-		os.RemoveAll(stagedPath) //nolint:errcheck
-		return copyErr
-	}
-
-	backupPath, err := resolveUniqueSiblingPath(destPath, "bak")
-	if err != nil {
-		os.RemoveAll(stagedPath) //nolint:errcheck
-		return fmt.Errorf("failed to allocate backup path: %w", err)
-	}
-
-	if err := os.Rename(destPath, backupPath); err != nil {
-		os.RemoveAll(stagedPath) //nolint:errcheck
-		return fmt.Errorf("failed to backup destination: %w", err)
-	}
-
-	if err := os.Rename(stagedPath, destPath); err != nil {
-		if restoreErr := os.Rename(backupPath, destPath); restoreErr != nil {
-			return fmt.Errorf("failed to finalize copied data: %v; additionally failed to restore destination backup %q: %v", err, backupPath, restoreErr)
-		}
-		if cleanupErr := os.RemoveAll(stagedPath); cleanupErr != nil {
-			logging.Event(log.Warn(), logging.ComponentStorage, "warn.storage.cleanup_failed").
-				Str("operation", "copy-overwrite-stage-cleanup").
-				Str("path", stagedPath).
-				Err(cleanupErr).
-				Msg("cleanup failed")
-		}
-		return err
-	}
-
-	if removeErr := os.RemoveAll(backupPath); removeErr != nil {
-		logging.Event(log.Warn(), logging.ComponentStorage, "warn.storage.cleanup_failed").
-			Str("operation", "copy-overwrite-backup-cleanup").
-			Str("path", backupPath).
-			Err(removeErr).
-			Msg("cleanup failed")
-	}
-
-	return nil
-}
-
 func normalizeRelativePath(path string) string {
-	trimmed := strings.TrimSpace(path)
-	if trimmed == "" {
+	if path == "" {
 		return ""
 	}
-	cleaned := filepath.ToSlash(filepath.Clean(trimmed))
+	cleaned := filepath.ToSlash(filepath.Clean(path))
 	cleaned = strings.TrimPrefix(cleaned, "./")
 	cleaned = strings.TrimPrefix(cleaned, "/")
 	if cleaned == "." {
 		return ""
 	}
 	return cleaned
+}
+
+func isPrivateFileName(name string) bool {
+	return strings.EqualFold(name, spaceTrashDirectoryName) || strings.HasPrefix(strings.ToLower(name), uploadStagePrefix)
 }
 
 func containsTrashDirectorySegment(relativePath string) bool {
@@ -208,7 +114,7 @@ func containsTrashDirectorySegment(relativePath string) bool {
 
 	segments := strings.Split(normalized, "/")
 	for _, segment := range segments {
-		if segment == spaceTrashDirectoryName {
+		if isPrivateFileName(segment) {
 			return true
 		}
 	}
@@ -227,7 +133,7 @@ func ensureNameIsNotTrashDirectory(name string) error {
 	if trimmed == "" {
 		return nil
 	}
-	if filepath.Base(trimmed) == spaceTrashDirectoryName {
+	if isPrivateFileName(filepath.Base(trimmed)) {
 		return fmt.Errorf("trash directory name is reserved")
 	}
 	return nil
@@ -342,10 +248,12 @@ func generateTrashStoragePath(spacePath string, baseName string) (string, string
 	if !isPathWithinSpace(trashDir, spacePath) {
 		return "", "", fmt.Errorf("trash directory is outside of space")
 	}
-	if err := os.MkdirAll(trashDir, 0o755); err != nil {
+	dir, err := spaceTree(spacePath).openDir(trashDir, true)
+	if err != nil {
 		return "", "", err
 	}
 
+	defer dir.Close()
 	safeBaseName := strings.TrimSpace(filepath.Base(baseName))
 	if safeBaseName == "" || safeBaseName == "." || safeBaseName == "/" {
 		safeBaseName = "item"
@@ -403,7 +311,7 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, fmt.Errorf("access denied: invalid path")
 	}
 
-	fileInfo, err := os.Stat(absPath)
+	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, errors.New("File or directory not found")
@@ -422,7 +330,7 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, errors.New("Failed to allocate trash storage path")
 	}
 
-	if err := os.Rename(absPath, storageAbsPath); err != nil {
+	if err := renameBetween(spaceTree(spaceData.SpacePath), absPath, spaceTree(spaceData.SpacePath), storageAbsPath, false); err != nil {
 		if browse.IsPermissionError(err) {
 			return nil, errors.New("Permission denied")
 		}
@@ -444,7 +352,7 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		DeletedBy:    username,
 	})
 	if err != nil {
-		if rollbackErr := os.Rename(storageAbsPath, absPath); rollbackErr != nil {
+		if rollbackErr := renameBetween(spaceTree(spaceData.SpacePath), storageAbsPath, spaceTree(spaceData.SpacePath), absPath, false); rollbackErr != nil {
 			return nil, errors.New("Failed to create trash metadata")
 		}
 		return nil, errors.New("Failed to create trash metadata")
@@ -458,6 +366,7 @@ func (h *Handler) markSearchIndexDirty(ctx context.Context, spaceID int64, actio
 		return
 	}
 
+	ctx = context.WithoutCancel(ctx)
 	var err error
 	switch action {
 	case "rename", "delete", "delete-multiple", "trash", "trash-restore", "trash-delete", "trash-empty", "create-folder", "upload":

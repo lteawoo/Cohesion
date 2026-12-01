@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"taeu.kr/cohesion/internal/account"
 	"time"
 
 	"taeu.kr/cohesion/internal/audit"
@@ -78,10 +80,12 @@ func (h *Handler) cleanupExpiredDownloadTicketsLocked(now time.Time) {
 		if ticket.ExpiresAt.After(now) {
 			continue
 		}
-		delete(h.downloadTickets, token)
 		if ticket.RemoveAfterUse && ticket.FilePath != "" {
-			_ = os.Remove(ticket.FilePath)
+			if err := os.Remove(ticket.FilePath); err != nil && !os.IsNotExist(err) {
+				continue
+			}
 		}
+		delete(h.downloadTickets, token)
 	}
 }
 
@@ -93,7 +97,7 @@ func (h *Handler) getDownloadTicketForOwner(token string, owner string) (*downlo
 	h.cleanupExpiredDownloadTicketsLocked(now)
 
 	ticket, ok := h.downloadTickets[token]
-	if !ok {
+	if !ok || !ticket.ExpiresAt.After(now) {
 		return nil, &web.Error{Code: http.StatusNotFound, Message: "Download ticket not found"}
 	}
 	if ticket.Owner != owner {
@@ -127,7 +131,26 @@ func (h *Handler) handleDownloadByTicket(w http.ResponseWriter, r *http.Request)
 		}
 		return webErr
 	}
-	file, err := os.Open(ticket.FilePath)
+	if ticket.SpaceID == nil || h.accountService == nil {
+		return &web.Error{Code: 403, Message: "Download ticket access denied"}
+	}
+	if e := h.ensureSpacePermission(r, *ticket.SpaceID, account.PermissionRead); e != nil {
+		if e.Code == 403 {
+			h.recordDownloadTicketDeniedAudit(r, ticket)
+		}
+		return e
+	}
+	var file *os.File
+	var err error
+	if ticket.Action == "file.download-ticket" && !ticket.RemoveAfterUse {
+		data, e := h.getSpace(r, *ticket.SpaceID)
+		if e != nil {
+			return e
+		}
+		file, err = spaceTree(data.SpacePath).openFile(filepath.Clean(ticket.FilePath))
+	} else {
+		file, err = os.Open(ticket.FilePath)
+	}
 	if err != nil {
 		return storageAccessWebError(err, "Download file not found", "Failed to open download file")
 	}

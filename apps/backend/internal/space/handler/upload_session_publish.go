@@ -155,7 +155,15 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size-existingBytes, u.ID); e != nil {
 			return e
 		}
-		if err := dir.Rename(temp, u.Destination); err != nil {
+		if u.Policy == "overwrite" {
+			err = dir.Rename(temp, u.Destination)
+		} else {
+			err = renameChild(dir, temp, dir, u.Destination)
+		}
+		if errors.Is(err, os.ErrExist) {
+			return &web.Error{Code: 409, Message: "File already exists"}
+		}
+		if err != nil {
 			return storageOperationWebError(err, "Cannot publish uploaded file")
 		}
 		h.invalidateQuotaForSpaces(u.SpaceID)

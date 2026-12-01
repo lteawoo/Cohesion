@@ -124,11 +124,7 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 			continue
 		}
 
-		stageDestPath := ""
-		if plan != nil {
-			stageDestPath = plan.destPath
-		}
-		stageFile, stagePath, err = h.createUploadStageFile(r.Context(), stageDestPath)
+		stageFile, stagePath, err = h.createUploadStageFile(r.Context())
 		if err != nil {
 			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to prepare upload staging file", Err: err}
 		}
@@ -202,7 +198,10 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		return webErr
 	}
 
-	if err := h.finalizeUploadedFile(r.Context(), stagePath, plan.destPath); err != nil {
+	if err := h.finalizeUploadedFile(r.Context(), spaceTree(spaceData.SpacePath), stagePath, plan.destPath, plan.conflictPolicy == uploadConflictPolicyOverwrite); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return &web.Error{Code: 409, Message: "File already exists"}
+		}
 		return storageOperationWebError(err, "Failed to finalize uploaded file")
 	}
 	h.discardUploadStage(stagePath)

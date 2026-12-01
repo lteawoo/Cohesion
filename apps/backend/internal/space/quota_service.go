@@ -235,41 +235,6 @@ func (s *QuotaService) ReservedBytes(spaceID int64) int64 {
 	return s.reservedBySpace[spaceID]
 }
 
-func (s *QuotaService) CalculatePathSize(ctx context.Context, absPath string) (int64, error) {
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return 0, err
-	}
-	if !info.IsDir() {
-		return info.Size(), nil
-	}
-
-	var total int64
-	err = filepath.WalkDir(absPath, func(currentPath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry == nil || entry.IsDir() {
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		entryInfo, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		total += entryInfo.Size()
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-
-	return total, nil
-}
-
 func (s *QuotaService) Invalidate(spaceID int64) {
 	s.cache.Delete(spaceID)
 }
@@ -308,6 +273,11 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 	if err != nil {
 		return 0, err
 	}
+	configuredRoot := root
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return 0, err
+	}
 	var usedBytes int64
 	err = filepath.WalkDir(root, func(currentPath string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -322,7 +292,11 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 		if entry == nil || entry.IsDir() {
 			return nil
 		}
-		if _, staged := s.uploadStages.Load(currentPath); staged {
+		rel, err := filepath.Rel(root, currentPath)
+		if err != nil {
+			return err
+		}
+		if _, staged := s.uploadStages.Load(filepath.Join(configuredRoot, rel)); staged {
 			return nil
 		}
 		if err := ctx.Err(); err != nil {

@@ -200,12 +200,7 @@ func openUploadDir(u *store.UploadSession) (*os.Root, error) {
 	if !filepath.IsLocal(u.Path) || ensurePathOutsideTrash(u.Path) != nil {
 		return nil, os.ErrPermission
 	}
-	root, err := os.OpenRoot(u.Root)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	return root.OpenRoot(u.Path)
+	return spaceTree(u.Root).openDir(filepath.Join(u.Root, u.Path), false)
 }
 
 func (h *Handler) sessionUploadPlan(ctx context.Context, u *store.UploadSession, dir *os.Root) (*uploadPlan, *web.Error) {

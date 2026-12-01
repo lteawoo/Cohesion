@@ -23,7 +23,7 @@ import (
 
 // BrowseService 인터페이스 정의 (browse handler 의존성)
 type BrowseService interface {
-	ListDirectory(onlyDir bool, path string) ([]browse.FileInfo, error)
+	ListSpaceDirectory(root, path string) ([]browse.FileInfo, error)
 }
 
 type SpaceAccessService interface {
@@ -37,7 +37,7 @@ type SpaceMembershipService interface {
 
 type SearchIndexService interface {
 	Bootstrap(ctx context.Context) error
-	Search(ctx context.Context, spaceIDs []int64, queryLower string) ([]space.SearchIndexResult, error)
+	Search(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]space.SearchIndexResult, error)
 	MarkSpaceDirty(ctx context.Context, spaceID int64) error
 	MarkAllDirty(ctx context.Context) error
 }
@@ -620,7 +620,7 @@ func isPathWithinSpace(path, spacePath string) bool {
 	}
 
 	// ".."로 시작하면 Space 외부 경로
-	return !strings.HasPrefix(rel, "..")
+	return filepath.IsLocal(rel)
 }
 
 // handleSpaceBrowse는 Space 내부 디렉토리 탐색을 처리
@@ -658,7 +658,7 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 	}
 
 	// 디렉토리 목록 조회
-	files, err := h.browseService.ListDirectory(false, absolutePath)
+	files, err := h.browseService.ListSpaceDirectory(spaceData.SpacePath, absolutePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return &web.Error{

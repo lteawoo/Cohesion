@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"taeu.kr/cohesion/internal/platform/web"
 	"testing"
 	"time"
 
@@ -68,7 +70,7 @@ func TestHandleFileDownload_SupportsRangeRequests(t *testing.T) {
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/spaces/1/files/download?path=report.bin", nil)
 	req.Header.Set("Range", "bytes=2-5")
@@ -108,7 +110,7 @@ func TestHandleDownloadByTicket_SupportsRangeRequests(t *testing.T) {
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 
 	spaceID := int64(1)
 	ticket, err := handler.issueDownloadTicket("tester", filePath, "report.bin", "file.download-ticket", &spaceID, "application/octet-stream", 10, false)
@@ -154,7 +156,7 @@ func TestHandleDownloadByTicket_RemoveAfterUseArtifactsRemainUntilTicketExpiry(t
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 
 	spaceID := int64(1)
 	ticket, err := handler.issueDownloadTicket("tester", filePath, "archive.zip", "file.archive-download-ticket", &spaceID, "application/zip", 9, true)
@@ -217,7 +219,7 @@ func TestArchiveDownloadJobLifecycle(t *testing.T) {
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 	handler.archiveDownloads = newArchiveDownloadManager(1, 100*time.Millisecond)
 
 	createBody, err := json.Marshal(map[string]any{
@@ -360,7 +362,7 @@ func TestArchiveDownloadJobRunningCancelStopsPreparationAndRejectsTickets(t *tes
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 	handler.archiveDownloads = newArchiveDownloadManager(1, 2*time.Second)
 
 	createBody, err := json.Marshal(map[string]any{
@@ -479,7 +481,7 @@ func TestArchiveDownloadJobReadyCancelRemovesArtifact(t *testing.T) {
 			},
 		},
 	}
-	handler := NewHandler(space.NewService(store), nil, nil)
+	handler := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
 	handler.archiveDownloads = newArchiveDownloadManager(1, time.Second)
 
 	createBody, err := json.Marshal(map[string]any{
@@ -533,5 +535,80 @@ func TestArchiveDownloadJobReadyCancelRemovesArtifact(t *testing.T) {
 
 	if _, err := os.Stat(readyJob.ArtifactPath); !os.IsNotExist(err) {
 		t.Fatalf("expected ready archive artifact to be removed on cancel, err=%v", err)
+	}
+}
+
+func TestFolderZIPIncludesOnlyPublishedFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "report.txt"), []byte("report"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, spaceTrashDirectoryName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, spaceTrashDirectoryName, "archived"), []byte("prior"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, uploadStagePrefix+"pending"), []byte("draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	if err := folderZIP(t.Context(), spaceTree(root), root, zw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zr.File) != 1 || zr.File[0].Name != "report.txt" {
+		t.Fatalf("unexpected entries %v", zr.File)
+	}
+}
+
+func TestTicketArchiveCleanupAtStartup(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, "state")
+	db := openTransferTestDB(t, filepath.Join(root, "db"))
+	runtime := openTransferTestRuntime(t, db, nil, state)
+	h := NewHandler(nil, nil, nil)
+	h.SetTransferRuntime(runtime)
+	path, _, err := h.buildZipTempArchive(func(w *zip.Writer) *web.Error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != runtime.tickets {
+		t.Fatalf("unexpected zip path %s", path)
+	}
+	openTransferTestRuntime(t, db, nil, state)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("unexpected remaining file: %v", err)
+	}
+}
+
+func TestTicketRequiresCurrentSpaceReadPermission(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "notes.txt")
+	if err := os.WriteFile(path, []byte("notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	access := &fakeSpaceAccessService{allowed: true}
+	id := int64(1)
+	store := &fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{id: {ID: id, SpacePath: root}}}
+	h := NewHandler(space.NewService(store), nil, access)
+	ticket, err := h.issueDownloadTicket("tester", path, "notes.txt", "file.download-ticket", &id, "text/plain", 5, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := withClaims(httptest.NewRequest(http.MethodGet, "/api/downloads/"+ticket.Token, nil), "tester")
+	if err := h.handleDownloadByTicket(httptest.NewRecorder(), req); err != nil {
+		t.Fatal(err)
+	}
+	access.allowed = false
+	if err := h.handleDownloadByTicket(httptest.NewRecorder(), req); err == nil || err.Code != http.StatusForbidden {
+		t.Fatalf("expected revoked permission to be enforced: %v", err)
 	}
 }

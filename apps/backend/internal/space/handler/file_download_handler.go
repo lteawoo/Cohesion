@@ -2,6 +2,7 @@ package handler
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,13 +33,13 @@ func (h *Handler) handleFileDownload(w http.ResponseWriter, r *http.Request, spa
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
 	}
 
-	fileInfo, err := os.Stat(absPath)
+	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to access file")
 	}
 
 	if fileInfo.IsDir() {
-		downloadErr := h.downloadFolderAsZip(w, absPath, fileInfo.Name())
+		downloadErr := h.downloadFolderAsZip(w, r, spaceTree(spaceData.SpacePath), absPath, fileInfo.Name())
 		if downloadErr != nil {
 			h.recordSpaceAudit(r, audit.Event{
 				Action: "file.download",
@@ -70,7 +71,7 @@ func (h *Handler) handleFileDownload(w http.ResponseWriter, r *http.Request, spa
 		return downloadErr
 	}
 
-	downloadErr := h.streamFileDownload(w, r, absPath)
+	downloadErr := h.streamFileDownload(w, r, spaceTree(spaceData.SpacePath), absPath)
 	if downloadErr != nil {
 		h.recordSpaceAudit(r, audit.Event{
 			Action: "file.download",
@@ -104,8 +105,8 @@ func (h *Handler) handleFileDownload(w http.ResponseWriter, r *http.Request, spa
 	return downloadErr
 }
 
-func (h *Handler) streamFileDownload(w http.ResponseWriter, r *http.Request, absPath string) *web.Error {
-	file, err := os.Open(absPath)
+func (h *Handler) streamFileDownload(w http.ResponseWriter, r *http.Request, tree spaceTree, absPath string) *web.Error {
+	file, err := tree.openFile(absPath)
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to open file")
 	}
@@ -155,7 +156,7 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
 	}
 
-	fileInfo, err := os.Stat(absPath)
+	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to access file")
 	}
@@ -169,7 +170,7 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 	if fileInfo.IsDir() {
 		zipFileName := fileInfo.Name() + ".zip"
 		zipTempPath, zipSize, zipErr := h.buildZipTempArchive(func(zipWriter *zip.Writer) *web.Error {
-			return h.writeFolderToZip(absPath, zipWriter)
+			return folderZIP(r.Context(), spaceTree(spaceData.SpacePath), absPath, zipWriter)
 		})
 		if zipErr != nil {
 			return zipErr
@@ -270,7 +271,7 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 		if err != nil {
 			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
 		}
-		if _, err := os.Stat(absPath); err != nil {
+		if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 			if os.IsNotExist(err) {
 				return &web.Error{Code: http.StatusNotFound, Message: fmt.Sprintf("Path not found: %s", relPath), Err: err}
 			}
@@ -282,13 +283,13 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 	}
 
 	if len(absPaths) == 1 {
-		fileInfo, err := os.Stat(absPaths[0])
+		fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPaths[0])
 		if err != nil {
 			return storageAccessWebError(err, "File not found", "Failed to access file")
 		}
 
 		if fileInfo.IsDir() {
-			downloadErr := h.downloadFolderAsZip(w, absPaths[0], fileInfo.Name())
+			downloadErr := h.downloadFolderAsZip(w, r, spaceTree(spaceData.SpacePath), absPaths[0], fileInfo.Name())
 			if downloadErr != nil {
 				h.recordSpaceAudit(r, audit.Event{
 					Action: "file.download",
@@ -320,7 +321,7 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 			return downloadErr
 		}
 
-		downloadErr := h.streamFileDownload(w, r, absPaths[0])
+		downloadErr := h.streamFileDownload(w, r, spaceTree(spaceData.SpacePath), absPaths[0])
 		if downloadErr != nil {
 			h.recordSpaceAudit(r, audit.Event{
 				Action: "file.download",
@@ -357,7 +358,7 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 	zipFileName := fmt.Sprintf("download-%d.zip", os.Getpid())
 	downloadErr := h.streamZipDownload(w, zipFileName, func(zipWriter *zip.Writer) *web.Error {
 		for i, absPath := range absPaths {
-			if err := addToZip(zipWriter, absPath, filepath.Base(req.Paths[i])); err != nil {
+			if err := writeSelectionZIP(r.Context(), zipWriter, spaceTree(spaceData.SpacePath), absPath, filepath.Base(req.Paths[i])); err != nil {
 				return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to create zip archive", Err: err}
 			}
 		}
@@ -428,7 +429,7 @@ func (h *Handler) handleFileDownloadMultipleTicket(w http.ResponseWriter, r *htt
 		if err != nil {
 			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
 		}
-		if _, err := os.Stat(absPath); err != nil {
+		if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 			if os.IsNotExist(err) {
 				return &web.Error{Code: http.StatusNotFound, Message: fmt.Sprintf("Path not found: %s", relPath), Err: err}
 			}
@@ -442,7 +443,7 @@ func (h *Handler) handleFileDownloadMultipleTicket(w http.ResponseWriter, r *htt
 	zipFileName := fmt.Sprintf("download-%d.zip", os.Getpid())
 	zipTempPath, zipSize, zipErr := h.buildZipTempArchive(func(zipWriter *zip.Writer) *web.Error {
 		for i, absPath := range absPaths {
-			if err := addToZip(zipWriter, absPath, filepath.Base(req.Paths[i])); err != nil {
+			if err := writeSelectionZIP(r.Context(), zipWriter, spaceTree(spaceData.SpacePath), absPath, filepath.Base(req.Paths[i])); err != nil {
 				return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to create zip archive", Err: err}
 			}
 		}
@@ -499,59 +500,35 @@ func (h *Handler) handleFileDownloadMultipleTicket(w http.ResponseWriter, r *htt
 	return nil
 }
 
-func (h *Handler) downloadFolderAsZip(w http.ResponseWriter, folderPath string, folderName string) *web.Error {
+func (h *Handler) downloadFolderAsZip(w http.ResponseWriter, r *http.Request, tree spaceTree, folderPath string, folderName string) *web.Error {
 	zipFileName := folderName + ".zip"
 	return h.streamZipDownload(w, zipFileName, func(zipWriter *zip.Writer) *web.Error {
-		return h.writeFolderToZip(folderPath, zipWriter)
+		return folderZIP(r.Context(), tree, folderPath, zipWriter)
 	})
 }
 
-func (h *Handler) writeFolderToZip(folderPath string, zipWriter *zip.Writer) *web.Error {
-	err := filepath.Walk(folderPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		relPath, err := filepath.Rel(folderPath, path)
-		if err != nil {
-			return err
-		}
-		if relPath == "." {
-			return nil
-		}
-
-		header, err := zip.FileInfoHeader(info)
-		if err != nil {
-			return err
-		}
-		header.Name = filepath.ToSlash(relPath)
-		header.Method = zip.Deflate
-
-		if info.IsDir() {
-			header.Name += "/"
-			_, err = zipWriter.CreateHeader(header)
-			return err
-		}
-
-		writer, err := zipWriter.CreateHeader(header)
-		if err != nil {
-			return err
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		_, err = io.Copy(writer, file)
-		return err
-	})
-
-	if err != nil {
-		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to create zip archive", Err: err}
+func folderZIP(ctx context.Context, tree spaceTree, folder string, w *zip.Writer) *web.Error {
+	if err := writeSelectionZIP(ctx, w, tree, folder, ""); err != nil {
+		return &web.Error{Code: 500, Message: "Failed to create zip archive", Err: err}
 	}
 	return nil
+}
+
+func writeSelectionZIP(ctx context.Context, w *zip.Writer, tree spaceTree, absPath, base string) error {
+	if base != "" {
+		base = filepath.Base(absPath)
+		if !filepath.IsLocal(base) || base == "." {
+			base = "files"
+		}
+	}
+	src := archiveDownloadSource{Tree: tree, AbsPath: absPath, BaseName: base}
+	return walkArchive(src, func(entry archiveZipEntry) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := writeArchiveZipEntry(ctx, w, entry)
+		return err
+	})
 }
 
 func (h *Handler) streamZipDownload(
@@ -582,7 +559,11 @@ func (h *Handler) streamZipDownload(
 }
 
 func (h *Handler) buildZipTempArchive(writeZip func(zipWriter *zip.Writer) *web.Error) (string, int64, *web.Error) {
-	tempFile, err := os.CreateTemp("", "cohesion-download-*.zip")
+	dir := ""
+	if h.transferRuntime != nil {
+		dir = h.transferRuntime.tickets
+	}
+	tempFile, err := os.CreateTemp(dir, "cohesion-download-*.zip")
 	if err != nil {
 		return "", 0, &web.Error{Code: http.StatusInternalServerError, Message: "Failed to prepare zip archive", Err: err}
 	}
@@ -617,79 +598,4 @@ func writeZIPArtifact(tempFile *os.File, writeZip func(*zip.Writer) *web.Error) 
 	}
 	cleanup = false
 	return tempFilePath, zipInfo.Size(), nil
-}
-
-func addToZip(zipWriter *zip.Writer, sourcePath string, baseName string) error {
-	info, err := os.Stat(sourcePath)
-	if err != nil {
-		return err
-	}
-
-	if info.IsDir() {
-		return filepath.Walk(sourcePath, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
-				return nil
-			}
-			relPath, err := filepath.Rel(sourcePath, path)
-			if err != nil {
-				return err
-			}
-			zipPath := filepath.Join(baseName, relPath)
-			if relPath == "." {
-				zipPath = baseName
-			}
-
-			header, err := zip.FileInfoHeader(info)
-			if err != nil {
-				return err
-			}
-			header.Name = filepath.ToSlash(zipPath)
-			header.Method = zip.Deflate
-
-			if info.IsDir() {
-				if relPath != "." {
-					header.Name += "/"
-					if _, err := zipWriter.CreateHeader(header); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-
-			writer, err := zipWriter.CreateHeader(header)
-			if err != nil {
-				return err
-			}
-			file, err := os.Open(path)
-			if err != nil {
-				return err
-			}
-			defer file.Close()
-			_, err = io.Copy(writer, file)
-			return err
-		})
-	}
-
-	header, err := zip.FileInfoHeader(info)
-	if err != nil {
-		return err
-	}
-	header.Name = filepath.ToSlash(baseName)
-	header.Method = zip.Deflate
-
-	writer, err := zipWriter.CreateHeader(header)
-	if err != nil {
-		return err
-	}
-
-	file, err := os.Open(sourcePath)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	_, err = io.Copy(writer, file)
-	return err
 }

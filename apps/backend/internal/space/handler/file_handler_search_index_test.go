@@ -16,7 +16,7 @@ func (f *fakeSearchIndexService) Bootstrap(context.Context) error {
 	return nil
 }
 
-func (f *fakeSearchIndexService) Search(context.Context, []int64, string) ([]space.SearchIndexResult, error) {
+func (f *fakeSearchIndexService) Search(context.Context, []int64, string, int) ([]space.SearchIndexResult, error) {
 	return []space.SearchIndexResult{}, nil
 }
 

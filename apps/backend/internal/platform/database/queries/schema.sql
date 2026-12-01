@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS user_space_permissions (
 );
 
 CREATE TABLE IF NOT EXISTS file_search_index (
+    folded_name TEXT NOT NULL DEFAULT '',
     space_id    INTEGER NOT NULL,
     path        TEXT NOT NULL,
     name        TEXT NOT NULL,

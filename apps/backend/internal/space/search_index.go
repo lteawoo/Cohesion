@@ -13,7 +13,7 @@ type SearchIndexStorer interface {
 	EnsureSpaceStates(ctx context.Context, spaceIDs []int64) error
 	ListDirtySpaceIDs(ctx context.Context) ([]int64, error)
 	ReplaceSpaceEntries(ctx context.Context, spaceID int64, entries []SearchIndexEntry) error
-	SearchEntries(ctx context.Context, spaceIDs []int64, queryLower string) ([]SearchIndexResult, error)
+	SearchEntries(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]SearchIndexResult, error)
 	MarkSpaceDirty(ctx context.Context, spaceID int64) error
 	MarkSpacesDirty(ctx context.Context, spaceIDs []int64) error
 	RecordIndexFailure(ctx context.Context, spaceID int64, failure string) error
@@ -38,7 +38,7 @@ func (m *SearchIndexManager) Bootstrap(ctx context.Context) error {
 	return m.ensureReadyLocked(ctx, nil, true)
 }
 
-func (m *SearchIndexManager) Search(ctx context.Context, spaceIDs []int64, queryLower string) ([]SearchIndexResult, error) {
+func (m *SearchIndexManager) Search(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]SearchIndexResult, error) {
 	if len(spaceIDs) == 0 || strings.TrimSpace(queryLower) == "" {
 		return []SearchIndexResult{}, nil
 	}
@@ -59,14 +59,18 @@ func (m *SearchIndexManager) Search(ctx context.Context, spaceIDs []int64, query
 		return nil, err
 	}
 
-	return m.store.SearchEntries(ctx, spaceIDs, queryLower)
+	return m.store.SearchEntries(ctx, spaceIDs, queryLower, limit)
 }
 
 func (m *SearchIndexManager) MarkSpaceDirty(ctx context.Context, spaceID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.store.MarkSpaceDirty(ctx, spaceID)
 }
 
 func (m *SearchIndexManager) MarkAllDirty(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	spaces, err := m.spaceService.GetAllSpaces(ctx)
 	if err != nil {
 		return err
@@ -144,8 +148,12 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 		return []SearchIndexEntry{}, nil
 	}
 
+	root, err := filepath.EvalSymlinks(spaceData.SpacePath)
+	if err != nil {
+		return nil, err
+	}
 	entries := []SearchIndexEntry{}
-	err := filepath.WalkDir(spaceData.SpacePath, func(currentPath string, entry os.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(currentPath string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
 				if entry != nil && entry.IsDir() {
@@ -155,7 +163,10 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 			}
 			return walkErr
 		}
-		if entry == nil || currentPath == spaceData.SpacePath {
+		if entry == nil || currentPath == root {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if strings.HasPrefix(entry.Name(), ".") {
@@ -165,7 +176,7 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 			return nil
 		}
 
-		relativePath, err := filepath.Rel(spaceData.SpacePath, currentPath)
+		relativePath, err := filepath.Rel(root, currentPath)
 		if err != nil {
 			return err
 		}

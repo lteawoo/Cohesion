@@ -57,7 +57,7 @@ func TestArchiveRecoveryAfterDatabaseReopen(t *testing.T) {
 	}})
 	db := openTransferTestDB(t, dbPath)
 	first := openTransferTestRuntime(t, db, service, statePath)
-	handler := NewHandler(service, nil, nil)
+	handler := NewHandler(service, nil, &allowAllSpaceAccessService{})
 	handler.SetTransferRuntime(first)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/spaces/1/files/archive-downloads", strings.NewReader(`{"paths":["reports"]}`))
@@ -113,7 +113,7 @@ func TestArchiveRecoveryAfterDatabaseReopen(t *testing.T) {
 	}
 	db = openTransferTestDB(t, dbPath)
 	restored := openTransferTestRuntime(t, db, service, statePath)
-	handler = NewHandler(service, nil, nil)
+	handler = NewHandler(service, nil, &allowAllSpaceAccessService{})
 	handler.SetTransferRuntime(restored)
 	for _, saved := range interrupted {
 		job, err := restored.archive.getJob(saved.id, "tester")
@@ -180,7 +180,7 @@ func TestUploadRecoveryReclaimsReservationsAndStagedFiles(t *testing.T) {
 	}})
 	db := openTransferTestDB(t, dbPath)
 	first := openTransferTestRuntime(t, db, service, statePath)
-	handler := NewHandler(service, nil, nil)
+	handler := NewHandler(service, nil, &allowAllSpaceAccessService{})
 	handler.SetTransferRuntime(first)
 
 	rec := httptest.NewRecorder()
