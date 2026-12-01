@@ -279,9 +279,17 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
   )
 );
 
+export function suspendTransferAccount() {
+  useTransferCenterStore.getState().runtime.dispose();
+  useTransferCenterStore.setState({ isOpen: false });
+}
+
 export function setTransferAccount(ownerId: number | null) {
   const state = useTransferCenterStore.getState();
-  if (state.ownerId === ownerId) return;
+  if (state.ownerId === ownerId) {
+    if (state.runtime.session.signal.aborted) useTransferCenterStore.setState({ runtime: new TransferRuntime() });
+    return;
+  }
   state.runtime.dispose();
   useTransferCenterStore.setState({ ownerId, isOpen: false, transfers: [], runtime: new TransferRuntime() });
 }

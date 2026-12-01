@@ -30,7 +30,7 @@ export function useTransferHydration({
   }, [runtime, resumeArchiveTransfer]);
 
   useEffect(() => {
-    if (!runtime.beginHydration()) {
+    if (runtime.session.signal.aborted || !runtime.beginHydration()) {
       return;
     }
     const persistedTransfers = useTransferCenterStore.getState().transfers;

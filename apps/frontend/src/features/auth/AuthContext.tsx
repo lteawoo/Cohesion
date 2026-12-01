@@ -3,8 +3,14 @@ import { type AuthUser, login as loginApi, logout as logoutApi, me } from '@/api
 import { useSpaceStore } from '@/stores/spaceStore';
 import { useBrowseStore } from '@/stores/browseStore';
 import { useContextMenuStore } from '@/stores/contextMenuStore';
-import { setTransferAccount, useTransferCenterStore } from '@/stores/transferCenterStore';
+import { setTransferAccount, suspendTransferAccount, useTransferCenterStore } from '@/stores/transferCenterStore';
 import { AuthContext, type AuthContextValue } from './context';
+
+function clearBrowseSession() {
+  useBrowseStore.getState().clearContent();
+  useSpaceStore.getState().clearSpaces();
+  useContextMenuStore.getState().closeContextMenu();
+}
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -13,12 +19,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const requestId = useRef(0);
   const applyUser = useCallback((nextUser: AuthUser | null) => {
     const ownerId = nextUser?.id ?? null;
-    if (useTransferCenterStore.getState().ownerId !== ownerId) {
-      useBrowseStore.getState().clearContent();
-      useSpaceStore.getState().clearSpaces();
-      useContextMenuStore.getState().closeContextMenu();
-      setTransferAccount(ownerId);
-    }
+    if (useTransferCenterStore.getState().ownerId !== ownerId) clearBrowseSession();
+    setTransferAccount(ownerId);
     setUser(nextUser);
   }, []);
 
@@ -28,7 +30,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const currentUser = await me();
       if (request === requestId.current) applyUser(currentUser);
     } catch {
-      if (request === requestId.current) applyUser(null);
+      if (request !== requestId.current) return;
+      // An unavailable /me endpoint cannot establish that the previous owner signed out.
+      suspendTransferAccount();
+      clearBrowseSession();
+      setUser(null);
     }
   }, [applyUser]);
 
