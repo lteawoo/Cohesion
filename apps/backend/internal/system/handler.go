@@ -255,7 +255,7 @@ func (h *Handler) RestartServer(w http.ResponseWriter, r *http.Request) *web.Err
 	restartRequest := RestartRequest{
 		Actor:     actor,
 		RequestID: strings.TrimSpace(r.Header.Get("X-Request-Id")),
-		Port:      strings.TrimSpace(config.Conf.Server.Port),
+		Port:      strings.TrimSpace(config.Snapshot().Server.Port),
 	}
 	if _, err := h.statusStore.MarkRestartAccepted(restartRequest, h.meta.Version); err != nil {
 		switch {
@@ -271,7 +271,7 @@ func (h *Handler) RestartServer(w http.ResponseWriter, r *http.Request) *web.Err
 		Result: audit.ResultSuccess,
 		Target: "server",
 		Metadata: map[string]any{
-			"port": config.Conf.Server.Port,
+			"port": restartRequest.Port,
 		},
 	})
 
@@ -282,7 +282,7 @@ func (h *Handler) RestartServer(w http.ResponseWriter, r *http.Request) *web.Err
 	response := map[string]interface{}{
 		"status":   "accepted",
 		"message":  "Restart request accepted",
-		"new_port": config.Conf.Server.Port,
+		"new_port": restartRequest.Port,
 	}
 
 	if err := json.NewEncoder(w).Encode(response); err != nil {

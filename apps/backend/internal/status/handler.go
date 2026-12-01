@@ -31,14 +31,14 @@ type StatusResponse struct {
 type Handler struct {
 	db           *sql.DB
 	spaceService *space.Service
-	port         string
+	server       config.Server
 }
 
-func NewHandler(db *sql.DB, spaceService *space.Service, port string) *Handler {
+func NewHandler(db *sql.DB, spaceService *space.Service, server config.Server) *Handler {
 	return &Handler{
 		db:           db,
 		spaceService: spaceService,
-		port:         port,
+		server:       server,
 	}
 }
 
@@ -94,11 +94,11 @@ func (h *Handler) checkHTTP() ProtocolStatus {
 }
 
 func (h *Handler) checkWebDAV() ProtocolStatus {
-	if !config.Conf.Server.WebdavEnabled {
+	if !h.server.WebdavEnabled {
 		return ProtocolStatus{
 			Status:  "unavailable",
 			Message: "비활성화",
-			Port:    h.port,
+			Port:    h.server.Port,
 			Path:    "/dav/",
 		}
 	}
@@ -111,7 +111,7 @@ func (h *Handler) checkWebDAV() ProtocolStatus {
 		return ProtocolStatus{
 			Status:  "unhealthy",
 			Message: "Space 서비스 오류",
-			Port:    h.port,
+			Port:    h.server.Port,
 			Path:    "/dav/",
 		}
 	}
@@ -119,28 +119,28 @@ func (h *Handler) checkWebDAV() ProtocolStatus {
 	return ProtocolStatus{
 		Status:  "healthy",
 		Message: "정상",
-		Port:    h.port,
+		Port:    h.server.Port,
 		Path:    "/dav/",
 	}
 }
 
 func (h *Handler) checkFTP() ProtocolStatus {
-	if !config.Conf.Server.FtpEnabled {
+	if !h.server.FtpEnabled {
 		return ProtocolStatus{
 			Status:  "unavailable",
 			Message: "비활성화",
-			Port:    strconv.Itoa(config.Conf.Server.FtpPort),
+			Port:    strconv.Itoa(h.server.FtpPort),
 		}
 	}
 
-	if config.Conf.Server.FtpPort <= 0 {
+	if h.server.FtpPort <= 0 {
 		return ProtocolStatus{
 			Status:  "unhealthy",
 			Message: "포트 설정 오류",
 		}
 	}
 
-	port := strconv.Itoa(config.Conf.Server.FtpPort)
+	port := strconv.Itoa(h.server.FtpPort)
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 1500*time.Millisecond)
 	if err != nil {
 		return ProtocolStatus{
@@ -159,22 +159,22 @@ func (h *Handler) checkFTP() ProtocolStatus {
 }
 
 func (h *Handler) checkSFTP() ProtocolStatus {
-	if !config.Conf.Server.SftpEnabled {
+	if !h.server.SftpEnabled {
 		return ProtocolStatus{
 			Status:  "unavailable",
 			Message: "비활성화",
-			Port:    strconv.Itoa(config.Conf.Server.SftpPort),
+			Port:    strconv.Itoa(h.server.SftpPort),
 		}
 	}
 
-	if config.Conf.Server.SftpPort <= 0 {
+	if h.server.SftpPort <= 0 {
 		return ProtocolStatus{
 			Status:  "unhealthy",
 			Message: "포트 설정 오류",
 		}
 	}
 
-	port := strconv.Itoa(config.Conf.Server.SftpPort)
+	port := strconv.Itoa(h.server.SftpPort)
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 1500*time.Millisecond)
 	if err != nil {
 		return ProtocolStatus{
@@ -193,7 +193,7 @@ func (h *Handler) checkSFTP() ProtocolStatus {
 }
 
 func (h *Handler) getAccessibleHosts() []string {
-	hosts := []string{fmt.Sprintf("localhost:%s", h.port)}
+	hosts := []string{fmt.Sprintf("localhost:%s", h.server.Port)}
 
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -205,7 +205,7 @@ func (h *Handler) getAccessibleHosts() []string {
 		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
 			continue
 		}
-		hosts = append(hosts, fmt.Sprintf("%s:%s", ipNet.IP.String(), h.port))
+		hosts = append(hosts, fmt.Sprintf("%s:%s", ipNet.IP.String(), h.server.Port))
 	}
 
 	return hosts

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"taeu.kr/cohesion/internal/platform/atomicfile"
 	"time"
 )
 
@@ -64,6 +65,20 @@ func (s *StatusStore) Update(apply func(snapshot *persistedLifecycleStatus) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.pathErr != nil {
+		return defaultLifecycleStatus(), s.pathErr
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
+		return defaultLifecycleStatus(), err
+	}
+	lock, err := os.OpenFile(s.path+".lock", os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return defaultLifecycleStatus(), err
+	}
+	defer lock.Close()
+	if err := lockStatusFile(lock); err != nil {
+		return defaultLifecycleStatus(), err
+	}
 	snapshot, err := s.loadSnapshotLocked()
 	if err != nil {
 		if s.pathErr != nil {
@@ -315,7 +330,7 @@ func (s *StatusStore) loadSnapshotLocked() (persistedLifecycleStatus, error) {
 		return persistedLifecycleStatus{Status: defaultLifecycleStatus()}, errors.New("lifecycle status path is empty")
 	}
 
-	data, err := os.ReadFile(s.path)
+	data, err := readStatusFile(s.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return persistedLifecycleStatus{Status: defaultLifecycleStatus()}, nil
@@ -347,9 +362,5 @@ func (s *StatusStore) writeSnapshotLocked(snapshot persistedLifecycleStatus) err
 		return err
 	}
 
-	tempPath := s.path + ".tmp"
-	if err := os.WriteFile(tempPath, payload, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tempPath, s.path)
+	return atomicfile.Write(s.path, payload, 0600)
 }

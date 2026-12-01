@@ -1,13 +1,28 @@
-//go:build windows
-
 package main
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"time"
 
-func waitForProcessExit(_ int, timeout time.Duration) error {
-	// Windows에서는 실행 중 바이너리 rename이 실패하므로,
-	// replaceWithRetry의 rename 재시도 루프가 실제 종료 타이밍을 흡수한다.
-	time.Sleep(500 * time.Millisecond)
-	_ = timeout
+	"golang.org/x/sys/windows"
+)
+
+func waitForProcessExit(pid int, timeout time.Duration) error {
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil // the process exited before we obtained its handle
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(process)
+	result, err := windows.WaitForSingleObject(process, uint32(timeout.Milliseconds()))
+	if err != nil {
+		return err
+	}
+	if result != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("process %d did not exit in time", pid)
+	}
 	return nil
 }

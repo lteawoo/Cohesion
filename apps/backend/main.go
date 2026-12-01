@@ -32,6 +32,7 @@ import (
 	browseHandler "taeu.kr/cohesion/internal/browse/handler"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/ftp"
+	"taeu.kr/cohesion/internal/platform/atomicfile"
 	"taeu.kr/cohesion/internal/platform/database"
 	"taeu.kr/cohesion/internal/platform/logging"
 	"taeu.kr/cohesion/internal/platform/web"
@@ -203,11 +204,14 @@ func writePIDFile() (func(), string, error) {
 		return func() {}, "", err
 	}
 	pidPath := filepath.Join(runtimeRootDir, "cohesion.pid")
-	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+	currentPID := strconv.Itoa(os.Getpid())
+	if err := atomicfile.Write(pidPath, []byte(currentPID), 0600); err != nil {
 		return func() {}, "", err
 	}
 	cleanup := func() {
-		_ = os.Remove(pidPath)
+		if data, err := os.ReadFile(pidPath); err == nil && string(data) == currentPID {
+			_ = os.Remove(pidPath)
+		}
 	}
 	return cleanup, pidPath, nil
 }
@@ -266,7 +270,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	browseHandler := browseHandler.NewHandler(browseService, spaceService)
 	auditHandler := audit.NewHandler(auditService)
 	auditHandler.SetRetentionDaysProvider(func() int {
-		return config.Conf.AuditLogRetentionDays
+		return config.Snapshot().AuditLogRetentionDays
 	})
 	auditHandler.SetActorResolver(func(r *http.Request) string {
 		if claims, ok := auth.ClaimsFromContext(r.Context()); ok {
@@ -276,9 +280,10 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	})
 	webDavService := webdav.NewService(spaceService, accountService)
 	webDavHandler := webdavHandler.NewHandler(webDavService, accountService)
-	ftpService := ftp.NewService(spaceService, accountService, config.Conf.Server.FtpEnabled, config.Conf.Server.FtpPort)
-	sftpService := sftpserver.NewService(spaceService, accountService, config.Conf.Server.SftpEnabled, config.Conf.Server.SftpPort)
-	statusHandler := status.NewHandler(db, spaceService, config.Conf.Server.Port)
+	serverConfig := config.Snapshot().Server
+	ftpService := ftp.NewService(spaceService, accountService, serverConfig.FtpEnabled, serverConfig.FtpPort)
+	sftpService := sftpserver.NewService(spaceService, accountService, serverConfig.SftpEnabled, serverConfig.SftpPort)
+	statusHandler := status.NewHandler(db, spaceService, serverConfig)
 	configHandler := config.NewHandler()
 	systemHandler := system.NewHandler(restartChan, shutdownChan, system.Meta{
 		Version:        appVersion,
@@ -318,7 +323,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	auditHandler.RegisterRoutes(mux)
 
 	// WebDAV 핸들러 등록
-	if config.Conf.Server.WebdavEnabled {
+	if serverConfig.WebdavEnabled {
 		// 일부 DAV 클라이언트는 "/dav" -> "/dav/" 리다이렉트 시 메서드를 보존하지 않아
 		// PROPFIND/OPTIONS 대신 GET으로 재요청할 수 있다. (결과: 405)
 		// 두 경로를 모두 직접 등록해 리다이렉트를 피한다.
@@ -345,7 +350,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 		emitAccessLog(r, status, size, duration)
 	})(finalHandler))
 
-	port := ":" + config.Conf.Server.Port
+	port := ":" + serverConfig.Port
 	server := &http.Server{
 		Addr:    port,
 		Handler: finalLogHandler,
@@ -385,19 +390,7 @@ func main() {
 			Msg("service log sink ready")
 	}
 
-	pidCleanup, pidPath, pidErr := writePIDFile()
-	if pidErr != nil {
-		logging.Event(log.Warn(), logging.ComponentMain, "warn.pid.write_failed").
-			Err(pidErr).
-			Msg("failed to write pid file")
-	} else {
-		defer pidCleanup()
-		logging.Event(log.Info(), logging.ComponentMain, logging.EventServiceReady).
-			Str("service", "pid-file").
-			Str("path", pidPath).
-			Int("pid", os.Getpid()).
-			Msg("service pid file ready")
-	}
+	pidPublished := false
 
 	logging.Event(log.Info(), logging.ComponentMain, logging.EventBootStart).
 		Str("environment", goEnv).
@@ -422,7 +415,7 @@ func main() {
 	}
 	defer db.Close()
 	logging.Event(log.Info(), logging.ComponentDB, logging.EventDatabaseReady).
-		Str("datasource_url", config.Conf.Datasource.URL).
+		Str("datasource_url", config.Snapshot().Datasource.URL).
 		Msg("database connected")
 
 	transferRoot, err := resolveTransferRootDir()
@@ -454,7 +447,7 @@ func main() {
 						Msg("failed to persist restart failure status")
 				}
 				recordRestartAudit(pendingRestartAuditService, *pendingRestartRequest, "system.restart.failed", audit.ResultFailure, map[string]any{
-					"port":  strings.TrimSpace(config.Conf.Server.Port),
+					"port":  strings.TrimSpace(config.Snapshot().Server.Port),
 					"error": err.Error(),
 				})
 				closeAuditService(pendingRestartAuditService)
@@ -473,7 +466,7 @@ func main() {
 						Msg("failed to persist restart failure status")
 				}
 				recordRestartAudit(pendingRestartAuditService, *pendingRestartRequest, "system.restart.failed", audit.ResultFailure, map[string]any{
-					"port":  strings.TrimSpace(config.Conf.Server.Port),
+					"port":  strings.TrimSpace(config.Snapshot().Server.Port),
 					"error": err.Error(),
 				})
 				closeAuditService(pendingRestartAuditService)
@@ -505,7 +498,7 @@ func main() {
 						Msg("failed to persist restart failure status")
 				}
 				recordRestartAudit(pendingRestartAuditService, *pendingRestartRequest, "system.restart.failed", audit.ResultFailure, map[string]any{
-					"port":  strings.TrimSpace(config.Conf.Server.Port),
+					"port":  strings.TrimSpace(config.Snapshot().Server.Port),
 					"error": err.Error(),
 				})
 				closeAuditService(pendingRestartAuditService)
@@ -540,14 +533,30 @@ func main() {
 		}()
 		select {
 		case <-serverReady:
-			port := config.Conf.Server.Port
+			if !pidPublished {
+				pidCleanup, pidPath, pidErr := writePIDFile()
+				if pidErr != nil {
+					logging.Event(log.Warn(), logging.ComponentMain, "warn.pid.write_failed").
+						Err(pidErr).
+						Msg("failed to write pid file")
+				} else {
+					defer pidCleanup()
+					pidPublished = true
+					logging.Event(log.Info(), logging.ComponentMain, logging.EventServiceReady).
+						Str("service", "pid-file").
+						Str("path", pidPath).
+						Int("pid", os.Getpid()).
+						Msg("service pid file ready")
+				}
+			}
+			port := config.Snapshot().Server.Port
 			logging.Event(log.Info(), logging.ComponentServer, logging.EventServiceReady).
 				Str("service", "http").
 				Str("port", port).
 				Msg("service status updated")
 			logging.Event(log.Info(), logging.ComponentServer, logging.EventServiceReady).
 				Str("service", "webdav").
-				Bool("enabled", config.Conf.Server.WebdavEnabled).
+				Bool("enabled", config.Snapshot().Server.WebdavEnabled).
 				Msg("service status updated")
 			logging.Event(log.Info(), logging.ComponentServer, logging.EventServerReady).
 				Str("port", port).
@@ -559,13 +568,13 @@ func main() {
 			}
 			if pendingRestartRequest != nil {
 				recordRestartAudit(auditService, *pendingRestartRequest, "system.restart.completed", audit.ResultSuccess, map[string]any{
-					"port": strings.TrimSpace(config.Conf.Server.Port),
+					"port": strings.TrimSpace(config.Snapshot().Server.Port),
 				})
 				closeAuditService(pendingRestartAuditService)
 				pendingRestartRequest = nil
 				pendingRestartAuditService = nil
 				logging.Event(log.Info(), logging.ComponentServer, logging.EventServerRestarted).
-					Str("port", config.Conf.Server.Port).
+					Str("port", config.Snapshot().Server.Port).
 					Msg("restart completed")
 			}
 		case err := <-serverErr:
@@ -588,7 +597,7 @@ func main() {
 						Msg("failed to persist restart failure status")
 				}
 				recordRestartAudit(pendingRestartAuditService, *pendingRestartRequest, "system.restart.failed", audit.ResultFailure, map[string]any{
-					"port":  strings.TrimSpace(config.Conf.Server.Port),
+					"port":  strings.TrimSpace(config.Snapshot().Server.Port),
 					"error": err.Error(),
 				})
 				closeAuditService(pendingRestartAuditService)
@@ -717,7 +726,7 @@ func main() {
 						Msg("failed to persist restart failure status")
 				}
 				recordRestartAudit(auditService, *pendingRestartRequest, "system.restart.failed", audit.ResultFailure, map[string]any{
-					"port":  strings.TrimSpace(config.Conf.Server.Port),
+					"port":  strings.TrimSpace(config.Snapshot().Server.Port),
 					"error": err.Error(),
 				})
 				pendingRestartRequest = nil

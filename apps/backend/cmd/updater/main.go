@@ -33,6 +33,9 @@ type updaterArgs struct {
 
 func openRootLogFile(targetPath, fileName string) (*os.File, string, error) {
 	targetDir := filepath.Dir(filepath.Clean(targetPath))
+	if root := strings.TrimSpace(os.Getenv(system.RuntimeRootDirEnv)); root != "" {
+		targetDir = root
+	}
 	logsDir := filepath.Join(targetDir, "logs")
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return nil, "", err
@@ -68,7 +71,11 @@ func main() {
 			Msg("service log sink ready")
 	}
 
-	appLogPath := filepath.Join(filepath.Dir(args.target), "logs", "app.log")
+	logDir := filepath.Dir(updaterLogPath)
+	if updaterLogPath == "" {
+		logDir = filepath.Join(filepath.Dir(args.target), "logs")
+	}
+	appLogPath := filepath.Join(logDir, "restart-console.log")
 	logging.Event(logger.Info(), logging.ComponentUpdater, logging.EventBootStart).
 		Int("pid", args.pid).
 		Str("target", args.target).
@@ -147,21 +154,21 @@ func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
 		defer os.RemoveAll(args.cleanupDir)
 	}
 
+	statusStore := system.NewStatusStore()
 	appArgs, err := readAppArgs(args.argsFile)
 	if err != nil {
+		_, _ = statusStore.MarkUpdateFailed(err)
 		return err
 	}
-
-	backupPath := args.target + ".bak"
 	if err := waitForProcessExit(args.pid, 90*time.Second); err != nil {
+		_, _ = statusStore.MarkUpdateFailed(err)
 		return err
 	}
 
-	if err := replaceWithRetry(args.target, args.replacement, backupPath, 30*time.Second); err != nil {
-		return err
+	backupPath, err := replaceWithRetry(args.target, args.replacement, 30*time.Second)
+	if err != nil {
+		return rollbackAndRestartPrevious(args, backupPath, appArgs, appLogPath, logger, statusStore, err)
 	}
-	statusStore := system.NewStatusStore()
-
 	process, processExitCh, err := restartApplication(args.target, args.workdir, appArgs, appLogPath, args.launchMode, logger)
 	if err != nil {
 		return rollbackAndRestartPrevious(args, backupPath, appArgs, appLogPath, logger, statusStore, fmt.Errorf("replacement start failed: %w", err))
@@ -185,6 +192,7 @@ func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
 			Msg("replacement app failed verification")
 		if process != nil && process.Process != nil {
 			_ = process.Process.Kill()
+			<-processExitCh
 		}
 		if _, statusErr := statusStore.MarkUpdateRollingBack(err); statusErr != nil {
 			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.rollback_status_persist_failed").
@@ -223,7 +231,7 @@ func rollbackAndRestartPrevious(
 			Msg("failed to persist rolling back status")
 	}
 
-	if rollbackErr := rollbackBinary(args.target, backupPath); rollbackErr != nil {
+	if rollbackErr := restoreBackup(args.target, backupPath); rollbackErr != nil {
 		combinedErr := fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr)
 		if _, statusErr := statusStore.MarkUpdateFailed(combinedErr); statusErr != nil {
 			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.failure_status_persist_failed").
@@ -282,49 +290,34 @@ func readAppArgs(argsFilePath string) ([]string, error) {
 	return args, nil
 }
 
-func replaceWithRetry(targetPath, replacementPath, backupPath string, timeout time.Duration) error {
+// A non-empty backup path means the old executable was moved. Return it even
+// when publishing the staged file fails so recovery never discards that copy.
+func replaceWithRetry(targetPath, replacementPath string, timeout time.Duration) (string, error) {
+	if err := os.Chmod(replacementPath, 0755); err != nil {
+		return "", fmt.Errorf("prepare replacement executable: %w", err)
+	}
+	backupPath := targetPath + ".bak"
 	deadline := time.Now().Add(timeout)
 	for {
-		err := replaceBinary(targetPath, replacementPath, backupPath)
+		err := os.Rename(targetPath, backupPath)
 		if err == nil {
-			return nil
+			break
 		}
-
 		if time.Now().After(deadline) {
-			return err
+			return "", fmt.Errorf("backup current executable: %w", err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-}
-
-func replaceBinary(targetPath, replacementPath, backupPath string) error {
-	if _, err := os.Stat(replacementPath); err != nil {
-		return fmt.Errorf("replacement binary is not available: %w", err)
-	}
-
-	_ = os.Remove(backupPath)
-
-	if err := os.Rename(targetPath, backupPath); err != nil {
-		return fmt.Errorf("failed to backup current binary: %w", err)
-	}
-
 	if err := os.Rename(replacementPath, targetPath); err != nil {
-		_ = os.Rename(backupPath, targetPath)
-		return fmt.Errorf("failed to apply replacement binary: %w", err)
+		return backupPath, fmt.Errorf("publish replacement executable: %w", err)
 	}
-
-	if err := os.Chmod(targetPath, 0o755); err != nil {
-		return fmt.Errorf("failed to set executable permission: %w", err)
-	}
-
-	return nil
+	return backupPath, nil
 }
 
-func rollbackBinary(targetPath, backupPath string) error {
-	if _, err := os.Stat(backupPath); err != nil {
-		return err
+func restoreBackup(targetPath, backupPath string) error {
+	if backupPath == "" {
+		return nil // replacement failed before the old binary was moved
 	}
-	_ = os.Remove(targetPath)
 	return os.Rename(backupPath, targetPath)
 }
 
@@ -346,6 +339,7 @@ func restartApplication(targetPath, workdir string, appArgs []string, appLogPath
 	exitCh := make(chan error, 1)
 	go func() {
 		exitCh <- cmd.Wait()
+		close(exitCh)
 	}()
 
 	return cmd, exitCh, nil

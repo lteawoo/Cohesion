@@ -2,6 +2,7 @@ package system
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -105,4 +106,52 @@ type assertionError string
 
 func (e assertionError) Error() string {
 	return string(e)
+}
+
+func TestIndependentStatusStoresSerializeUpdates(t *testing.T) {
+	store := setupStatusStore(t)
+	const writers = 16
+	done := make(chan error, writers)
+	readerDone := make(chan error, 1)
+	stop := make(chan struct{})
+	go func() {
+		reader := NewStatusStore()
+		for {
+			select {
+			case <-stop:
+				readerDone <- nil
+				return
+			default:
+				if _, err := reader.Load(); err != nil {
+					readerDone <- err
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		close(stop)
+		if err := <-readerDone; err != nil {
+			t.Error(err)
+		}
+	}()
+
+	for range writers {
+		go func() {
+			_, err := NewStatusStore().Update(func(s *persistedLifecycleStatus) error {
+				s.Status.Message += "x"
+				return nil
+			})
+			done <- err
+		}()
+	}
+	for range writers {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := store.Load()
+	if err != nil || result.Message != strings.Repeat("x", writers) {
+		t.Fatalf("updates lost: %q %v", result.Message, err)
+	}
 }
