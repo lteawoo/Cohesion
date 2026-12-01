@@ -12,19 +12,19 @@ export default function FileRequestManager({ spaceId, folder, onClose }: { space
   const [limit, setLimit] = useState<number | null>(1024);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
     void manageRequest(spaceId, folder, { signal: controller.signal }).then(r => r.json()).then(items => {
       if (!controller.signal.aborted) setList(items);
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }).catch(() => { if (!controller.signal.aborted) setError('fileRequest.manageError'); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [spaceId, folder]);
 
   async function update(id?: number) {
     setBusy(true);
-    setFailed(false);
+    setError('');
     try {
       if (id === undefined) {
         const response = await manageRequest(spaceId, folder, {
@@ -37,7 +37,10 @@ export default function FileRequestManager({ spaceId, folder, onClose }: { space
         await manageRequest(spaceId, folder, { method: 'DELETE' }, id);
         setList(prev => prev.filter(item => item.id !== id));
       }
-    } catch { setFailed(true); }
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message === 'Cannot identify the request folder on this filesystem'
+        ? 'fileRequest.folderIdentityError' : 'fileRequest.manageError');
+    }
     finally { setBusy(false); }
   }
 
@@ -53,10 +56,12 @@ export default function FileRequestManager({ spaceId, folder, onClose }: { space
       </Space>
       <Form.Item><Button type="primary" htmlType="submit" loading={busy} disabled={loading || !days || !limit}>{t('fileRequest.create')}</Button></Form.Item>
     </Form>
-    {failed && <Alert type="error" showIcon title={t('fileRequest.manageError')} />}
+    {error && <Alert type="error" showIcon title={t(error)} />}
     {list.map(link => {
       const url = publicLinkAddress('/request', link.token, link.publicOrigin);
       return <section key={link.id} style={{ marginTop: 16 }}>
+        {link.folder && link.folder !== '.' && <Typography.Paragraph strong style={{ overflowWrap: 'anywhere' }}>{link.folder}</Typography.Paragraph>}
+        {link.unverifiedFolder && <Alert type="warning" showIcon title={t('fileRequest.unverifiedFolder')} />}
         <Typography.Text>{t('fileRequest.details', { date: new Date(link.expires * 1000).toLocaleDateString(), used: (link.received / 1048576).toFixed(1), limit: link.byteLimit / 1048576 })}</Typography.Text>
         <Input aria-label={t('fileRequest.link')} value={url} readOnly onFocus={(event: React.FocusEvent<HTMLInputElement>) => event.currentTarget.select()} />
         <Space style={{ marginTop: 8 }}>

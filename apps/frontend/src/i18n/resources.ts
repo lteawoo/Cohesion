@@ -26,6 +26,8 @@ export const koTranslations = {
   },
   fileRequest: {
     manage: "파일 요청",
+    folderIdentityError: "이 파일시스템에서 폴더를 식별할 수 없습니다. 안정적인 폴더 ID를 지원하는 볼륨을 선택하세요.",
+    unverifiedFolder: "기존 요청의 폴더를 확인할 수 없습니다. 원래 볼륨을 다시 연결하거나 이 요청을 닫으세요.",
     days: "유효 기간(일)",
     limit: "총 수신 한도(MiB)",
     create: "요청 링크 만들기",
@@ -775,6 +777,8 @@ export const enTranslations = {
   },
   fileRequest: {
     manage: "File request",
+    folderIdentityError: "This filesystem cannot identify the folder. Choose a volume that supports stable directory IDs.",
+    unverifiedFolder: "The folder for this existing request could not be verified. Reconnect the original volume or close the request.",
     days: "Valid for (days)",
     limit: "Total limit (MiB)",
     create: "Create request link",

@@ -9,30 +9,32 @@ import (
 )
 
 type FileRequest struct {
-	PublicOrigin string `json:"publicOrigin,omitempty"`
-	ID           int64  `json:"id"`
-	Owner        int64  `json:"-"`
-	SpaceID      int64  `json:"-"`
-	Root         string `json:"-"`
-	Folder       string `json:"-"`
-	Token        string `json:"token"`
-	Title        string `json:"title"`
-	Expires      int64  `json:"expires"`
-	ByteLimit    int64  `json:"byteLimit"`
-	Received     int64  `json:"received"`
-	Closed       bool   `json:"closed"`
+	UnverifiedFolder bool   `json:"unverifiedFolder,omitempty"`
+	PublicOrigin     string `json:"publicOrigin,omitempty"`
+	ID               int64  `json:"id"`
+	Owner            int64  `json:"-"`
+	SpaceID          int64  `json:"-"`
+	Root             string `json:"-"`
+	Folder           string `json:"folder"`
+	FolderID         string `json:"-"`
+	Token            string `json:"token"`
+	Title            string `json:"title"`
+	Expires          int64  `json:"expires"`
+	ByteLimit        int64  `json:"byteLimit"`
+	Received         int64  `json:"received"`
+	Closed           bool   `json:"closed"`
 }
 
-const requestColumns = "id,owner,space_id,root,folder,token,title,expires,byte_limit,received,closed"
+const requestColumns = "id,owner,space_id,root,folder,folder_id,token,title,expires,byte_limit,received,closed"
 
 func scanFileRequest(row interface{ Scan(...any) error }) (*FileRequest, error) {
 	var f FileRequest
-	err := row.Scan(&f.ID, &f.Owner, &f.SpaceID, &f.Root, &f.Folder, &f.Token, &f.Title, &f.Expires, &f.ByteLimit, &f.Received, &f.Closed)
+	err := row.Scan(&f.ID, &f.Owner, &f.SpaceID, &f.Root, &f.Folder, &f.FolderID, &f.Token, &f.Title, &f.Expires, &f.ByteLimit, &f.Received, &f.Closed)
 	return &f, err
 }
 
 func (s *TransferStore) CreateFileRequest(ctx context.Context, f *FileRequest) error {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO file_requests(owner,space_id,root,folder,token,title,expires,byte_limit) VALUES(?,?,?,?,?,?,?,?)`, f.Owner, f.SpaceID, f.Root, f.Folder, f.Token, f.Title, f.Expires, f.ByteLimit)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO file_requests(owner,space_id,root,folder,folder_id,token,title,expires,byte_limit) VALUES(?,?,?,?,?,?,?,?,?)`, f.Owner, f.SpaceID, f.Root, f.Folder, f.FolderID, f.Token, f.Title, f.Expires, f.ByteLimit)
 	if err == nil {
 		f.ID, err = res.LastInsertId()
 	}
@@ -40,7 +42,32 @@ func (s *TransferStore) CreateFileRequest(ctx context.Context, f *FileRequest) e
 }
 
 func (s *TransferStore) FileRequests(ctx context.Context, owner, spaceID int64, folder string) ([]FileRequest, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+requestColumns+" FROM file_requests WHERE owner=? AND space_id=? AND folder=? AND closed=0 AND expires>? ORDER BY id DESC", owner, spaceID, folder, time.Now().Unix())
+	return s.listOpenFileRequests(ctx, "owner=? AND space_id=? AND folder=?", owner, spaceID, folder)
+}
+
+func (s *TransferStore) OwnerFileRequests(ctx context.Context, owner, spaceID int64) ([]FileRequest, error) {
+	return s.listOpenFileRequests(ctx, "owner=? AND space_id=?", owner, spaceID)
+}
+
+func (s *TransferStore) UnboundFileRequests(ctx context.Context) ([]FileRequest, error) {
+	return s.listOpenFileRequests(ctx, "folder_id=''")
+}
+
+func (s *TransferStore) BindFileRequestFolder(ctx context.Context, id int64, folderID string) (string, error) {
+	var boundID string
+	err := s.db.QueryRowContext(ctx, `UPDATE file_requests SET folder_id=CASE WHEN folder_id='' THEN ? ELSE folder_id END
+ WHERE id=? AND closed=0 RETURNING folder_id`, folderID, id).Scan(&boundID)
+	return boundID, err
+}
+
+func (s *TransferStore) DeleteInactiveFileRequests(ctx context.Context, now int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM file_requests WHERE (closed=1 OR expires<=?)
+ AND NOT EXISTS (SELECT 1 FROM file_request_uploads WHERE request_id=file_requests.id)`, now)
+	return err
+}
+
+func (s *TransferStore) listOpenFileRequests(ctx context.Context, filter string, args ...any) ([]FileRequest, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+requestColumns+" FROM file_requests WHERE "+filter+" AND closed=0 AND expires>? ORDER BY id DESC", append(args, time.Now().Unix())...)
 	if err != nil {
 		return nil, err
 	}

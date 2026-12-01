@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS file_requests (
     space_id INTEGER NOT NULL REFERENCES space(id) ON DELETE CASCADE,
     root TEXT NOT NULL,
     folder TEXT NOT NULL,
+    folder_id TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL,
     expires INTEGER NOT NULL,
     byte_limit INTEGER NOT NULL CHECK(byte_limit > 0),

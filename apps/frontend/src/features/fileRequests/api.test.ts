@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { sendSubmission } from './api';
+import { manageRequest, sendSubmission } from './api';
+import { apiFetch } from '@/api/client';
+
+vi.mock('@/api/client', () => ({ apiFetch: vi.fn() }));
 import { matchesSubmission, readSubmission, rememberSubmission, startSubmission } from './pendingSubmission';
 
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
@@ -38,4 +41,13 @@ it('stores a per-link key and checks the original selection before resuming', ()
   expect(matchesSubmission(new File(['abc'], 'data', { lastModified: 11 }), saved)).toBe(false);
   rememberSubmission('first', null);
   expect(readSubmission('first')).toBeNull();
+});
+
+it('lists all of the owner’s requests at the space root and scopes nested folders', async () => {
+  const api = vi.mocked(apiFetch);
+  api.mockResolvedValue(Response.json([]));
+  await manageRequest(4, '/');
+  await manageRequest(4, '/team');
+  expect(api).toHaveBeenNthCalledWith(1, '/api/spaces/4/files/file-requests?folder=&scope=space', {});
+  expect(api).toHaveBeenNthCalledWith(2, '/api/spaces/4/files/file-requests?folder=team', {});
 });

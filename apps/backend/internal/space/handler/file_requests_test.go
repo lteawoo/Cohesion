@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"taeu.kr/cohesion/internal/auth"
 	store "taeu.kr/cohesion/internal/space/store"
@@ -152,6 +153,10 @@ func TestFileRequestClosureAndExpiry(t *testing.T) {
 					t.Fatal(err)
 				}
 				f.assertClean()
+				var remaining int
+				if err := f.db.QueryRow("SELECT COUNT(*) FROM file_requests WHERE id=?", link.ID).Scan(&remaining); err != nil || remaining != 0 {
+					t.Fatalf("inactive request remains after its uploads were settled: %d, %v", remaining, err)
+				}
 			}
 		})
 	}
@@ -199,4 +204,135 @@ func TestConcurrentFileRequestSubmissions(t *testing.T) {
 		t.Fatal("concurrent submission lost", seen)
 	}
 	f.assertClean()
+}
+
+func TestFileRequestFolderMoveAndReplacement(t *testing.T) {
+	for _, replacement := range []bool{false, true} {
+		t.Run("replacement="+strconv.FormatBool(replacement), func(t *testing.T) {
+			f, link := newRequestFixture(t)
+			key := strings.Repeat("R", 32)
+			f.drop("POST", link.Token, key, `{"filename":"report","size":1}`, -1, 200)
+			f.drop("PATCH", link.Token, key, "x", 0, 200)
+			dest := filepath.Join(f.files, "inbox")
+			if err := os.Rename(dest, filepath.Join(f.files, "moved")); err != nil {
+				t.Fatal(err)
+			}
+			if replacement {
+				if err := os.Mkdir(dest, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.reopen()
+			f.allowDrops()
+			rootList := f.manager("GET", "&scope=space", "", 1, 200)
+			if !strings.Contains(string(rootList), link.Token) || !strings.Contains(string(rootList), `"folder":"inbox"`) {
+				t.Fatal("owner cannot find the request at the space root")
+			}
+			if string(f.manager("GET", "&scope=space", "", 2, 200)) != "[]\n" {
+				t.Fatal("list mixed owners")
+			}
+			f.drop("GET", link.Token, "", "", -1, 404)
+			f.drop("PUT", link.Token, key, "", -1, 404)
+			if err := f.h.transferRuntime.expireUploadSessions(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			f.assertClean()
+			for _, dir := range []string{"inbox", "moved"} {
+				if _, err := os.Stat(filepath.Join(f.files, dir, "report")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected submission in %s: %v", dir, err)
+				}
+			}
+		})
+	}
+}
+
+func TestLegacyFileRequestRetainsFolderAfterUpgrade(t *testing.T) {
+	f, link := newRequestFixture(t)
+	if _, err := f.db.Exec("ALTER TABLE file_requests DROP COLUMN folder_id"); err != nil {
+		t.Fatal(err)
+	}
+	f.reopen()
+	f.allowDrops()
+	key := strings.Repeat("X", 32)
+	f.drop("GET", link.Token, "", "", -1, 200)
+	f.drop("POST", link.Token, key, `{"filename":"before-upgrade","size":1}`, -1, 200)
+	f.drop("PATCH", link.Token, key, "v", 0, 200)
+	f.drop("PUT", link.Token, key, "", -1, 200)
+	got, err := os.ReadFile(filepath.Join(f.files, "inbox", "before-upgrade"))
+	if err != nil || string(got) != "v" {
+		t.Fatal("legacy submission", string(got), err)
+	}
+}
+
+func TestFileRequestRetirementWaitsForPendingUpload(t *testing.T) {
+	f, link := newRequestFixture(t)
+	key := strings.Repeat("S", 32)
+	f.drop("POST", link.Token, key, `{"filename":"pending","size":1}`, -1, 200)
+	f.manager("DELETE", "&id="+strconv.FormatInt(link.ID, 10), "", 1, 204)
+	if err := f.h.transferRuntime.store.DeleteInactiveFileRequests(t.Context(), time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	var pending int
+	if err := f.db.QueryRow("SELECT count(*) FROM file_requests WHERE id=?", link.ID).Scan(&pending); err != nil || pending != 1 {
+		t.Fatalf("removed request with unsettled reservation: %d %v", pending, err)
+	}
+	if err := f.h.transferRuntime.expireUploadSessions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.assertClean()
+}
+
+func TestLegacyRequestRecoversAfterSpaceReconnects(t *testing.T) {
+	f, link := newRequestFixture(t)
+	if _, err := f.db.Exec("ALTER TABLE file_requests DROP COLUMN folder_id"); err != nil {
+		t.Fatal(err)
+	}
+	offline := filepath.Join(t.TempDir(), "disconnected")
+	if err := os.Rename(f.files, offline); err != nil {
+		t.Fatal(err)
+	}
+	f.reopen()
+	f.allowDrops()
+	f.drop("GET", link.Token, "", "", -1, 404)
+	if list := string(f.manager("GET", "&scope=space", "", 1, 200)); !strings.Contains(list, `"unverifiedFolder":true`) {
+		t.Fatal("owner has no indication that the disconnected legacy request needs attention")
+	}
+	if err := os.Rename(offline, f.files); err != nil {
+		t.Fatal(err)
+	}
+	f.drop("GET", link.Token, "", "", -1, 200)
+	if list := string(f.manager("GET", "&scope=space", "", 1, 200)); strings.Contains(list, "unverifiedFolder") {
+		t.Fatal("reconnected folder was not bound")
+	}
+}
+
+func TestRequestThroughMovedParent(t *testing.T) {
+	f, _ := newRequestFixture(t)
+	parent := filepath.Join(f.files, "team")
+	nested := filepath.Join(parent, "files")
+	if err := os.MkdirAll(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ref := filepath.Join(f.files, "alias")
+	if err := os.Symlink("team", ref); err != nil {
+		t.Skipf("directory symlink unavailable: %v", err)
+	}
+	r := httptest.NewRequest("POST", "/api/spaces/1/files/file-requests?folder=alias/files", strings.NewReader(`{"days":1,"byteLimit":10}`))
+	r = r.WithContext(auth.WithClaims(r.Context(), &auth.Claims{UserID: 1}))
+	w := httptest.NewRecorder()
+	if e := f.h.handleFileRequests(w, r, 1); e != nil {
+		t.Fatal(e)
+	}
+	var link store.FileRequest
+	if err := json.Unmarshal(w.Body.Bytes(), &link); err != nil {
+		t.Fatal(err)
+	}
+	f.drop("GET", link.Token, "", "", -1, 200)
+	if err := os.Rename(parent, filepath.Join(f.files, "moved-team")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.drop("GET", link.Token, "", "", -1, 404)
 }
