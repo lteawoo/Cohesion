@@ -45,6 +45,15 @@ function renderGrid(dataSource: FileNode[], onItemDoubleClick: (path: string) =>
 }
 
 describe('FolderContentGrid', () => {
+  it('opens a folder with a keyboard in grid view', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    renderGrid([buildRecord({name: 'docs',path:'/docs',isDir:true})], open);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(open).toHaveBeenCalledWith('/docs');
+  });
+
   it('does not forward external file drops onto read-only folder cards', () => {
     const view = renderGrid([buildRecord({ name: 'docs', isDir: true })], vi.fn());
     noop.mockClear();

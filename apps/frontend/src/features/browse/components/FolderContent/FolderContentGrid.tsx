@@ -88,6 +88,19 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                     itemsRef.current.set(item.path, el);
                   }
                 }}
+                role="button"
+                tabIndex={0}
+                aria-label={item.name}
+                aria-pressed={isSelected}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    onItemDoubleClick(item.path);
+                  } else if (event.key === ' ') {
+                    event.preventDefault();
+                    event.currentTarget.click();
+                  }
+                }}
                 hoverable
                 draggable={!disableDraggable}
                 onClick={(e) => onItemClick(e, item, index)}

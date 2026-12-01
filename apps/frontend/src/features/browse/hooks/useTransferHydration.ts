@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import type {
   ArchiveTransferItem,
@@ -6,7 +6,8 @@ import type {
   DownloadTransferItem,
   UploadTransferItem,
 } from '@/stores/transferCenterStore';
-import { wasPageReloaded, type Translate } from './transferOperationsShared';
+import { recoverLegacyTransfers } from './recoverLegacyTransfers';
+import type { Translate } from './transferOperationsShared';
 
 interface UseTransferHydrationParams {
   t: Translate;
@@ -19,22 +20,20 @@ export function useTransferHydration({
   upsertTransfer,
   resumeArchiveTransfer,
 }: UseTransferHydrationParams): void {
-  const initialPersistedTransfersRef = useRef<BrowserTransferItem[] | null>(null);
-  const reconciledPersistedTransfersRef = useRef(false);
-
-  if (initialPersistedTransfersRef.current === null) {
-    initialPersistedTransfersRef.current = useTransferCenterStore.getState().transfers.map((transfer) => ({ ...transfer }));
-  }
+  const runtime = useTransferCenterStore(state => state.runtime);
 
   useEffect(() => {
-    if (reconciledPersistedTransfersRef.current) {
+    const recover = () => { void recoverLegacyTransfers(runtime, item => resumeArchiveTransfer(item, false)); };
+    recover();
+    window.addEventListener('online', recover);
+    return () => window.removeEventListener('online', recover);
+  }, [runtime, resumeArchiveTransfer]);
+
+  useEffect(() => {
+    if (runtime.session.signal.aborted || !runtime.beginHydration()) {
       return;
     }
-    reconciledPersistedTransfersRef.current = true;
-    if (!wasPageReloaded()) {
-      return;
-    }
-    const persistedTransfers = initialPersistedTransfersRef.current ?? [];
+    const persistedTransfers = useTransferCenterStore.getState().transfers;
     persistedTransfers.forEach((transfer) => {
       if (
         transfer.kind === 'upload'
@@ -76,5 +75,5 @@ export function useTransferHydration({
         resumeArchiveTransfer(archiveTransfer, false);
       }
     });
-  }, [resumeArchiveTransfer, t, upsertTransfer]);
+  }, [runtime, resumeArchiveTransfer, t, upsertTransfer]);
 }

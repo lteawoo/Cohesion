@@ -196,6 +196,7 @@ describe('ServerSettings', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
   it('surfaces an error when the server config fails to load', async () => {
@@ -289,6 +290,21 @@ describe('ServerSettings', () => {
       key: 'restart',
     });
     setTimeoutSpy.mockRestore();
+  });
+
+  it('offers the saved HTTP port if settings were reopened before restarting', async () => {
+    vi.stubEnv('DEV', false);
+    h.getConfig.mockResolvedValue({ ...baseConfig, server: { ...baseConfig.server, port: '38416' } });
+    h.restartServer.mockResolvedValue({ status: 'accepted', newPort: '38416' });
+    h.waitForReconnect.mockResolvedValue(false);
+    const view = render(<ServerSettings />);
+    const restart = await view.findByRole('button', { name: 'serverSettings.restartButton' });
+    restart.click();
+    const confirm = h.modalApi.confirm.mock.calls[0][0] as { onOk: () => Promise<void> };
+    await confirm.onOk();
+    const newAddress = await view.findByRole('link', { name: 'serverSettings.openRestartPort:38416' }) as HTMLAnchorElement;
+    expect(new URL(newAddress.href).port).toBe('38416');
+    expect(new URL(newAddress.href).hostname).toBe(window.location.hostname);
   });
 
   it('renders server settings as read-only without server.config.write', async () => {

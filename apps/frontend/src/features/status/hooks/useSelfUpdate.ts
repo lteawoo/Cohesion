@@ -4,7 +4,7 @@ import { getSelfUpdateStatus, startSelfUpdate, type SelfUpdateStatus } from '@/a
 const POLL_INTERVAL = 3000;
 const RUNNING_STATES = new Set(['checking', 'downloading', 'staging', 'switching', 'verifying', 'rolling_back']);
 
-export function useSelfUpdate() {
+export function useSelfUpdate(canRead: boolean) {
   const [status, setStatus] = useState<SelfUpdateStatus | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const intervalRef = useRef<number | null>(null);
@@ -29,6 +29,7 @@ export function useSelfUpdate() {
   }, [fetchStatus]);
 
   useEffect(() => {
+    if (!canRead) return;
     fetchStatus();
     intervalRef.current = window.setInterval(fetchStatus, POLL_INTERVAL);
 
@@ -37,7 +38,7 @@ export function useSelfUpdate() {
         window.clearInterval(intervalRef.current);
       }
     };
-  }, [fetchStatus]);
+  }, [canRead, fetchStatus]);
 
   const isUpdating = useMemo(() => {
     return status !== null && RUNNING_STATES.has(status.state);

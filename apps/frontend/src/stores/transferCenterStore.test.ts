@@ -50,6 +50,15 @@ describe('transferCenterStore', () => {
     expect(transfers[0]?.id).toBe('download-25');
   });
 
+  it('discards malformed persisted transfer records', async () => {
+    const storageKey = 'cohesion-transfer-center-v1';
+    for (const transfers of [undefined, {}, [null, {}, { name: 'malformed' }]]) {
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ state: { ownerId: 1, transfers }, version: 0 }));
+      await useTransferCenterStore.persist.rehydrate();
+      expect(useTransferCenterStore.getState().transfers).toEqual([]);
+    }
+  });
+
   it('persists serializable transfer metadata in session storage', () => {
     useTransferCenterStore.getState().upsertTransfer({
       id: 'archive-1',

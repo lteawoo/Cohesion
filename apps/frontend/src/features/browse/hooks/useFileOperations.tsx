@@ -68,7 +68,11 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
   const fetchSpaceContents = useBrowseStore((state) => state.fetchSpaceContents);
   const invalidateTree = useBrowseStore((state) => state.invalidateTree);
   const transfers = useTransferCenterStore((state) => state.transfers);
-  const upsertTransfer = useTransferCenterStore((state) => state.upsertTransfer);
+  const runtime = useTransferCenterStore((state) => state.runtime);
+  const saveTransfer = useTransferCenterStore((state) => state.upsertTransfer);
+  const upsertTransfer = useCallback((transfer: Parameters<typeof saveTransfer>[0]) => {
+    if (!runtime.session.signal.aborted) saveTransfer(transfer);
+  }, [runtime, saveTransfer]);
   const dismissTransferFromStore = useTransferCenterStore((state) => state.dismissTransfer);
   const refreshContents = useCallback(async () => {
     if (!selectedSpace) return;
@@ -77,6 +81,10 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
 
   const promptConflictPolicy = useCallback((fileName: string): Promise<UploadConflictPolicy | null> => {
     return new Promise((resolve) => {
+      if (runtime.session.signal.aborted) {
+        resolve(null);
+        return;
+      }
       let selectedPolicy: UploadConflictPolicy = 'overwrite';
       let settled = false;
       const settle = (value: UploadConflictPolicy | null) => {
@@ -84,10 +92,14 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
           return;
         }
         settled = true;
+        runtime.session.signal.removeEventListener('abort', onSessionEnd);
         resolve(value);
       };
-
-      modal.confirm({
+      const onSessionEnd = () => {
+        dialog.destroy();
+        settle(null);
+      };
+      const dialog = modal.confirm({
         title: t('fileOperations.uploadConflictTitle'),
         content: (
           <AntSpace direction="vertical" size={12} style={{ width: '100%' }}>
@@ -120,8 +132,9 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
           settle(null);
         },
       });
+      runtime.session.signal.addEventListener('abort', onSessionEnd, { once: true });
     });
-  }, [modal, t]);
+  }, [runtime, modal, t]);
 
   const setUploadTransferStatus = useCallback((
     transferId: string,
@@ -200,7 +213,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     dismissUploadTransfer,
     retryUploadTransfer,
   } = useUploadTransfers({
-    selectedSpace,
     t,
     message,
     refreshContents,

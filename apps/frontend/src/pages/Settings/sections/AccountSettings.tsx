@@ -16,6 +16,7 @@ import {
   updateAccountPermissions,
   updateAccount,
 } from '@/api/accounts';
+import { useAuth } from '@/features/auth/useAuth';
 import { listRoles } from '@/api/roles';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import type { Space as SpaceItem } from '@/features/space/types';
@@ -45,6 +46,8 @@ const defaultCreateForm: CreateAccountForm = {
 
 const AccountSettings = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const canWrite = user?.permissions.includes('account.write') ?? false;
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   const { message } = App.useApp();
@@ -291,6 +294,7 @@ const AccountSettings = () => {
             {t('accountSettings.spacePermissionsButton')}
           </Button>
           <Button
+            disabled={!canWrite}
             size="small"
             icon={<EditOutlined />}
             onClick={() => handleOpenEdit(record)}
@@ -302,10 +306,12 @@ const AccountSettings = () => {
             description={t('accountSettings.deleteAccountDescription', { username: record.username })}
             okText={t('accountSettings.delete')}
             cancelText={t('accountSettings.cancel')}
+            disabled={!canWrite}
             onConfirm={() => void handleDelete(record)}
           >
             <Button
               size="small"
+              disabled={!canWrite}
               danger
               icon={<DeleteOutlined />}
               loading={deletingId === record.id}
@@ -330,6 +336,7 @@ const AccountSettings = () => {
           type="primary"
           icon={<PlusOutlined />}
           size="small"
+          disabled={!canWrite}
           onClick={() => setIsCreateModalOpen(true)}
         >
           {t('accountSettings.addAccount')}
@@ -448,6 +455,7 @@ const AccountSettings = () => {
         onOk={() => void handleSavePermissions()}
         okText={t('accountSettings.save')}
         cancelText={t('accountSettings.cancel')}
+        okButtonProps={{ disabled: !canWrite }}
         confirmLoading={permissionSaving}
       >
         <Space orientation="vertical" size="small" className="settings-stack-full">
@@ -461,6 +469,7 @@ const AccountSettings = () => {
                   </div>
                   <Select
                   style={{ width: 140 }}
+                  disabled={!canWrite}
                   value={spacePermissionMap[space.id] ?? 'none'}
                   options={[
                     { value: 'none', label: t('accountSettings.permissionNone') },
