@@ -32,13 +32,15 @@ func RenameReplace(sourceDir *os.File, sourceName string, destinationDir *os.Fil
 }
 
 func rename(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string, replace bool) error {
-	for _, name := range []string{sourceName, destinationName} {
-		if name == "." || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsRune(name, 0) {
-			return os.ErrInvalid
-		}
+	if !validEntryName(sourceName) || !validEntryName(destinationName) {
+		return os.ErrInvalid
 	}
 	err := renameEntry(sourceDir.Fd(), sourceName, destinationDir.Fd(), destinationName, replace)
 	runtime.KeepAlive(sourceDir)
 	runtime.KeepAlive(destinationDir)
 	return err
+}
+
+func validEntryName(name string) bool {
+	return name != "." && filepath.IsLocal(name) && filepath.Base(name) == name && !strings.ContainsRune(name, 0)
 }
