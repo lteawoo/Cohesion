@@ -1,6 +1,6 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { App, Button, Card, Input, InputNumber, Progress, Select, Space, Table, Tag, Typography } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
   type AccountUser,
@@ -25,6 +25,7 @@ interface SpaceUsageItem {
   spaceId: number;
   spaceName: string;
   usedBytes: number;
+  unavailable?: boolean;
   quotaBytes?: number;
   overQuota: boolean;
   scannedAt: string;
@@ -60,6 +61,8 @@ const SpaceSettings = () => {
   const [nameDrafts, setNameDrafts] = useState<Record<number, string>>({});
   const [quotaDrafts, setQuotaDrafts] = useState<Record<number, number | null>>({});
   const [rowSaving, setRowSaving] = useState<Record<number, boolean>>({});
+  const memberRequest = useRef<symbol | null>(null);
+  const [loadedMemberSpaceId, setLoadedMemberSpaceId] = useState<number | null>(null);
   const [memberLoading, setMemberLoading] = useState(false);
   const [memberSaving, setMemberSaving] = useState(false);
   const [memberAccounts, setMemberAccounts] = useState<AccountUser[]>([]);
@@ -108,7 +111,7 @@ const SpaceSettings = () => {
       setQuotaDrafts(
         data.reduce<Record<number, number | null>>((acc, item) => {
           acc[item.spaceId] = typeof item.quotaBytes === 'number'
-            ? Number((item.quotaBytes / BYTES_PER_MB).toFixed(2))
+            ? item.quotaBytes / BYTES_PER_MB
             : null;
           return acc;
         }, {})
@@ -128,10 +131,14 @@ const SpaceSettings = () => {
   }, [fetchSpaces, loadSpaceUsage]);
 
   const loadMembers = useCallback(async (spaceId: number) => {
+    const request = Symbol();
+    memberRequest.current = request;
+    setLoadedMemberSpaceId(null);
     setMemberLoading(true);
     try {
       const members = await listSpaceMembers(spaceId);
       const accounts = canWriteSpaceMembers ? await listAccounts() : [];
+      if (request !== memberRequest.current) return;
       const nextPermissionMap: Record<number, SpacePermission | undefined> = {};
       members.forEach((member) => {
         nextPermissionMap[member.userId] = member.permission;
@@ -139,10 +146,11 @@ const SpaceSettings = () => {
       setMemberAccounts(accounts);
       setSpaceMembers(members);
       setMemberPermissionMap(nextPermissionMap);
+      setLoadedMemberSpaceId(spaceId);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('spaceSettings.loadMembersFailed'));
+      if (request === memberRequest.current) message.error(error instanceof Error ? error.message : t('spaceSettings.loadMembersFailed'));
     } finally {
-      setMemberLoading(false);
+      if (request === memberRequest.current) setMemberLoading(false);
     }
   }, [canWriteSpaceMembers, message, t]);
 
@@ -180,6 +188,7 @@ const SpaceSettings = () => {
       return;
     }
     void loadMembers(activeMemberSpaceId);
+    return () => { memberRequest.current = null; };
   }, [activeMemberSpaceId, canReadSpaceMembers, loadMembers]);
 
   const handleNameDraftChange = (spaceId: number, value: string) => {
@@ -284,7 +293,7 @@ const SpaceSettings = () => {
   };
 
   const handleSaveMembers = async () => {
-    if (activeMemberSpaceId == null) {
+    if (activeMemberSpaceId == null || loadedMemberSpaceId !== activeMemberSpaceId) {
       return;
     }
     if (!canWriteSpaceMembers) {
@@ -345,7 +354,7 @@ const SpaceSettings = () => {
     {
       title: t('spaceSettings.columnUsage'),
       key: 'usedBytes',
-      render: (_: unknown, item: SpaceUsageItem) => <Text>{formatBytes(item.usedBytes)}</Text>,
+      render: (_: unknown, item: SpaceUsageItem) => <Text>{item.unavailable ? '—' : formatBytes(item.usedBytes)}</Text>,
     },
     {
       title: t('spaceSettings.columnQuota'),
@@ -373,7 +382,8 @@ const SpaceSettings = () => {
       title: t('spaceSettings.columnUsageRate'),
       key: 'usageRate',
       render: (_: unknown, item: SpaceUsageItem) => {
-        if (item.quotaBytes == null || item.quotaBytes <= 0) {
+        if (item.unavailable || item.quotaBytes === 0) return <Text type="secondary">—</Text>;
+        if (item.quotaBytes == null) {
           return <Text type="secondary">{t('spaceSettings.unlimited')}</Text>;
         }
         const ratio = (item.usedBytes / item.quotaBytes) * 100;
@@ -520,6 +530,7 @@ const SpaceSettings = () => {
             <Space size={8} wrap>
               <Select<number>
                 size="small"
+                disabled={memberSaving}
                 value={activeMemberSpaceId ?? undefined}
                 placeholder={t('spaceSettings.memberSpacePlaceholder')}
                 style={{ minWidth: 180 }}
@@ -544,7 +555,7 @@ const SpaceSettings = () => {
                   type="primary"
                   onClick={() => void handleSaveMembers()}
                   loading={memberSaving}
-                  disabled={activeMemberSpaceId == null}
+                  disabled={memberLoading || activeMemberSpaceId == null || loadedMemberSpaceId !== activeMemberSpaceId}
                 >
                   {t('spaceSettings.saveMembersAction')}
                 </Button>
@@ -564,7 +575,7 @@ const SpaceSettings = () => {
                 rowKey={(item: SpaceMemberRow) => item.id}
                 loading={memberLoading}
                 columns={memberColumns}
-                dataSource={memberRows}
+                dataSource={loadedMemberSpaceId === activeMemberSpaceId ? memberRows : []}
                 pagination={false}
                 locale={{ emptyText: t('spaceSettings.memberEmptyAccounts') }}
               />

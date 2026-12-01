@@ -43,6 +43,7 @@ export interface DestinationModalState {
 
 export interface DragData {
   type: 'cohesion-internal';
+  spaceId: number;
   paths: string[];
 }
 

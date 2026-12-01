@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react';
+import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { useCallback } from 'react';
 import type { Space } from '@/features/space/types';
 import { apiFetch } from '@/api/client';
 import {
@@ -34,7 +35,7 @@ export function useDirectDownloadTransfers({
   readErrorMessage,
   setDownloadTransferStatus,
 }: UseDirectDownloadTransfersParams): UseDirectDownloadTransfersResult {
-  const downloadAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const runtime = useTransferCenterStore(state => state.runtime);
 
   const startDirectDownload = useCallback(async (relativePath: string, downloadName: string) => {
     if (!selectedSpace) {
@@ -43,7 +44,7 @@ export function useDirectDownloadTransfers({
 
     const transferId = createTransferId();
     const abortController = new AbortController();
-    downloadAbortControllersRef.current.set(transferId, abortController);
+    runtime.downloads.set(transferId, abortController);
     setDownloadTransferStatus(transferId, downloadName, 'running', {
       spaceId: selectedSpace.id,
     });
@@ -55,7 +56,7 @@ export function useDirectDownloadTransfers({
         body: JSON.stringify({ path: normalizeRelativePath(relativePath) }),
         signal: abortController.signal,
       });
-      downloadAbortControllersRef.current.delete(transferId);
+      runtime.downloads.delete(transferId);
 
       if (!ticketResponse.ok) {
         const errorMessage = await readErrorMessage(ticketResponse, t('fileOperations.downloadPrepareFailed'));
@@ -76,13 +77,14 @@ export function useDirectDownloadTransfers({
         throw new Error(errorMessage);
       }
 
+      if (runtime.session.signal.aborted) return;
       const resolvedDownloadName = payload.fileName ?? downloadName;
       setDownloadTransferStatus(transferId, resolvedDownloadName, 'handed_off', {
         spaceId: selectedSpace.id,
       });
       triggerBrowserDownloadFromUrl(payload.downloadUrl, payload.fileName);
     } catch (error) {
-      downloadAbortControllersRef.current.delete(transferId);
+      runtime.downloads.delete(transferId);
       if (isAbortError(error)) {
         setDownloadTransferStatus(transferId, downloadName, 'canceled', {
           message: t('fileOperations.transferCanceled'),
@@ -97,20 +99,20 @@ export function useDirectDownloadTransfers({
       });
       throw error;
     }
-  }, [readErrorMessage, selectedSpace, setDownloadTransferStatus, t]);
+  }, [runtime, readErrorMessage, selectedSpace, setDownloadTransferStatus, t]);
 
   const cancelDirectDownload = useCallback((transferId: string): boolean => {
-    const activeDownloadController = downloadAbortControllersRef.current.get(transferId);
+    const activeDownloadController = runtime.downloads.get(transferId);
     if (activeDownloadController) {
       activeDownloadController.abort();
       return true;
     }
     return false;
-  }, []);
+  }, [runtime]);
 
   const dismissDirectDownload = useCallback((transferId: string) => {
-    downloadAbortControllersRef.current.delete(transferId);
-  }, []);
+    runtime.downloads.delete(transferId);
+  }, [runtime]);
 
   return {
     startDirectDownload,

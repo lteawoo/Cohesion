@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { App, Button, Card, Empty, Input, Pagination, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
@@ -124,29 +124,36 @@ const AuditLogsSettings = () => {
   const [cleaning, setCleaning] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
   const canCleanup = (user?.permissions ?? []).includes('account.write');
 
   const fetchLogs = useCallback(async (targetPage: number, targetPageSize: number, targetFilters: AuditFilterState) => {
+    const request = ++listRequest.current;
     const requestParams = buildAuditListParams(targetPage, targetPageSize, targetFilters);
 
     setLoading(true);
     try {
       const response = await listAuditLogs(requestParams);
+      if (request !== listRequest.current) return;
       setItems(response.items);
       setTotal(response.total);
       setRetentionDays(response.retentionDays);
       if (response.items.length === 0) {
+        detailRequest.current++;
+        setDetailLoading(false);
         setSelectedLog(null);
       }
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('auditSettings.loadFailed'));
+      if (request === listRequest.current) message.error(error instanceof Error ? error.message : t('auditSettings.loadFailed'));
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [message, t]);
 
   useEffect(() => {
     void fetchLogs(page, pageSize, appliedFilters);
+
   }, [appliedFilters, fetchLogs, page, pageSize]);
 
   const resultOptions = useMemo(
@@ -227,15 +234,16 @@ const AuditLogsSettings = () => {
   };
 
   const handleSelectLog = async (record: AuditLogItem) => {
+    const request = ++detailRequest.current;
     setSelectedLog(record);
     setDetailLoading(true);
     try {
       const detail = await getAuditLog(record.id);
-      setSelectedLog(detail);
+      if (request === detailRequest.current) setSelectedLog(detail);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('auditSettings.loadDetailFailed'));
+      if (request === detailRequest.current) message.error(error instanceof Error ? error.message : t('auditSettings.loadDetailFailed'));
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   };
 
@@ -277,6 +285,8 @@ const AuditLogsSettings = () => {
         setCleaning(true);
         try {
           const response = await cleanupAuditLogs();
+          detailRequest.current++;
+          setDetailLoading(false);
           setSelectedLog(null);
           setPage(1);
           await fetchLogs(1, pageSize, appliedFilters);

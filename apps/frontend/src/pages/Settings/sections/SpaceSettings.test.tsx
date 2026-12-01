@@ -260,6 +260,18 @@ describe('SpaceSettings', () => {
     h.storeState.deleteSpace.mockResolvedValue();
   });
 
+  it('preserves a byte quota when only the name changes', async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([{ ...usageItem, quotaBytes: 4096 }]));
+    const view = renderSection();
+    const user = userEvent.setup();
+    const nameInput = await view.findByPlaceholderText('spaceSettings.spaceNamePlaceholder');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Renamed');
+    await user.click(view.getByRole('button', { name: 'spaceSettings.saveAction' }));
+    expect(h.storeState.renameSpace).toHaveBeenCalledWith(1, 'Renamed');
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/spaces/1/quota', expect.anything());
+  });
+
   it('renders an editable table for writable users', async () => {
     vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([usageItem]));
 
@@ -358,6 +370,28 @@ describe('SpaceSettings', () => {
     expect(view.queryByText('outsider')).toBeNull();
     expect(apiFetch).not.toHaveBeenCalledWith('/api/accounts');
     expect(view.queryByRole('button', { name: 'spaceSettings.saveMembersAction' })).toBeNull();
+  });
+
+  it('disables member writes until the selected space has loaded', async () => {
+    h.permissionsState.permissions = ['space.read', 'space.write', 'account.read', 'account.write'];
+    let finishLoading!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finishLoading = resolve; });
+    vi.mocked(apiFetch).mockImplementation(async (url: string | URL | Request) => {
+      if (url === '/api/accounts') return jsonResponse([accountItem]);
+      if (url === '/api/spaces/1/members') return jsonResponse([{ userId: 2, spaceId: 1, permission: 'write' }]);
+      if (url === '/api/spaces/2/members') return pending;
+      return jsonResponse([usageItem, { ...usageItem, spaceId: 2, spaceName: 'Beta', unavailable: true }]);
+    });
+    const view = renderSection();
+    await view.findByText('member');
+    expect(view.getAllByText('—')).toHaveLength(2);
+    const [space] = view.getAllByRole('combobox');
+    await userEvent.selectOptions(space, '2');
+    const save = view.getByRole('button', { name: 'spaceSettings.saveMembersAction' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(view.queryByText('member')).toBeNull();
+    finishLoading(jsonResponse([]));
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
   });
 
   it('saves space member permissions for writable users', async () => {

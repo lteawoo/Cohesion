@@ -20,6 +20,7 @@ const PermissionSettings = () => {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const { user, refreshSession } = useAuth();
+  const canWrite = user?.permissions.includes('account.write') ?? false;
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [permissions, setPermissions] = useState<PermissionItem[]>([]);
   const [selectedRole, setSelectedRole] = useState<string>('');
@@ -159,7 +160,7 @@ const PermissionSettings = () => {
               icon={<SaveOutlined />}
               onClick={() => void handleSavePermissions()}
               loading={saving}
-              disabled={!selectedRole}
+              disabled={!canWrite || !selectedRole}
             >
               {t('permissionSettings.savePermissionsButton')}
             </Button>
@@ -169,12 +170,12 @@ const PermissionSettings = () => {
               okText={t('permissionSettings.delete')}
               cancelText={t('permissionSettings.cancel')}
               onConfirm={() => void handleDeleteRole()}
-              disabled={!selectedRoleInfo || selectedRoleInfo.isSystem}
+              disabled={!canWrite || !selectedRoleInfo || selectedRoleInfo.isSystem}
             >
               <Button
                 danger
                 icon={<DeleteOutlined />}
-                disabled={!selectedRoleInfo || selectedRoleInfo.isSystem}
+                disabled={!canWrite || !selectedRoleInfo || selectedRoleInfo.isSystem}
                 loading={deleting}
               >
                 {t('permissionSettings.deleteRoleButton')}
@@ -194,6 +195,7 @@ const PermissionSettings = () => {
           )}
 
           <Checkbox.Group
+            disabled={!canWrite}
             value={selectedPermissionKeys}
             onChange={(values) => setSelectedPermissionKeys(values as string[])}
             style={{ width: '100%' }}
@@ -212,7 +214,7 @@ const PermissionSettings = () => {
         </Space>
       </Card>
 
-      <Card size="small" title={t('permissionSettings.newRoleCardTitle')}>
+      {canWrite && <Card size="small" title={t('permissionSettings.newRoleCardTitle')}>
         <Space vertical size="small" className="settings-stack-full">
           <Input
             placeholder={t('permissionSettings.newRoleNamePlaceholder')}
@@ -233,7 +235,7 @@ const PermissionSettings = () => {
             {t('permissionSettings.addRoleButton')}
           </Button>
         </Space>
-      </Card>
+      </Card>}
     </Space>
   );
 };

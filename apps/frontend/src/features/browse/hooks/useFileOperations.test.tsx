@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
-import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { setTransferAccount, useTransferCenterStore } from '@/stores/transferCenterStore';
 import { useFileOperations } from './useFileOperations';
 
 const waitFor = vi.waitFor;
@@ -124,6 +124,90 @@ describe('useFileOperations transfer states', () => {
         modTime: '2026-03-01T00:00:00.000Z',
       },
     ];
+  });
+
+  it('uses the newly selected space for a queued small upload', async () => {
+    const first = createDeferred<Response>();
+    const second = createDeferred<Response>();
+    h.apiUpload.mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementation(() => Promise.resolve(jsonResponse({ status: 'uploaded' })));
+    const { result, rerender } = renderHook(({ id }) => useFileOperations('/', { id } as never), { initialProps: { id: 1 } });
+    let firstUpload!: Promise<void>;
+    let secondUpload!: Promise<void>;
+    let thirdUpload!: Promise<void>;
+    act(() => {
+      firstUpload = result.current.handleFileUpload([new File(['1'], 'a.txt')], '/');
+      secondUpload = result.current.handleFileUpload([new File(['2'], 'b.txt')], '/');
+    });
+    rerender({ id: 2 });
+    act(() => { thirdUpload = result.current.handleFileUpload([new File(['3'], 'c.txt')], '/'); });
+    expect(h.apiUpload).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      first.resolve(jsonResponse({ status: 'uploaded' }));
+      second.resolve(jsonResponse({ status: 'uploaded' }));
+      await Promise.all([firstUpload, secondUpload, thirdUpload]);
+    });
+    expect(h.apiUpload.mock.calls[2][0]).toEqual('/api/spaces/2/files/upload');
+  });
+
+  it('marks archive preparation failed when network goes offline', async () => {
+    h.apiFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+    const { result } = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    await act(() => result.current.handleBulkDownload(['/docs']));
+    expect(result.current.transfers[0].status).toEqual('failed');
+  });
+
+  it('honors cancellation after leaving and returning to the explorer', async () => {
+    const upload = createDeferred<Response>();
+    h.apiUpload.mockImplementationOnce(() => upload.promise);
+    const first = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    let ongoing!: Promise<void>;
+    act(() => { ongoing = first.result.current.handleFileUpload([new File(['1'], 'a.txt')], '/'); });
+    const id = first.result.current.transfers[0].id;
+    first.unmount();
+    const next = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    act(() => next.result.current.cancelUpload(id));
+    const observed = h.apiUpload.mock.calls[0][2].signal.aborted;
+    await act(async () => {
+      upload.resolve(jsonResponse({ status:'uploaded' }));
+      await ongoing;
+    });
+    expect(observed).toEqual(true);
+  });
+
+  it('stops previous account uploads and ignores late completion', async () => {
+    setTransferAccount(17);
+    const upload = createDeferred<Response>();
+    h.apiUpload.mockImplementationOnce(() => upload.promise);
+    const hook = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    let ongoing!: Promise<void>;
+    act(() => { ongoing = hook.result.current.handleFileUpload([new File(['1'], 'previous.txt')], '/'); });
+    act(() => setTransferAccount(24));
+    expect(h.apiUpload.mock.calls[0][2].signal.aborted).toBe(true);
+    await act(async () => {
+      upload.resolve(jsonResponse({ status: 'uploaded' }));
+      await ongoing;
+    });
+    expect(useTransferCenterStore.getState().transfers).toEqual([]);
+    expect(h.message.success).not.toHaveBeenCalled();
+  });
+
+  it('recovers an ownerless legacy upload only after the server confirms the session', async () => {
+    const legacy = { id: 'transfer-1', kind: 'upload', name: 'report.zip', total: 100, loaded: 12,
+      progressPercent: 12, status: 'uploading', updatedAt: 1, spaceId: 1,
+      resume: { sessionId: 'session-1', targetPath: 'inbox', lastModified: 7 } };
+    window.sessionStorage.setItem('cohesion-transfer-center-v1', JSON.stringify({ state: { transfers: [legacy] }, version: 0 }));
+    await useTransferCenterStore.persist.rehydrate();
+    expect(useTransferCenterStore.getState().transfers).toEqual([]);
+    setTransferAccount(17);
+    const lookup = createDeferred<Response>();
+    h.apiFetch.mockImplementationOnce(() => lookup.promise);
+    renderHook(() => useFileOperations('/', { id: 1 } as never));
+    expect(useTransferCenterStore.getState().transfers).toEqual([]);
+    await act(async () => lookup.resolve(jsonResponse({ id: 'session-1', status: 'active', offset: 27 })));
+    expect(useTransferCenterStore.getState().transfers[0]).toMatchObject({ id: legacy.id, loaded: 27, status: 'failed', resume: legacy.resume });
+    expect(useTransferCenterStore.getState().pendingLegacy).toEqual([]);
   });
 
   it('resumes a reselected large file from the server offset in the original space', async () => {

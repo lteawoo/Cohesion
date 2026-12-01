@@ -1,6 +1,6 @@
 import { Card, Switch, Input, InputNumber, Typography, Space, Alert, Divider, Button, App } from 'antd';
 import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   getConfig,
   updateConfig,
@@ -81,6 +81,7 @@ const ServerSettings = () => {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const { user } = useAuth();
+  const firstServerPort = useRef<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,6 +99,7 @@ const ServerSettings = () => {
   const loadConfig = useCallback(async () => {
     try {
       const data = await getConfig();
+      firstServerPort.current ??= data.server.port;
       setConfig(data);
       setHasChanges(false);
     } catch {
@@ -167,64 +169,26 @@ const ServerSettings = () => {
             duration: 0,
           });
 
-          if (isDev) {
-            // 개발 모드: 프론트엔드(5173)와 백엔드(3000)가 분리되어 있음
-            // 백엔드 포트가 변경되어도 Vite proxy가 처리하므로 현재 페이지만 새로고침
-
-            const success = await waitForReconnect();
-
-            if (success) {
-              message.success({
-                content: t('serverSettings.restartReconnectSucceeded'),
-                key: 'restart',
-              });
-              setTimeout(() => {
-                window.location.reload();
-              }, 500);
-            } else {
-              message.error({
-                content: t('serverSettings.restartReconnectFailed'),
-                key: 'restart',
-              });
-            }
+          const currentPort = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
+          const newPort = restartResponse.newPort;
+          // A reverse proxy may keep serving the public origin on a different port.
+          const directPortChange = !isDev && currentPort !== newPort
+            && window.location.protocol === 'http:' && currentPort === firstServerPort.current;
+          const sameOrigin = await waitForReconnect(directPortChange ? 3 : undefined);
+          if (sameOrigin) {
+            message.success({ content: t('serverSettings.restartReconnectSucceeded'), key: 'restart' });
+            setTimeout(() => window.location.reload(), 500);
+          } else if (directPortChange) {
+            message.loading({
+              content: t('serverSettings.restartRedirectingOnPort', { port: newPort }),
+              key: 'restart',
+              duration: 0,
+            });
+            const destination = new URL(window.location.href);
+            destination.port = newPort;
+            setTimeout(() => window.location.assign(destination.href), 1000);
           } else {
-            // 프로덕션 모드: 프론트엔드와 백엔드가 같은 서버
-            // 포트가 변경되었으면 새 포트로 리다이렉트
-            const currentPort = window.location.port || '80';
-            const newPort = restartResponse.newPort;
-
-            if (currentPort === newPort) {
-              // 같은 포트
-              const success = await waitForReconnect();
-
-              if (success) {
-                message.success({
-                  content: t('serverSettings.restartReconnectSucceeded'),
-                  key: 'restart',
-                });
-                setTimeout(() => {
-                  window.location.reload();
-                }, 500);
-              } else {
-                message.error({
-                  content: t('serverSettings.restartReconnectFailed'),
-                  key: 'restart',
-                });
-              }
-            } else {
-              // 다른 포트는 현재 페이지에서 실제 health 확인이 어려워, 이동 예정 상태로만 안내한다.
-              message.loading({
-                content: t('serverSettings.restartRedirectingOnPort', { port: newPort }),
-                key: 'restart',
-                duration: 0,
-              });
-
-              setTimeout(() => {
-                const protocol = window.location.protocol;
-                const hostname = window.location.hostname;
-                window.location.href = `${protocol}//${hostname}:${newPort}/settings`;
-              }, 1000);
-            }
+            message.error({ content: t('serverSettings.restartReconnectFailed'), key: 'restart' });
           }
         } catch (error) {
           message.error({

@@ -421,6 +421,7 @@ export const koTranslations = {
     loadDetailFailed: "감사 로그 상세를 불러오지 못했습니다",
   },
   apiErrors: {
+    networkFailed: "네트워크 연결을 확인하고 다시 시도하세요.",
     authLoginFailed: "로그인에 실패했습니다",
     invalidCredentials: "아이디 또는 비밀번호가 올바르지 않습니다.",
     authUnauthorized: "인증되지 않은 요청입니다",
@@ -1170,6 +1171,7 @@ export const enTranslations = {
     loadDetailFailed: "Failed to load audit log detail.",
   },
   apiErrors: {
+    networkFailed: "Check your network connection and try again.",
     authLoginFailed: "Login failed.",
     invalidCredentials: "Incorrect username or password.",
     authUnauthorized: "Unauthorized request.",

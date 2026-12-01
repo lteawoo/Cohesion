@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 let refreshPromise: Promise<boolean> | null = null;
 let redirectedToLogin = false;
 
@@ -193,7 +194,7 @@ function xhrRequest(
     };
     xhr.onerror = () => {
       options.signal?.removeEventListener('abort', handleAbort);
-      reject(new Error('Network request failed'));
+      reject(new Error(i18n.t('apiErrors.networkFailed')));
     };
     xhr.onabort = () => {
       options.signal?.removeEventListener('abort', handleAbort);

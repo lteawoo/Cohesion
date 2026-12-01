@@ -1,3 +1,4 @@
+import { useAuth } from '@/features/auth/useAuth';
 import { App, Button, Card, Descriptions, Space, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,10 @@ export default function AboutSettings() {
   const { message } = App.useApp();
   const { updateInfo } = useUpdateCheck();
   const { versionInfo } = useSystemVersion();
-  const { status: selfUpdateStatus, isStarting, isUpdating, startUpdate } = useSelfUpdate();
+  const { user } = useAuth();
+  const canRead = user?.permissions.includes('server.config.read') ?? false;
+  const canWrite = user?.permissions.includes('server.config.write') ?? false;
+  const { status: selfUpdateStatus, isStarting, isUpdating, startUpdate } = useSelfUpdate(canRead);
   const runtimeOs = versionInfo?.os ?? '';
   const installChannel = versionInfo?.installChannel ?? 'direct';
 
@@ -34,7 +38,7 @@ export default function AboutSettings() {
   const isSystemdInstall = installChannel === 'systemd';
   const isMacOS = runtimeOs === 'darwin';
   const canStartUpdate =
-    currentVersion !== 'dev' && !isMacOS && !isHomebrewInstall && !isPackageInstall && !isSystemdInstall;
+    canWrite && currentVersion !== 'dev' && !isMacOS && !isHomebrewInstall && !isPackageInstall && !isSystemdInstall;
   const isForceUpdate = canStartUpdate && updateInfo !== null && !updateInfo.updateAvailable;
 
   const handleStartUpdate = async () => {

@@ -8,6 +8,7 @@ interface UseDragAndDropParams {
   onFileUpload: (files: File[], targetPath: string) => Promise<void>;
   selectedItems: Set<string>;
   currentPath: string;
+  spaceId?: number;
 }
 
 interface UseDragAndDropReturn {
@@ -29,6 +30,7 @@ export function useDragAndDrop({
   onFileUpload,
   selectedItems,
   currentPath,
+  spaceId,
 }: UseDragAndDropParams): UseDragAndDropReturn {
   const { t } = useTranslation();
   const { modal } = App.useApp();
@@ -62,14 +64,16 @@ export function useDragAndDrop({
       }
 
       // dataTransfer에 경로 목록 저장
+      if (spaceId == null) return;
       const dragData: DragData = {
+        spaceId,
         type: 'cohesion-internal',
         paths: Array.from(newSelectedItems),
       };
       e.dataTransfer.setData('application/json', JSON.stringify(dragData));
       e.dataTransfer.effectAllowed = 'move';
     },
-    [selectedItems]
+    [selectedItems, spaceId]
   );
 
   // 아이템 드래그 종료 핸들러
@@ -115,7 +119,7 @@ export function useDragAndDrop({
         const dataText = e.dataTransfer.getData('application/json');
         if (dataText) {
           const dragData: DragData = JSON.parse(dataText);
-          if (dragData.type === 'cohesion-internal') {
+          if (dragData.type === 'cohesion-internal' && spaceId != null && dragData.spaceId === spaceId) {
             const sourcePaths = dragData.paths;
 
             // 자기 자신으로 이동 방지
@@ -131,7 +135,7 @@ export function useDragAndDrop({
         // Error handled silently
       }
     },
-    [confirmAndMove]
+    [confirmAndMove, spaceId]
   );
 
   // 드래그 이벤트 핸들러 (외부 파일 업로드용)
@@ -178,7 +182,7 @@ export function useDragAndDrop({
         const dataText = e.dataTransfer.getData('application/json');
         if (dataText) {
           const dragData: DragData = JSON.parse(dataText);
-          if (dragData.type === 'cohesion-internal') {
+          if (dragData.type === 'cohesion-internal' && spaceId != null && dragData.spaceId === spaceId) {
             // 같은 폴더에 드롭하면 무시
             const sourcePaths = dragData.paths;
             const allInSameFolder = sourcePaths.every((p) => {
@@ -195,7 +199,7 @@ export function useDragAndDrop({
         // JSON 파싱 실패 시 무시
       }
     },
-    [confirmAndMove, onFileUpload, currentPath]
+    [confirmAndMove, onFileUpload, currentPath, spaceId]
   );
 
   return {

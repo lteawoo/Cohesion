@@ -183,6 +183,6 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
 
   clearContent: () => {
     latestDirectoryRequest++;
-    set({ isLoading: false, content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null });
+    set({ isLoading: false, error: null, content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null, treeInvalidationTargets: [] });
   },
 }));

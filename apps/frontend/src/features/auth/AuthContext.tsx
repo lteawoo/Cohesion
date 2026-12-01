@@ -1,19 +1,36 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type AuthUser, login as loginApi, logout as logoutApi, me } from '@/api/auth';
+import { useSpaceStore } from '@/stores/spaceStore';
+import { useBrowseStore } from '@/stores/browseStore';
+import { useContextMenuStore } from '@/stores/contextMenuStore';
+import { setTransferAccount, useTransferCenterStore } from '@/stores/transferCenterStore';
 import { AuthContext, type AuthContextValue } from './context';
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const requestId = useRef(0);
+  const applyUser = useCallback((nextUser: AuthUser | null) => {
+    const ownerId = nextUser?.id ?? null;
+    if (useTransferCenterStore.getState().ownerId !== ownerId) {
+      useBrowseStore.getState().clearContent();
+      useSpaceStore.getState().clearSpaces();
+      useContextMenuStore.getState().closeContextMenu();
+      setTransferAccount(ownerId);
+    }
+    setUser(nextUser);
+  }, []);
+
   const refreshSession = useCallback(async () => {
+    const request = ++requestId.current;
     try {
       const currentUser = await me();
-      setUser(currentUser);
+      if (request === requestId.current) applyUser(currentUser);
     } catch {
-      setUser(null);
+      if (request === requestId.current) applyUser(null);
     }
-  }, []);
+  }, [applyUser]);
 
   useEffect(() => {
     if (['/login', '/request', '/request/', '/share', '/share/'].includes(window.location.pathname)) {
@@ -31,15 +48,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [refreshSession]);
 
   const login = useCallback(async (username: string, password: string) => {
+    const request = ++requestId.current;
     await loginApi({ username, password });
     const currentUser = await me();
-    setUser(currentUser);
-  }, []);
+    if (request === requestId.current) applyUser(currentUser);
+  }, [applyUser]);
 
   const logout = useCallback(async () => {
+    const request = ++requestId.current;
     await logoutApi();
-    setUser(null);
-  }, []);
+    if (request === requestId.current) applyUser(null);
+  }, [applyUser]);
 
   const value = useMemo<AuthContextValue>(() => ({
     user,

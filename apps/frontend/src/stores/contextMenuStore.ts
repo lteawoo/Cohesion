@@ -22,6 +22,6 @@ export const useContextMenuStore = create<ContextMenuStore>((set) => ({
   },
 
   closeContextMenu: () => {
-    set({ visible: false });
+    set({ visible: false, items: [] });
   },
 }));
