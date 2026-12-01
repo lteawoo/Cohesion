@@ -123,7 +123,7 @@ pnpm release:check
 ## 설정/데이터 메모
 
 - 환경 설정 파일: `apps/backend/config/config.dev.yaml`, `apps/backend/config/config.prod.yaml`
-- 데이터베이스: SQLite
+- SQLite 기본 경로는 개발에서 `apps/backend/config/dist/data/cohesion_dev.db`, 프로덕션에서 `<state-root>/data/cohesion.db`다. Linux 시스템 서비스의 기본 state root는 `/var/lib/cohesion`, macOS와 Windows는 `~/.cohesion`이다. 사용자 설치는 `COHESION_STATE_ROOT`로 지정할 수 있다.
 - 서버 전송 상태:
   - ZIP 작업 상태와 업로드 용량 예약, 임시 파일 경로는 SQLite에 기록한다.
   - ZIP 파일은 프로덕션 `<state-root>/data/transfers/archives`, 개발 `dist/data/transfers/archives`에 보관한다. 프로세스 재기동 뒤에도 보존 기간이 남은 ZIP은 새 다운로드 요청으로 받을 수 있다.
@@ -133,9 +133,8 @@ pnpm release:check
 
 - 필수 secret bootstrap:
   - JWT secret은 `COHESION_JWT_SECRET` 또는 `COHESION_JWT_SECRET_FILE`로 공급한다.
-  - 개발 환경은 secret file이 없으면 자동 생성할 수 있다.
-  - 프로덕션은 env/file 중 하나로 secret을 제공해야 하고, 최종 secret 길이가 32자 미만이면 부팅이 실패한다.
-  - SFTP host key는 `COHESION_SFTP_HOST_KEY_FILE` 우선, 그 외에는 사용자 config 또는 실행 파일 기준 `data/` 경로에서 prewarm 한다.
+  - 환경변수와 파일이 없으면 첫 실행 시 JWT 키를 생성하고 다음 기동에 재사용한다. 프로덕션에서 제공된 키가 32자 미만이면 부팅이 실패한다.
+  - SFTP host key는 `COHESION_SFTP_HOST_KEY_FILE` 우선, 별도 경로를 지정하지 않으면 프로덕션은 `<state-root>/secrets/`, 개발은 사용자 config 경로 또는 실행 파일 기준 `data/`를 사용한다.
 - 주요 런타임 설정:
   - HTTP 포트
   - WebDAV on/off
@@ -179,7 +178,7 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 | 요청 | 동작 |
 | --- | --- |
-| `POST /api/spaces/{id}/files/download-links` | 스페이스 기준 파일 경로 `path`와 유효 일수 `days`(1~365)를 보내면 생성 시점의 사본과 링크를 만든다. |
+| `POST /api/spaces/{id}/files/download-links` | 파일 하나의 경로 `path` 또는 같은 폴더 파일 2~100개의 경로 목록 `paths`와 유효 일수 `days`(1~365)를 보내면 생성 시점의 사본과 링크를 만든다. |
 | `GET /api/spaces/{id}/files/download-links` | 공간의 활성 링크를 조회한다. 선택적으로 `path`로 파일을 지정한다. |
 | `DELETE /api/spaces/{id}/files/download-links?id={linkId}` | 관리자가 링크를 닫는다. 원본을 옮기거나 삭제한 뒤에도 사용할 수 있다. |
 | `GET /api/shared-file` | `X-Download-Link` 헤더로 공유한 파일의 이름·크기·만료 시각을 조회한다. |
@@ -209,10 +208,10 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 ## 운영 로그
 
-- 로그 파일은 항상 실행 바이너리 기준 `logs/` 아래에 생성된다.
-- 운영 로그: `<executable-dir>/logs/app.log`
-- 접근 로그: `<executable-dir>/logs/access.log`
-- 업데이터 로그: `<executable-dir>/logs/updater.log`
+- `<runtime-root>`는 `COHESION_RUNTIME_ROOT`로 지정한다. 기본값은 실행 파일이 있는 디렉터리다. 백그라운드 업데이트 후 새 프로세스의 표준 출력·오류는 `logs/restart-console.log`에 남는다.
+- 운영 로그: `<runtime-root>/logs/app.log`
+- 접근 로그: `<runtime-root>/logs/access.log`
+- 업데이터 로그: `<runtime-root>/logs/updater.log`
 - 기본 Air 개발 경로에서는 실행 파일이 `apps/backend/tmp/main.exe`이므로 로그 위치는 `apps/backend/tmp/logs/*`이다.
 
 운영 상태/부팅/경고/오류는 운영 로그에서 보고, 요청 단위 추적은 접근 로그에서 본다.

@@ -1,36 +1,14 @@
 @echo off
-setlocal enabledelayedexpansion
-
-set "SCRIPT_DIR=%~dp0"
-set "PID_FILE=%SCRIPT_DIR%cohesion.pid"
-
-if not exist "%PID_FILE%" (
-  echo cohesion.pid not found. Cohesion may already be stopped.
-  exit /b 0
-)
-
-set /p PID=<"%PID_FILE%"
-set "PID=%PID: =%"
-if "%PID%"=="" (
-  echo cohesion.pid is empty. Removing stale PID file.
-  del /f /q "%PID_FILE%" >nul 2>&1
-  exit /b 0
-)
-
-tasklist /FI "PID eq %PID%" | find "%PID%" >nul
-if errorlevel 1 (
-  echo Process %PID% is not running. Removing stale PID file.
-  del /f /q "%PID_FILE%" >nul 2>&1
-  exit /b 0
-)
-
-echo Stopping Cohesion (PID: %PID%)...
-taskkill /PID %PID% /T >nul 2>&1
-if errorlevel 1 (
-  echo Graceful stop failed. Forcing termination...
-  taskkill /PID %PID% /T /F >nul 2>&1
-)
-
-del /f /q "%PID_FILE%" >nul 2>&1
-echo Cohesion stopped.
-exit /b 0
+setlocal
+set "COHESION_STOP_BINARY=%~dp0cohesion.exe"
+set "COHESION_STOP_PID_FILE=%~dp0cohesion.pid"
+if defined COHESION_RUNTIME_ROOT set "COHESION_STOP_PID_FILE=%COHESION_RUNTIME_ROOT%\cohesion.pid"
+powershell -NoProfile -NonInteractive -Command ^
+  "$ErrorActionPreference='Stop'; $file=$env:COHESION_STOP_PID_FILE;" ^
+  "if (!(Test-Path -LiteralPath $file)) { Write-Output 'Cohesion has no PID file.'; exit 0 };" ^
+  "$value=(Get-Content -LiteralPath $file -Raw).Trim(); if ($value -notmatch '^[1-9][0-9]*$') { throw 'Invalid Cohesion PID file.' };" ^
+  "$app=Get-Process -Id ([int]$value) -ErrorAction SilentlyContinue;" ^
+  "if (!$app) { Write-Output 'Cohesion has already stopped.'; exit 0 };" ^
+  "$null=$app.Handle; if ($app.Path -ne $env:COHESION_STOP_BINARY) { throw 'PID belongs to a different installation or process.' };" ^
+  "if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { $app.Kill(); $app.WaitForExit() }; Write-Output 'Cohesion stopped.'"
+exit /b %errorlevel%

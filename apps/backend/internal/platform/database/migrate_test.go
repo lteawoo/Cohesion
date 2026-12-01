@@ -89,6 +89,10 @@ func TestMigrate_RemovesSpaceDescriptionColumnAndPreservesData(t *testing.T) {
 		}
 	}
 
+	// Simulate the search tables from installations predating the space rebuild.
+	if _, err := db.ExecContext(ctx, searchIndexDDL); err != nil {
+		t.Fatal(err)
+	}
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("migrate db: %v", err)
 	}
@@ -132,6 +136,21 @@ func TestMigrate_RemovesSpaceDescriptionColumnAndPreservesData(t *testing.T) {
 		t.Fatalf("file request space foreign key after migration: %s, %v", parent, err)
 	}
 
+	for _, name := range []string{"file_search_index", "file_search_index_state"} {
+		if err := db.QueryRowContext(ctx, `SELECT "table" FROM pragma_foreign_key_list(?) WHERE "from"='space_id'`, name).Scan(&parent); err != nil || parent != "space" {
+			t.Fatalf("%s parent after legacy migration: %q, %v", name, parent, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys=ON; INSERT INTO file_search_index_state(space_id) VALUES(1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var stateCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM file_search_index_state").Scan(&stateCount); err != nil || stateCount != 1 {
+		t.Fatalf("valid index must survive subsequent startup: %d, %v", stateCount, err)
+	}
 	if trashCount != 1 || auditCount != 1 || accessCount != 1 {
 		t.Fatalf("expected migrated related rows to be preserved, got trash=%d audit=%d permissions=%d", trashCount, auditCount, accessCount)
 	}

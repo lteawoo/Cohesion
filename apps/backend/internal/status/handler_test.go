@@ -47,15 +47,6 @@ func (s *statusTestSpaceStore) Delete(context.Context, int64) error {
 }
 
 func TestHandleStatus_IncludesCoreProtocolsOnly(t *testing.T) {
-	originalConf := config.Conf
-	defer func() { config.Conf = originalConf }()
-
-	config.Conf.Server.WebdavEnabled = true
-	config.Conf.Server.FtpEnabled = false
-	config.Conf.Server.FtpPort = 2121
-	config.Conf.Server.SftpEnabled = false
-	config.Conf.Server.SftpPort = 2222
-
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -63,7 +54,7 @@ func TestHandleStatus_IncludesCoreProtocolsOnly(t *testing.T) {
 	defer db.Close()
 
 	spaceService := space.NewService(&statusTestSpaceStore{})
-	handler := NewHandler(db, spaceService, "3000")
+	handler := NewHandler(db, spaceService, config.Server{Port: "3000", WebdavEnabled: true, FtpPort: 2121, SftpPort: 2222})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
 	recorder := httptest.NewRecorder()
@@ -97,7 +88,7 @@ func TestHandleStatus_MethodNotAllowed(t *testing.T) {
 	defer db.Close()
 
 	spaceService := space.NewService(&statusTestSpaceStore{})
-	handler := NewHandler(db, spaceService, "3000")
+	handler := NewHandler(db, spaceService, config.Server{Port: "3000", WebdavEnabled: true, FtpPort: 2121, SftpPort: 2222})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/status", nil)
 	recorder := httptest.NewRecorder()
