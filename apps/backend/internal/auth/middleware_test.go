@@ -475,6 +475,11 @@ func TestFilePreviewRequiresCurrentReadPermissions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "hello.txt"), []byte("hello"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	frame := make([]byte, 417)
+	copy(frame, []byte{0xff, 0xfb, 0x90, 0x64})
+	if err := os.WriteFile(filepath.Join(root, "audio.mp3"), frame, 0600); err != nil {
+		t.Fatal(err)
+	}
 	result, err := db.Exec("INSERT INTO space(space_name, space_path) VALUES (?, ?)", "preview", root)
 	if err != nil {
 		t.Fatal(err)
@@ -490,17 +495,32 @@ func TestFilePreviewRequiresCurrentReadPermissions(t *testing.T) {
 	cookie := &http.Cookie{Name: auth.AccessCookieName, Value: issueAccessTokenForTestUser(t, svc, user.Username)}
 	check := func(cookie *http.Cookie, want int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/spaces/%d/preview?path=hello.txt", id), nil)
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("preview status %d, want %d: %s", rec.Code, want, rec.Body)
-		}
-		if want == http.StatusOK && rec.Body.String() != "hello" {
-			t.Fatalf("preview body %q", rec.Body)
+		for _, request := range []struct {
+			method, path, byteRange, body, kind string
+			status                              int
+		}{
+			{http.MethodGet, "hello.txt", "", "hello", "text", http.StatusOK},
+			{http.MethodHead, "audio.mp3", "", "", "audio", http.StatusOK},
+			{http.MethodGet, "audio.mp3", "bytes=0-3", string(frame[:4]), "audio", http.StatusPartialContent},
+		} {
+			req := httptest.NewRequest(request.method, fmt.Sprintf("/api/spaces/%d/preview?path=%s", id, request.path), nil)
+			if request.byteRange != "" {
+				req.Header.Set("Range", request.byteRange)
+			}
+			if cookie != nil {
+				req.AddCookie(cookie)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if want != http.StatusOK {
+				if rec.Code != want || rec.Header().Get("X-Cohesion-Preview-Kind") != "" {
+					t.Fatalf("%s %s: status %d, want %d, headers %v", request.method, request.path, rec.Code, want, rec.Header())
+				}
+				continue
+			}
+			if rec.Code != request.status || rec.Body.String() != request.body || rec.Header().Get("X-Cohesion-Preview-Kind") != request.kind {
+				t.Fatalf("%s %s: status %d, body %q, headers %v", request.method, request.path, rec.Code, rec.Body, rec.Header())
+			}
 		}
 	}
 

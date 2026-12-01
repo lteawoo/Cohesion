@@ -28,7 +28,14 @@ func previewTestRoute(t *testing.T, root string) (*space.Service, *http.ServeMux
 }
 
 func requestPreview(mux *http.ServeMux, method string, name string) *httptest.ResponseRecorder {
+	return requestPreviewRange(mux, method, name, "")
+}
+
+func requestPreviewRange(mux *http.ServeMux, method, name, byteRange string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/api/spaces/1/preview?path="+url.QueryEscape(name), nil)
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
@@ -82,6 +89,11 @@ func TestFilePreviewTypesAndHeaders(t *testing.T) {
 			if err != nil || disposition != "attachment" || params["filename"] != tc.name {
 				t.Fatalf("unexpected disposition: %s", resp.Header().Get("Content-Disposition"))
 			}
+			head := requestPreview(mux, http.MethodHead, tc.name)
+			if head.Code != resp.Code || head.Body.Len() != 0 || head.Header().Get("X-Cohesion-Preview-Kind") != tc.kind ||
+				head.Header().Get("Content-Length") != resp.Header().Get("Content-Length") {
+				t.Fatalf("head: status %d, headers %v, body length %d", head.Code, head.Header(), head.Body.Len())
+			}
 		})
 	}
 }
@@ -103,7 +115,7 @@ func TestFilePreviewLimitsAndDownload(t *testing.T) {
 		limit  int64
 	}{
 		{"large.txt", "text", previewTextLimit},
-		{"large.pdf", "%PDF-1.4\n", previewMediaLimit},
+		{"large.pdf", "%PDF-1.4\n", previewImagePDFLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(root, tc.name)
@@ -152,6 +164,8 @@ func TestFilePreviewPathProtection(t *testing.T) {
 		{http.MethodGet, spaceTrashDirectoryName + "/file.txt", http.StatusForbidden},
 		{http.MethodGet, uploadStagePrefix + "file.txt", http.StatusForbidden},
 		{http.MethodGet, "private-transfer/file.txt", http.StatusForbidden},
+		{http.MethodHead, "../file.wav", http.StatusForbidden},
+		{http.MethodHead, "private-transfer/file.txt", http.StatusForbidden},
 		{http.MethodGet, "missing.txt", http.StatusNotFound},
 		{http.MethodPost, "missing.txt", http.StatusMethodNotAllowed},
 	} {
@@ -173,8 +187,11 @@ func TestFilePreviewPathProtection(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"folder/file.txt", "link.txt"} {
-		if rec := requestPreview(mux, http.MethodGet, path); rec.Code != http.StatusForbidden {
-			t.Errorf("symlink %q: status %d, want %d", path, rec.Code, http.StatusForbidden)
+		if rec := requestPreviewRange(mux, http.MethodGet, path, "bytes=0-1"); rec.Code != http.StatusForbidden {
+			t.Errorf("symlink range %q: status %d, want %d", path, rec.Code, http.StatusForbidden)
+		}
+		if rec := requestPreview(mux, http.MethodHead, path); rec.Code != http.StatusForbidden {
+			t.Errorf("symlink head %q: status %d, want %d", path, rec.Code, http.StatusForbidden)
 		}
 	}
 }
