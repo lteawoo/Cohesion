@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -98,9 +99,7 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 		if err != nil {
 			return fileRequestUnavailable()
 		}
-		rt.requestPublishMu.Lock()
-		err = rt.store.CloseFileRequest(ctx, id, claims.UserID, spaceID)
-		rt.requestPublishMu.Unlock()
+		err = rt.closeFileRequest(ctx, id, claims.UserID, spaceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fileRequestUnavailable()
 		}
@@ -112,6 +111,18 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 	default:
 		return &web.Error{Code: 405, Message: "Method not allowed"}
 	}
+}
+
+func (rt *TransferRuntime) closeFileRequest(ctx context.Context, id, owner, spaceID int64) error {
+	rt.requestPublishMu.Lock()
+	defer rt.requestPublishMu.Unlock()
+	return rt.store.CloseFileRequest(ctx, id, owner, spaceID)
+}
+
+func (rt *TransferRuntime) expireFileRequests(ctx context.Context, now int64) error {
+	rt.requestPublishMu.Lock()
+	defer rt.requestPublishMu.Unlock()
+	return rt.store.ExpireFileRequests(ctx, now)
 }
 
 func (h *Handler) activeFileRequest(r *http.Request) (*store.FileRequest, *web.Error) {

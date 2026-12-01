@@ -144,6 +144,9 @@ func spaceRootValidationStatusCode(result space.SpaceRootValidationResult) int {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/shared-file", web.Handler(h.handleSharedFile))
 	mux.Handle("/api/file-drop", web.Handler(h.handleFileDrop))
+	mux.Handle("/api/me/shares", web.Handler(h.handleMyShares))
+	mux.Handle("/api/me/shares/{kind}/{id}", web.Handler(h.handleMyShares))
+	mux.Handle("/api/me/shares/history/{kind}/{id}", web.Handler(h.handleMyShares))
 	mux.Handle("/api/spaces", web.Handler(h.handleSpaces))
 	mux.Handle("/api/spaces/validate-root", web.Handler(h.handleValidateSpaceRoot))
 	mux.Handle("/api/spaces/", web.Handler(h.handleSpaceByID))

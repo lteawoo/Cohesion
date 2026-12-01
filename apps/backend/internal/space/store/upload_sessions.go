@@ -84,6 +84,12 @@ func (s *TransferStore) CloseSession(ctx context.Context, u *UploadSession, stat
 			if _, err = tx.ExecContext(ctx, "UPDATE file_requests SET received=received+?, received_files=received_files+1 WHERE id=?", u.Size, u.RequestID); err != nil {
 				return err
 			}
+			// A publication recovered after closure contributes to any retained
+			// record. An early deletion or retention purge remains final.
+			if _, err = tx.ExecContext(ctx, `UPDATE share_history SET item_count=item_count+1,byte_count=byte_count+?
+ WHERE kind='request' AND share_id=?`, u.Size, u.RequestID); err != nil {
+				return err
+			}
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM file_request_uploads WHERE upload_id=?", u.ID); err != nil {
 			return err

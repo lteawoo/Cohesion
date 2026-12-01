@@ -347,6 +347,9 @@ func (rt *TransferRuntime) expireUploadSessions(ctx context.Context) error {
 			log.Warn().Err(err).Msg("failed to clean up expired upload session")
 		}
 	}
+	if err := rt.expireFileRequests(ctx, now); err != nil {
+		return err
+	}
 	if err := rt.store.DeleteInactiveFileRequests(ctx, now); err != nil {
 		return err
 	}

@@ -72,7 +72,10 @@ func (s *downloadSnapshots) reserve(ctx context.Context, db *store.TransferStore
 func (s *downloadSnapshots) cleanup(ctx context.Context, db *store.TransferStore) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	live, err := db.LiveDownloadSnapshots(ctx, time.Now().Unix())
+	if _, err := db.ExpireDownloadLinks(ctx, time.Now().Unix()); err != nil {
+		return err
+	}
+	live, err := db.LiveDownloadSnapshots(ctx)
 	if err != nil {
 		return err
 	}
@@ -91,6 +94,37 @@ func (s *downloadSnapshots) cleanup(ctx context.Context, db *store.TransferStore
 			}
 		}
 	}
+	return nil
+}
+
+func (s *downloadSnapshots) expire(ctx context.Context, db *store.TransferStore, now int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snapshots, err := db.ExpireDownloadLinks(ctx, now)
+	if err != nil {
+		return err
+	}
+	for _, snapshot := range snapshots {
+		s.remove(snapshot)
+	}
+	return nil
+}
+
+func (s *downloadSnapshots) remove(snapshot string) {
+	if validTransferID(snapshot) {
+		// The janitor retries files held by ongoing downloads.
+		_ = os.Remove(s.filename(snapshot))
+	}
+}
+
+func (rt *TransferRuntime) closeDownloadLink(ctx context.Context, id, spaceID, owner int64) error {
+	rt.shared.mu.Lock()
+	defer rt.shared.mu.Unlock()
+	snapshot, err := rt.store.DeleteDownloadLink(ctx, id, spaceID, owner)
+	if err != nil {
+		return err
+	}
+	rt.shared.remove(snapshot)
 	return nil
 }
 
