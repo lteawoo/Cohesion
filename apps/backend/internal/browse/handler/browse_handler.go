@@ -2,8 +2,9 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
-	"os"
 
 	"taeu.kr/cohesion/internal/browse"
 	"taeu.kr/cohesion/internal/platform/web"
@@ -58,7 +59,7 @@ func (h *Handler) handleBrowse(w http.ResponseWriter, r *http.Request) *web.Erro
 
 	files, err := h.browseService.ListDirectory(false, targetPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return &web.Error{Code: http.StatusNotFound, Message: "Directory not found", Err: err}
 		}
 		if browse.IsPermissionError(err) {
