@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
+	"taeu.kr/cohesion/internal/space"
+	spacehandler "taeu.kr/cohesion/internal/space/handler"
+	spacestore "taeu.kr/cohesion/internal/space/store"
 )
 
 type recordingAuditRecorder struct {
@@ -460,4 +465,62 @@ func TestReaderCanUseArchiveControls(t *testing.T) {
 			t.Errorf("%s returned %d", method, rec.Code)
 		}
 	}
+}
+
+func TestFilePreviewRequiresCurrentReadPermissions(t *testing.T) {
+	svc, accounts, db := setupAuthTestService(t)
+	defer db.Close()
+	_, user := seedAuthUsers(t, accounts)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "hello.txt"), []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := db.Exec("INSERT INTO space(space_name, space_path) VALUES (?, ?)", "preview", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	spacehandler.NewHandler(space.NewService(spacestore.NewStore(db)), nil, accounts).RegisterRoutes(mux)
+	handler := svc.Middleware(mux)
+	cookie := &http.Cookie{Name: auth.AccessCookieName, Value: issueAccessTokenForTestUser(t, svc, user.Username)}
+	check := func(cookie *http.Cookie, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/spaces/%d/preview?path=hello.txt", id), nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("preview status %d, want %d: %s", rec.Code, want, rec.Body)
+		}
+		if want == http.StatusOK && rec.Body.String() != "hello" {
+			t.Fatalf("preview body %q", rec.Body)
+		}
+	}
+
+	check(nil, http.StatusUnauthorized)
+	check(cookie, http.StatusForbidden)
+	membership := []*account.UserSpacePermission{{UserID: user.ID, SpaceID: id, Permission: account.PermissionRead}}
+	if err := accounts.ReplaceUserPermissions(t.Context(), user.ID, membership); err != nil {
+		t.Fatal(err)
+	}
+	check(cookie, http.StatusOK)
+	if err := accounts.ReplaceRolePermissions(t.Context(), string(user.Role), []string{auth.PermissionSpaceRead}); err != nil {
+		t.Fatal(err)
+	}
+	check(cookie, http.StatusForbidden)
+	if err := accounts.ReplaceRolePermissions(t.Context(), string(user.Role), []string{auth.PermissionFileRead}); err != nil {
+		t.Fatal(err)
+	}
+	check(cookie, http.StatusOK)
+	if err := accounts.ReplaceUserPermissions(t.Context(), user.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(cookie, http.StatusForbidden)
 }

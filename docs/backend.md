@@ -168,6 +168,12 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 `GET /api/spaces`는 각 스페이스에 `can_write_files`를 반환한다. 계정 역할에 `file.write`가 있고 스페이스에 쓰기 권한이 있으면 참이다. 파일 복사와 이동은 원본과 대상 스페이스 모두에 이 권한이 필요하다.
 
+## 탐색기 파일 미리보기
+
+`GET /api/spaces/{id}/preview?path={relativePath}`는 계정 역할에 `file.read`가 있고 해당 스페이스를 읽을 수 있는 로그인 사용자에게 파일 내용을 반환한다. 요청할 때마다 현재 권한을 확인한다. 탐색기와 같은 상대 경로를 사용하며, 심볼릭 링크와 내부 휴지통·업로드 임시 파일은 차단한다.
+
+응답의 `X-Cohesion-Preview-Kind`는 `image`, `pdf`, `text` 중 하나다. 파일 시그니처로 판별한 JPEG·PNG·GIF·WebP와 PDF는 최대 20 MiB, UTF-8 일반 텍스트는 최대 1 MiB를 제공한다. 응답에 형식별 `Content-Type`, `Content-Disposition: attachment`, `Cache-Control: private, no-store`를 설정한다. 미지원 형식은 415, 크기 한도 초과는 413을 반환한다.
+
 ## 비로그인 파일 요청
 
 쓰기 권한이 있는 계정은 `/api/spaces/{spaceId}/files/file-requests?folder={path}`에서 자신이 만든 활성 링크를 조회하거나 생성한다. 생성 본문은 `days`(1~365일)와 `byteLimit`(바이트)이다. 같은 경로에 `DELETE`와 `id`를 보내면 링크가 닫힌다.

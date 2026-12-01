@@ -356,6 +356,8 @@ func (h *Handler) handleSpaceByID(w http.ResponseWriter, r *http.Request) *web.E
 			return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 		}
 		return h.handleSpaceBrowse(w, r, id)
+	case "preview":
+		return h.handleFilePreview(w, r, id)
 	case "quota":
 		return h.handleSpaceQuota(w, r, id)
 	case "members":
