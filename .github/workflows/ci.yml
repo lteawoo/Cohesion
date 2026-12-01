@@ -26,6 +26,9 @@ jobs:
       - name: Test administrator password recovery on Windows
         working-directory: apps/backend
         run: go test -run '^TestResetAdministratorPassword' .
+      - name: Test file rename collisions on Windows
+        working-directory: apps/backend
+        run: go test -run '^TestFileRename' ./internal/space/handler
 
   validate:
     runs-on: ubuntu-latest
