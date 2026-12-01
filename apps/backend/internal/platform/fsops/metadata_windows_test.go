@@ -57,3 +57,38 @@ func TestRenameThroughDirectoriesRejectsWindowsNamedStream(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRenameThroughDirectoriesChecksWindowsStagingInheritance(t *testing.T) {
+	parent, _ := metadataTestDirectories(t)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, acl string
+		reject    bool
+	}{
+		{name: "ordinary inherited allow"},
+		{name: "inherited deny", acl: "(D;CIIO;SD;;;WD)", reject: true},
+		{name: "one-level inherited allow", acl: "(A;CINPIO;GR;;;WD)", reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor, err := windows.SecurityDescriptorFromString("D:P" + tc.acl + "(A;OICI;FA;;;" + user.User.Sid.String() + ")")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dacl, _, err := descriptor.DACL()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := windows.SetNamedSecurityInfo(parent.Name(), windows.SE_FILE_OBJECT,
+				windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+				t.Fatal(err)
+			}
+			err = CheckStagingParent(parent)
+			if tc.reject && !errors.Is(err, errors.ErrUnsupported) || !tc.reject && err != nil {
+				t.Fatalf("CheckStagingParent returned %v", err)
+			}
+		})
+	}
+}

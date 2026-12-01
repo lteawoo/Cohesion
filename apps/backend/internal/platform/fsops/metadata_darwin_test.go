@@ -43,6 +43,9 @@ func TestRenameThroughDirectoriesPreservesDarwinACL(t *testing.T) {
 func TestRenameThroughDirectoriesPreservesInheritedDarwinACL(t *testing.T) {
 	source, staged := metadataTestDirectories(t)
 	setDarwinACL(t, source.Name(), "everyone deny read,file_inherit,only_inherit")
+	if err := CheckStagingParent(source); err != nil {
+		t.Fatalf("file-only deny-read should allow staging: %v", err)
+	}
 	template := writeMetadataTestFile(t, source.Name(), ".empty-template", "")
 	writeMetadataTestFile(t, staged.Name(), "payload", "new")
 	if err := CopyNewFileMetadata(source, ".empty-template", staged, "payload"); err != nil {
@@ -56,6 +59,30 @@ func TestRenameThroughDirectoriesPreservesInheritedDarwinACL(t *testing.T) {
 	}
 	if _, err := os.ReadFile(filepath.Join(source.Name(), "created")); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("new file with inherited ACL read returned %v", err)
+	}
+}
+
+func TestRenameThroughDirectoriesRejectsUnsafeDarwinInheritance(t *testing.T) {
+	for _, acl := range []string{
+		"everyone deny delete,directory_inherit,limit_inherit,only_inherit",
+		"everyone allow list,directory_inherit,only_inherit",
+		"everyone deny delete,file_inherit,only_inherit",
+		"everyone deny delete_child",
+	} {
+		t.Run(acl, func(t *testing.T) {
+			parent, _ := metadataTestDirectories(t)
+			if err := CheckStagingParent(parent); err != nil {
+				t.Fatalf("ordinary directory should allow staging: %v", err)
+			}
+			setDarwinACL(t, parent.Name(), acl)
+			if err := CheckStagingParent(parent); !errors.Is(err, errors.ErrUnsupported) {
+				t.Fatalf("unsafe inherited access rules returned %v", err)
+			}
+			entries, err := os.ReadDir(parent.Name())
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("staging preflight created entries: %v, %v", entries, err)
+			}
+		})
 	}
 }
 

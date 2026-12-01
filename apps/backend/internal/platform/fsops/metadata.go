@@ -1,9 +1,21 @@
 package fsops
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"runtime"
 )
+
+var errStagingACL = fmt.Errorf("directory access rules are incompatible with staging: %w", errors.ErrUnsupported)
+
+// CheckStagingParent rejects access rules that may be lost through the extra
+// directory level or prevent cleanup. Call before creating a staging entry.
+func CheckStagingParent(parent *os.File) error {
+	err := checkStagingParent(parent.Fd())
+	runtime.KeepAlive(parent)
+	return err
+}
 
 // PreserveFileMetadata applies the original file's access and user metadata to
 // a private staged replacement. An error leaves the original file untouched.

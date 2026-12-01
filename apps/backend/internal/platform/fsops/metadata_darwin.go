@@ -30,6 +30,47 @@ const (
 	darwinAttrReference    = 8
 )
 
+func checkStagingParent(parent uintptr) error {
+	acl, err := darwinACL(int(parent))
+	if err != nil || len(acl) == 0 {
+		return err
+	}
+	const aceSize = 24
+	if len(acl) < darwinFilesecSize || binary.NativeEndian.Uint32(acl) != darwinFilesecMagic {
+		return errStagingACL
+	}
+	count := binary.NativeEndian.Uint32(acl[darwinACLEntryCount:])
+	if count == darwinFilesecNoACL {
+		return nil
+	}
+	if uint64(count)*aceSize != uint64(len(acl)-darwinFilesecSize) {
+		return errStagingACL
+	}
+
+	// See kauth_ace and KAUTH_VNODE_* in <sys/kauth.h>.
+	const (
+		kindMask     = 0xf
+		deny         = 2
+		fileInherit  = 1 << 5
+		dirInherit   = 1 << 6
+		limitInherit = 1 << 7
+		onlyInherit  = 1 << 8
+		deleteEntry  = 1 << 4
+		deleteChild  = 1 << 6
+	)
+	for offset := darwinFilesecSize; offset < len(acl); offset += aceSize {
+		flags := binary.NativeEndian.Uint32(acl[offset+16:])
+		rights := binary.NativeEndian.Uint32(acl[offset+20:])
+		isDeny := flags&kindMask == deny
+		if flags&dirInherit != 0 ||
+			(flags&fileInherit != 0 && (flags&limitInherit != 0 || isDeny && rights&deleteEntry != 0)) ||
+			(isDeny && flags&onlyInherit == 0 && rights&deleteChild != 0) {
+			return errStagingACL
+		}
+	}
+	return nil
+}
+
 func preservePlatformMetadata(source int, old *unix.Stat_t, staged int, next *unix.Stat_t) error {
 	if old.Flags != next.Flags {
 		// Flags such as compression, data vault and write protection cannot

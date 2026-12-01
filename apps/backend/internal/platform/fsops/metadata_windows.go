@@ -1,8 +1,6 @@
 package fsops
 
 import (
-	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"unsafe"
@@ -14,6 +12,45 @@ const accessSecurity = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURI
 	windows.DACL_SECURITY_INFORMATION | windows.LABEL_SECURITY_INFORMATION |
 	windows.ATTRIBUTE_SECURITY_INFORMATION | windows.SCOPE_SECURITY_INFORMATION
 
+func checkStagingParent(parent uintptr) error {
+	handle := windows.Handle(parent)
+	volumeFlags, err := windowsVolumeFlags(handle)
+	if err != nil {
+		return err
+	}
+	if volumeFlags&windows.FILE_PERSISTENT_ACLS == 0 {
+		return nil
+	}
+	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read staging parent access rules: %w", err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
+		return nil
+	}
+	if err != nil || dacl == nil {
+		return err
+	}
+	const inherited = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
+	const deleteChild = 0x0040 // FILE_DELETE_CHILD in winnt.h
+	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, index, &ace); err != nil {
+			return err
+		}
+		if ace.Header.AceFlags&inherited != 0 &&
+			(ace.Header.AceFlags&windows.NO_PROPAGATE_INHERIT_ACE != 0 || ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE) {
+			return errStagingACL
+		}
+		if ace.Header.AceType == windows.ACCESS_DENIED_ACE_TYPE &&
+			ace.Header.AceFlags&windows.INHERIT_ONLY_ACE == 0 && ace.Mask&deleteChild != 0 {
+			return errStagingACL
+		}
+	}
+	return nil
+}
+
 func preserveFileMetadata(sourceDir uintptr, sourceName string, stagedDir uintptr, stagedName string, requireWritable bool) error {
 	const readMetadata = windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.FILE_READ_EA
 	access := uint32(readMetadata)
@@ -22,30 +59,30 @@ func preserveFileMetadata(sourceDir uintptr, sourceName string, stagedDir uintpt
 	}
 	source, old, err := openMetadataFile(sourceDir, sourceName, access)
 	if err != nil {
-		return err
+		return fmt.Errorf("open original file metadata: %w", err)
 	}
 	defer windows.CloseHandle(source)
 	staged, next, err := openMetadataFile(stagedDir, stagedName, readMetadata)
 	if err != nil {
-		return err
+		return fmt.Errorf("open staged file metadata: %w", err)
 	}
 	defer windows.CloseHandle(staged)
 	if old.VolumeSerialNumber == next.VolumeSerialNumber && old.FileIndexHigh == next.FileIndexHigh && old.FileIndexLow == next.FileIndexLow {
 		return windows.ERROR_INVALID_PARAMETER
 	}
-	var volumeFlags uint32
-	if err := windows.GetVolumeInformationByHandle(source, nil, 0, nil, nil, &volumeFlags, nil, 0); err != nil {
+	volumeFlags, err := windowsVolumeFlags(source)
+	if err != nil {
 		return err
 	}
 	if err := checkWindowsFileMetadata(source, volumeFlags); err != nil {
 		return err
 	}
 	if err := copyWindowsFileAttributes(stagedDir, stagedName, old, next); err != nil {
-		return err
+		return fmt.Errorf("copy original file attributes: %w", err)
 	}
 	if volumeFlags&windows.FILE_PERSISTENT_ACLS != 0 {
 		if err := preserveWindowsSecurity(source, staged, stagedDir, stagedName); err != nil {
-			return err
+			return fmt.Errorf("copy original file access rules: %w", err)
 		}
 	}
 	var latest windows.ByHandleFileInformation
@@ -56,6 +93,16 @@ func preserveFileMetadata(sourceDir uintptr, sourceName string, stagedDir uintpt
 		return fmt.Errorf("original file changed while preserving metadata: %w", windows.ERROR_RETRY)
 	}
 	return nil
+}
+
+func windowsVolumeFlags(handle windows.Handle) (uint32, error) {
+	var volumeName, filesystemName [windows.MAX_PATH + 1]uint16
+	var serial, componentLength, flags uint32
+	if err := windows.GetVolumeInformationByHandle(handle, &volumeName[0], uint32(len(volumeName)),
+		&serial, &componentLength, &flags, &filesystemName[0], uint32(len(filesystemName))); err != nil {
+		return 0, fmt.Errorf("query file volume capabilities: %w", err)
+	}
+	return flags, nil
 }
 
 func openMetadataFile(dir uintptr, name string, access uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
@@ -93,16 +140,21 @@ func openMetadataFile(dir uintptr, name string, access uint32) (windows.Handle, 
 // Reject replacement if it would discard any named stream or NT extended attribute.
 func checkWindowsFileMetadata(file windows.Handle, volumeFlags uint32) error {
 	if volumeFlags&windows.FILE_NAMED_STREAMS != 0 {
-		var streams [4096]byte
-		if err := windows.GetFileInformationByHandleEx(file, windows.FileStreamInfo, &streams[0], uint32(len(streams))); err != nil {
-			return err
+		// FILE_STREAM_INFO requires an aligned buffer, with the UTF-16
+		// stream name starting directly after the 24-byte header.
+		var streams struct {
+			NextEntryOffset, StreamNameLength uint32
+			StreamSize, StreamAllocationSize  int64
+			StreamName                        [2048]uint16
 		}
-		// FILE_STREAM_INFO has a 24-byte header followed by the UTF-16 name.
-		// Only the standard unnamed stream (::$DATA) may be present.
-		defaultStream := []byte{':', 0, ':', 0, '$', 0, 'D', 0, 'A', 0, 'T', 0, 'A', 0}
-		if binary.LittleEndian.Uint32(streams[:]) != 0 ||
-			binary.LittleEndian.Uint32(streams[4:]) != uint32(len(defaultStream)) ||
-			!bytes.Equal(streams[24:24+len(defaultStream)], defaultStream) {
+		err := windows.GetFileInformationByHandleEx(file, windows.FileStreamInfo, (*byte)(unsafe.Pointer(&streams)), uint32(unsafe.Sizeof(streams)))
+		switch {
+		case errors.Is(err, windows.ERROR_HANDLE_EOF):
+			// An empty file can have no streams to enumerate.
+		case err != nil:
+			return fmt.Errorf("query file data streams: %w", err)
+		case streams.NextEntryOffset != 0 || streams.StreamNameLength != 14 ||
+			windows.UTF16ToString(streams.StreamName[:7]) != "::$DATA":
 			return fmt.Errorf("cannot preserve alternate data streams: %w", errors.ErrUnsupported)
 		}
 	}
@@ -113,7 +165,7 @@ func checkWindowsFileMetadata(file windows.Handle, volumeFlags uint32) error {
 		result, _, _ := ntQueryInformationFile.Call(uintptr(file), uintptr(unsafe.Pointer(&status)),
 			uintptr(unsafe.Pointer(&eaSize)), unsafe.Sizeof(eaSize), fileEaInformation)
 		if result != 0 {
-			return windowsError(windows.NTStatus(result))
+			return fmt.Errorf("query NT extended attributes: %w", windowsError(windows.NTStatus(result)))
 		}
 		if eaSize != 0 {
 			return fmt.Errorf("cannot preserve NT extended attributes: %w", errors.ErrUnsupported)
@@ -135,7 +187,7 @@ func copyWindowsFileAttributes(dir uintptr, name string, old, next windows.ByHan
 	if old.FileAttributes == next.FileAttributes && old.CreationTime == next.CreationTime {
 		return nil
 	}
-	staged, _, err := openMetadataFile(dir, name, windows.FILE_WRITE_ATTRIBUTES)
+	staged, _, err := openMetadataFile(dir, name, windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES)
 	if err != nil {
 		return err
 	}
