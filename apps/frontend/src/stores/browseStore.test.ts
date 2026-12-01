@@ -53,6 +53,17 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     expect(useBrowseStore.getState().content).toEqual(sampleContent);
   });
 
+  it('discards an outstanding folder listing after navigating to another space', async () => {
+    let finish!: (response: Response) => void;
+    vi.mocked(apiFetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const oldRequest = useBrowseStore.getState().fetchSpaceContents(1, 'docs');
+    useBrowseStore.getState().setPath('', { id: 2, space_name: 'Beta', can_write_files: false });
+    finish(jsonResponse(sampleContent));
+    await oldRequest;
+    expect(useBrowseStore.getState().selectedSpace?.id).toBe(2);
+    expect(useBrowseStore.getState().content).toEqual([]);
+  });
+
   it('clears browse state when the selected space disappears from the shared list', () => {
     useBrowseStore.getState().reconcileSelectedSpace([]);
 

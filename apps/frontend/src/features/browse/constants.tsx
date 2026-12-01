@@ -87,8 +87,8 @@ export function buildTableColumns(
 export interface ContextMenuCallbacks {
   onShare?: (path: string) => void;
   onDownload: (path: string) => void;
-  onCopy: () => void;
-  onMove: () => void;
+  onCopy: (sources: string[]) => void;
+  onMove: (sources: string[]) => void;
   onRename: (record: FileNode) => void;
   onDelete: (record: FileNode) => void;
   onBulkShare?: () => void;
@@ -123,13 +123,13 @@ export function buildSingleItemMenu(
             key: 'copy',
             icon: <CopyOutlined />,
             label: t('browseMenu.copy'),
-            onClick: callbacks.onCopy,
+            onClick: () => callbacks.onCopy([record.path]),
           },
           {
             key: 'move',
             icon: <ScissorOutlined />,
             label: t('browseMenu.move'),
-            onClick: callbacks.onMove,
+            onClick: () => callbacks.onMove([record.path]),
           },
           {
             key: 'rename',
@@ -151,7 +151,7 @@ export function buildSingleItemMenu(
 }
 
 export function buildMultiItemMenu(
-  count: number,
+  sources: string[],
   callbacks: Pick<ContextMenuCallbacks, 'onBulkShare' | 'onBulkDownload' | 'onCopy' | 'onMove' | 'onBulkDelete'>,
   t: TranslateFn,
   options?: { canWriteFiles?: boolean }
@@ -160,7 +160,7 @@ export function buildMultiItemMenu(
   return [
     {
       key: 'selection-summary',
-      label: t('browseMenu.selectedCount', { count }),
+      label: t('browseMenu.selectedCount', { count: sources.length }),
       disabled: true,
     },
     { type: 'divider' as const },
@@ -182,13 +182,13 @@ export function buildMultiItemMenu(
             key: 'copy',
             icon: <CopyOutlined />,
             label: t('browseMenu.copy'),
-            onClick: callbacks.onCopy,
+            onClick: () => callbacks.onCopy(sources),
           },
           {
             key: 'move',
             icon: <ScissorOutlined />,
             label: t('browseMenu.move'),
-            onClick: callbacks.onMove,
+            onClick: () => callbacks.onMove(sources),
           },
           { type: 'divider' as const },
           {

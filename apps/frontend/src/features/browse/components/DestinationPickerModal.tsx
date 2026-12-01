@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Modal, theme, App } from 'antd';
+import { useSpaceStore } from '@/stores/spaceStore';
 import FolderTree from './FolderTree';
 import type { Space } from '@/features/space/types';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +31,8 @@ const DestinationPickerModal: React.FC<DestinationPickerModalProps> = ({
   const [selectedDestination, setSelectedDestination] = useState<string>('');
   const [selectedDestinationSpace, setSelectedDestinationSpace] = useState<Space | undefined>();
 
+  const writableDestination = useSpaceStore(state => state.spaces.find(space => space.id === selectedDestinationSpace?.id && space.can_write_files));
+
   const handleAfterOpenChange = (open: boolean) => {
     if (!open) {
       return;
@@ -39,8 +42,7 @@ const DestinationPickerModal: React.FC<DestinationPickerModalProps> = ({
   };
 
   const handleOk = () => {
-    const hasDestinationSelection = Boolean(selectedDestinationSpace) || selectedDestination !== '';
-    if (!hasDestinationSelection) {
+    if (!writableDestination) {
       message.warning(t('destinationPicker.selectDestinationWarning'));
       return;
     }
@@ -70,7 +72,7 @@ const DestinationPickerModal: React.FC<DestinationPickerModalProps> = ({
       return;
     }
 
-    onConfirm(selectedDestination, selectedDestinationSpace);
+    onConfirm(selectedDestination, writableDestination);
     setSelectedDestination('');
   };
 
@@ -118,6 +120,7 @@ const DestinationPickerModal: React.FC<DestinationPickerModalProps> = ({
       title={t('destinationPicker.title', { mode: modeText, count: sourceCount })}
       open={visible}
       onOk={handleOk}
+      okButtonProps={{ disabled: !writableDestination }}
       onCancel={handleCancel}
       afterOpenChange={handleAfterOpenChange}
       maskClosable={false}
@@ -131,11 +134,12 @@ const DestinationPickerModal: React.FC<DestinationPickerModalProps> = ({
       </div>
       <div style={{ border: `1px solid ${token.colorBorder}`, borderRadius: '4px', padding: '8px', maxHeight: '400px', overflow: 'auto' }}>
         <FolderTree
+          writableOnly
           onSelect={handleSelect}
-          selectedKeys={treeSelectedKeys}
+          selectedKeys={writableDestination ? treeSelectedKeys : []}
         />
       </div>
-      {(selectedDestinationSpace || selectedDestination) && (
+      {writableDestination && (
         <div style={{ marginTop: '16px', padding: '8px', backgroundColor: token.colorBgContainer, border: `1px solid ${token.colorBorder}`, borderRadius: '4px' }}>
           {t('destinationPicker.selectedPath')}: <strong>{displayPath}</strong>
         </div>

@@ -41,7 +41,7 @@ export function useContextMenu({
 
       if (isSelectedItem && isMultiSelect) {
         // 다중 선택 메뉴
-        const menuItems = buildMultiItemMenu(selectedItems.size, {
+        const menuItems = buildMultiItemMenu(Array.from(selectedItems), {
           onBulkDownload: callbacks.onBulkDownload,
           onBulkShare: callbacks.onBulkShare,
           onCopy: callbacks.onCopy,

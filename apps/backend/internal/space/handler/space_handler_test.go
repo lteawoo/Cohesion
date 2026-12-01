@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -62,6 +63,36 @@ func cloneSpace(item *space.Space) *space.Space {
 	}
 	cloned := *item
 	return &cloned
+}
+
+func TestListSpacesReturnsCurrentWriteAccessForVisibleSpaces(t *testing.T) {
+	store := &fakeSearchSpaceStore{spaces: []*space.Space{{ID: 1}, {ID: 2}, {ID: 3}}}
+	h := NewHandler(space.NewService(store), nil, &fakeSearchSpaceAccessService{allowedBySpace: map[int64]bool{1: true, 2: true}})
+	writable := true
+	h.SetFileRequestAccess(func(_ context.Context, owner, spaceID int64) (bool, error) {
+		if owner != 17 || spaceID == 3 {
+			t.Fatalf("unexpected access check for owner %d space %d", owner, spaceID)
+		}
+		return spaceID == 2 && writable, nil
+	})
+	r := httptest.NewRequest(http.MethodGet, "/api/spaces", nil)
+	r = r.WithContext(auth.WithClaims(r.Context(), &auth.Claims{Username: "member", UserID: 17}))
+	for _, writable = range []bool{true, false} {
+		rec := httptest.NewRecorder()
+		if err := h.handleGetSpaces(rec, r); err != nil {
+			t.Fatal(err)
+		}
+		var rows []struct {
+			ID       int64 `json:"id"`
+			CanWrite *bool `json:"can_write_files"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 2 || rows[0].ID != 1 || rows[1].ID != 2 || rows[0].CanWrite == nil || *rows[0].CanWrite || rows[1].CanWrite == nil || *rows[1].CanWrite != writable {
+			t.Fatalf("unexpected capabilities: %s", rec.Body.String())
+		}
+	}
 }
 
 func TestHandleSpaceByID_RenameSpace(t *testing.T) {

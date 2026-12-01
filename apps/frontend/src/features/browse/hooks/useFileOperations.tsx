@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { App, Checkbox, Radio, Space as AntSpace, Typography } from 'antd';
 import { useBrowseStore } from '@/stores/browseStore';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
@@ -61,6 +61,8 @@ interface UseFileOperationsReturn {
 export function useFileOperations(selectedPath: string, selectedSpace?: Space): UseFileOperationsReturn {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
+  const deleteDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
+  useEffect(() => () => deleteDialog.current?.destroy(), [selectedPath, selectedSpace?.id, selectedSpace?.can_write_files]);
   const content = useBrowseStore((state) => state.content);
   const fetchSpaceContents = useBrowseStore((state) => state.fetchSpaceContents);
   const invalidateTree = useBrowseStore((state) => state.invalidateTree);
@@ -713,7 +715,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     async (paths: string[]) => {
       if (paths.length === 0) return;
 
-      modal.confirm({
+      deleteDialog.current = modal.confirm({
         title: t('fileOperations.moveToTrashConfirmTitle'),
         content: t('fileOperations.moveToTrashBulkConfirmContent', { count: paths.length }),
         okText: t('folderContent.move'),
@@ -1027,7 +1029,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
       const singleDeleteContent = record.isDir
         ? `${t('fileOperations.moveToTrashSingleConfirmContent', { name: record.name })} (${t('fileOperations.moveToTrashFolderNotice')})`
         : t('fileOperations.moveToTrashSingleConfirmContent', { name: record.name });
-      modal.confirm({
+      deleteDialog.current = modal.confirm({
         title: t('fileOperations.moveToTrashConfirmTitle'),
         content: singleDeleteContent,
         okText: t('folderContent.move'),

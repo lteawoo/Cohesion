@@ -337,7 +337,18 @@ const PageLayout = () => {
   const showHeaderSearchInput = !isMobile || isMobileSearchMode;
 
   useEffect(() => {
-    fetchSpaces();
+    void fetchSpaces();
+    const refreshVisibleSpaces = () => {
+      if (document.visibilityState === 'visible') void fetchSpaces();
+    };
+    window.addEventListener('focus', refreshVisibleSpaces);
+    window.addEventListener('cohesion:space-access-denied', refreshVisibleSpaces);
+    const interval = window.setInterval(refreshVisibleSpaces, 60_000);
+    return () => {
+      window.removeEventListener('focus', refreshVisibleSpaces);
+      window.removeEventListener('cohesion:space-access-denied', refreshVisibleSpaces);
+      window.clearInterval(interval);
+    };
   }, [fetchSpaces]);
 
   useEffect(() => {

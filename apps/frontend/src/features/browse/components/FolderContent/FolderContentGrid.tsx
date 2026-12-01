@@ -27,6 +27,7 @@ interface FolderContentGridProps {
   onFolderDrop: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
   itemsRef?: React.MutableRefObject<Map<string, HTMLElement>>;
   disableDraggable?: boolean;
+  disableDrop?: boolean;
   renderName?: (record: FileNode) => React.ReactNode;
   renderMeta?: (record: FileNode) => React.ReactNode;
   emptyText?: React.ReactNode;
@@ -50,6 +51,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   onFolderDrop,
   itemsRef,
   disableDraggable = false,
+  disableDrop = false,
   renderName,
   renderMeta,
   emptyText,
@@ -94,11 +96,11 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 onTouchEnd={() => onItemTouchEnd?.()}
                 onTouchCancel={() => onItemTouchCancel?.()}
                 onContextMenu={(e) => onContextMenu(e, item)}
-                onDragStart={(e) => onItemDragStart(e, item)}
-                onDragEnd={(e) => onItemDragEnd(e)}
-                onDragOver={(e) => item.isDir && onFolderDragOver(e, item)}
-                onDragLeave={(e) => item.isDir && onFolderDragLeave(e)}
-                onDrop={(e) => item.isDir && onFolderDrop(e, item)}
+                onDragStart={disableDraggable ? undefined : (e) => onItemDragStart(e, item)}
+                onDragEnd={disableDraggable ? undefined : (e) => onItemDragEnd(e)}
+                onDragOver={disableDrop ? undefined : (e) => item.isDir && onFolderDragOver(e, item)}
+                onDragLeave={disableDrop ? undefined : (e) => item.isDir && onFolderDragLeave(e)}
+                onDrop={disableDrop ? undefined : (e) => item.isDir && onFolderDrop(e, item)}
                 style={{
                   textAlign: 'center',
                   cursor: 'pointer',

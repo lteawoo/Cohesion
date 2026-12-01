@@ -67,6 +67,7 @@ interface FolderTreeProps {
   onSelect: (path: string, space?: Space) => void;
   rootPath?: string;
   rootName?: string;
+  writableOnly?: boolean;
   showBaseDirectories?: boolean;
   hidePartialBrowseErrorAlert?: boolean;
   onSpaceDelete?: (space: Space) => void;
@@ -240,6 +241,7 @@ const FolderTree: React.FC<FolderTreeProps> = ({
   onSelect,
   rootPath,
   rootName,
+  writableOnly = false,
   showBaseDirectories = false,
   hidePartialBrowseErrorAlert = false,
   onSpaceDelete,
@@ -248,7 +250,8 @@ const FolderTree: React.FC<FolderTreeProps> = ({
   bypassSameSelectionGuard = false,
 }) => {
   const { t } = useTranslation();
-  const spaces = useSpaceStore((state) => state.spaces);
+  const allSpaces = useSpaceStore((state) => state.spaces);
+  const spaces = React.useMemo(() => writableOnly ? allSpaces.filter(space => space.can_write_files) : allSpaces, [allSpaces, writableOnly]);
   const spaceError = useSpaceStore((state) => state.error);
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const treeRefreshVersion = useBrowseStore((state) => state.treeRefreshVersion);

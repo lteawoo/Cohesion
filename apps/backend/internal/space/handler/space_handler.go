@@ -60,6 +60,7 @@ type Handler struct {
 }
 
 type spaceResponse struct {
+	CanWriteFiles          bool    `json:"can_write_files"`
 	CanManageDownloadLinks bool    `json:"can_manage_download_links"`
 	ID                     int64   `json:"id"`
 	SpaceName              string  `json:"space_name"`
@@ -202,6 +203,12 @@ func (h *Handler) handleGetSpaces(w http.ResponseWriter, r *http.Request) *web.E
 	response := make([]spaceResponse, 0, len(filteredSpaces))
 	for _, item := range filteredSpaces {
 		row := newSpaceResponse(item)
+		if h.canReceiveFiles != nil {
+			row.CanWriteFiles, err = h.canReceiveFiles(r.Context(), claims.UserID, item.ID)
+			if err != nil {
+				return &web.Error{Code: 500, Message: "Failed to evaluate space access", Err: err}
+			}
+		}
 		if h.canShareFiles != nil {
 			row.CanManageDownloadLinks, err = h.canShareFiles(r.Context(), claims.UserID, item.ID)
 			if err != nil {

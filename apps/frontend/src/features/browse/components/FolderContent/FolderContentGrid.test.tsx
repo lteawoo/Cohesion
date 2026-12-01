@@ -38,12 +38,20 @@ function renderGrid(dataSource: FileNode[], onItemDoubleClick: (path: string) =>
       onFolderDragOver={noop}
       onFolderDragLeave={noop}
       onFolderDrop={noop}
-      disableDraggable={true}
+      disableDraggable
+      disableDrop
     />
   );
 }
 
 describe('FolderContentGrid', () => {
+  it('does not forward external file drops onto read-only folder cards', () => {
+    const view = renderGrid([buildRecord({ name: 'docs', isDir: true })], vi.fn());
+    noop.mockClear();
+    view.getByText('docs').dispatchEvent(new Event('drop', { bubbles: true }));
+    expect(noop).not.toHaveBeenCalled();
+  });
+
   it('calls onItemDoubleClick for file cards', async () => {
     const user = userEvent.setup();
     const onItemDoubleClick = vi.fn();

@@ -27,6 +27,20 @@ describe('useSpaceStore', () => {
     });
   });
 
+  it('keeps a revoked permission when an older writable list arrives late', async () => {
+    const writable = { id: 1, space_name: 'A', can_write_files: true };
+    useSpaceStore.setState({ spaces: [writable], selectedSpace: writable });
+    let resolveOlder!: (response: Response) => void;
+    vi.mocked(apiFetch)
+      .mockReturnValueOnce(new Promise(resolve => { resolveOlder = resolve; }))
+      .mockResolvedValueOnce(jsonResponse([{ ...writable, can_write_files: false }]));
+    const older = useSpaceStore.getState().fetchSpaces();
+    await useSpaceStore.getState().fetchSpaces();
+    resolveOlder(jsonResponse([writable]));
+    await older;
+    expect(useSpaceStore.getState().selectedSpace?.can_write_files).toBe(false);
+  });
+
   it('renames a space and refreshes the shared space list', async () => {
     const selectedSpace: Space = { id: 1, space_name: 'Alpha' };
     useSpaceStore.setState({
