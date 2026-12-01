@@ -107,19 +107,9 @@ func windowsVolumeFlags(handle windows.Handle) (uint32, error) {
 
 func openMetadataFile(dir uintptr, name string, access uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
 	var info windows.ByHandleFileInformation
-	entry, err := windows.NewNTUnicodeString(name)
+	handle, err := openWindowsEntry(dir, name, access, windows.FILE_NON_DIRECTORY_FILE, windows.FILE_OPEN, nil)
 	if err != nil {
 		return 0, info, err
-	}
-	object := windows.OBJECT_ATTRIBUTES{RootDirectory: windows.Handle(dir), ObjectName: entry, Attributes: windows.OBJ_CASE_INSENSITIVE}
-	object.Length = uint32(unsafe.Sizeof(object))
-	var handle windows.Handle
-	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &object, &status, nil, 0,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
-		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
-	if err != nil {
-		return 0, info, windowsError(err)
 	}
 	if err = windows.GetFileInformationByHandle(handle, &info); err == nil {
 		switch {
@@ -134,6 +124,25 @@ func openMetadataFile(dir uintptr, name string, access uint32) (windows.Handle, 
 		return 0, info, err
 	}
 	return handle, info, nil
+}
+
+func openWindowsEntry(dir uintptr, name string, access, options, disposition uint32, security *windows.SECURITY_DESCRIPTOR) (windows.Handle, error) {
+	entry, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return 0, err
+	}
+	object := windows.OBJECT_ATTRIBUTES{RootDirectory: windows.Handle(dir), ObjectName: entry,
+		Attributes: windows.OBJ_CASE_INSENSITIVE, SecurityDescriptor: security}
+	object.Length = uint32(unsafe.Sizeof(object))
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &object, &status, nil, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, disposition,
+		options|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	if err != nil {
+		return 0, windowsError(err)
+	}
+	return handle, nil
 }
 
 // NTFS can contain out-of-band metadata such as an Internet Zone Identifier.
@@ -272,19 +281,9 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 	if err != nil {
 		return err
 	}
-	dacl, _, err := old.DACL()
+	dacl, security, err := windowsDACL(old)
 	if err != nil {
 		return err
-	}
-	control, _, err := old.Control()
-	if err != nil {
-		return err
-	}
-	security := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
-	if control&windows.SE_DACL_PROTECTED != 0 {
-		security |= windows.PROTECTED_DACL_SECURITY_INFORMATION
-	} else {
-		security |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
 	}
 	access := uint32(windows.WRITE_DAC | windows.FILE_READ_ATTRIBUTES)
 	if !owner.Equals(nextOwner) {
@@ -304,4 +303,22 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 		return fmt.Errorf("apply staged file security descriptor: %w", err)
 	}
 	return nil
+}
+
+func windowsDACL(descriptor *windows.SECURITY_DESCRIPTOR) (*windows.ACL, windows.SECURITY_INFORMATION, error) {
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		return nil, 0, err
+	}
+	control, _, err := descriptor.Control()
+	if err != nil {
+		return nil, 0, err
+	}
+	security := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
+	if control&windows.SE_DACL_PROTECTED != 0 {
+		security |= windows.PROTECTED_DACL_SECURITY_INFORMATION
+	} else {
+		security |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+	}
+	return dacl, security, nil
 }
