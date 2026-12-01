@@ -1,8 +1,10 @@
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { fetchFilePreview } from '@/api/filePreview';
+import type { SortConfig } from '../types';
 import FolderContent from './FolderContent';
 
 const h = vi.hoisted(() => {
@@ -123,6 +125,8 @@ vi.mock('@/stores/browseStore', () => ({
   useBrowseStore: h.useBrowseStoreMock,
 }));
 
+vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn() }));
+
 vi.mock('@/features/auth/useAuth', () => ({
   useAuth: () => ({
     user: {
@@ -210,10 +214,6 @@ vi.mock('../hooks/useModalManager', () => ({
   }),
 }));
 
-vi.mock('../hooks/useSortedContent', () => ({
-  useSortedContent: (content: unknown[]) => content,
-}));
-
 vi.mock('../hooks/useBrowseHistoryNavigation', () => ({
   useBrowseHistoryNavigation: () => ({
     canGoBack: false,
@@ -256,7 +256,11 @@ vi.mock('../hooks/useTrashModalManager', () => ({
 }));
 
 vi.mock('./FolderContent/FolderContentToolbar', () => ({
-  default: ({ canUpload }: { canUpload: boolean }) => <div data-testid="toolbar" data-upload={canUpload} />,
+  default: ({ canUpload, onSortChange }: { canUpload: boolean; onSortChange: (sort: SortConfig) => void }) => (
+    <div data-testid="toolbar" data-upload={canUpload}>
+      <button onClick={() => onSortChange({ sortBy: 'name', sortOrder: 'descend' })}>Sort descending</button>
+    </div>
+  ),
 }));
 
 vi.mock('./FolderContent/FolderContentTable', () => ({
@@ -273,6 +277,7 @@ vi.mock('./FolderContent/FolderContentTable', () => ({
         <button
           key={item.path}
           type="button"
+          data-explorer-item={item.path}
           onClick={(event) => onItemClick(event, item, index)}
           onDoubleClick={() => onItemDoubleClick(item.path)}
           onTouchStart={() => onItemTouchStart?.(item, index)}
@@ -300,6 +305,7 @@ vi.mock('./FolderContent/FolderContentGrid', () => ({
         <button
           key={item.path}
           type="button"
+          data-explorer-item={item.path}
           onClick={(event) => onItemClick(event, item, index)}
           onDoubleClick={() => onItemDoubleClick(item.path)}
           onTouchStart={() => onItemTouchStart?.(item, index)}
@@ -372,6 +378,8 @@ describe('FolderContent activation behavior', () => {
     h.transferItems.length = 0;
     useTransferCenterStore.getState().reset();
     h.selectedSpace.can_write_files = false;
+    h.storeState.selectedSpace = h.selectedSpace;
+    h.storeState.selectedPath = '/';
     h.storeState.content = h.contentItems;
     h.storeState.error = null;
     h.storeState.isLoading = false;
@@ -384,6 +392,13 @@ describe('FolderContent activation behavior', () => {
     h.searchModeState.hasMore = false;
     h.searchModeState.hasEnoughQuery = false;
     h.searchModeState.canLoadMore = false;
+    vi.mocked(fetchFilePreview).mockResolvedValue({ kind: 'unsupported' });
+    if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+      Object.defineProperties(HTMLDialogElement.prototype, {
+        showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+        close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+      });
+    }
     setMobileLayout(false);
     setTouchSupport(false);
   });
@@ -421,12 +436,17 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalledWith(['/docs']);
   });
 
-  it('downloads file on desktop double click', async () => {
+  it('previews a file on desktop double click and downloads only through the download button', async () => {
     const user = userEvent.setup();
-    const { getByRole } = render(<FolderContent />);
+    const { getByRole, findByText } = render(<FolderContent />);
 
     await user.dblClick(getByRole('button', { name: 'report.pdf' }));
 
+    expect(getByRole('complementary', { name: 'filePreview.title' })).toBeTruthy();
+    expect(await findByText('filePreview.unsupported')).toBeTruthy();
+    expect(getByRole('button', { name: 'docs' })).toBeTruthy();
+    expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
+    await user.click(getByRole('button', { name: 'folderContent.download' }));
     expect(h.mockHandleBulkDownload).toHaveBeenCalledWith(['/report.pdf']);
   });
 
@@ -440,15 +460,73 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockSetPath).toHaveBeenCalledWith('/docs', h.selectedSpace);
   });
 
-  it('selects file on mobile single tap without downloading', async () => {
+  it('opens a fullscreen preview on mobile and restores the file and scrollbar on close', async () => {
     setMobileLayout(true);
     const user = userEvent.setup();
-    const { getByRole } = render(<FolderContent />);
+    const { getByRole, queryByRole, getByTestId } = render(<FolderContent />);
+    const file = getByRole('button', { name: 'report.pdf' });
+    const scroll = getByTestId('folder-content-scroll');
+    scroll.scrollTop = 420;
 
-    await user.click(getByRole('button', { name: 'report.pdf' }));
+    await user.click(file);
+    expect(getByRole('dialog', { name: 'filePreview.title' })).toBeTruthy();
+    const close = getByRole('button', { name: 'filePreview.close' });
+    expect(document.activeElement).toBe(close);
+    scroll.scrollTop = 8;
+    await user.click(close);
 
-    expect(h.mockSetSelection).toHaveBeenCalledWith(new Set(['/report.pdf']), 1);
+    expect(queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(file);
+    expect(scroll.scrollTop).toBe(420);
+    expect(h.mockSetSelection).not.toHaveBeenCalled();
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
+  });
+
+  it('navigates in the current sort order and skips folders', async () => {
+    h.storeState.content = [
+      ...h.contentItems,
+      { ...h.contentItems[1], path: '/a.txt', name: 'a.txt' },
+      { ...h.contentItems[1], path: '/z.txt', name: 'z.txt' },
+    ];
+    const user = userEvent.setup();
+    const { getByRole, queryByRole } = render(<FolderContent />);
+    const opener = getByRole('button', { name: 'report.pdf' });
+
+    await user.click(getByRole('button', { name: 'Sort descending' }));
+    await user.dblClick(opener);
+    h.mockClearSelection.mockClear();
+    await user.click(getByRole('button', { name: 'filePreview.previous' }));
+    expect(getByRole('region', { name: 'z.txt' })).toBeTruthy();
+    expect(getByRole('button', { name: 'filePreview.previous' }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(getByRole('button', { name: 'filePreview.next' }));
+    await user.click(getByRole('button', { name: 'filePreview.next' }));
+    expect(getByRole('region', { name: 'a.txt' })).toBeTruthy();
+    const next = getByRole('button', { name: 'filePreview.next' });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(next);
+    await user.keyboard('{Escape}');
+    expect(queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(h.mockClearSelection).not.toHaveBeenCalled();
+  });
+
+  it('closes when the current file disappears or the space changes', async () => {
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
+    expect(view.getByRole('complementary', { name: 'filePreview.title' })).toBeTruthy();
+
+    h.storeState.content = [h.contentItems[0]];
+    view.rerender(<FolderContent />);
+    expect(view.queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
+    h.storeState.content = h.contentItems;
+    view.rerender(<FolderContent />);
+    expect(view.queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
+
+    await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
+    h.storeState.selectedSpace = { ...h.selectedSpace, id: 2 };
+    view.rerender(<FolderContent />);
+    expect(view.queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
   });
 
   it('does not auto-download on single click in touch-capable desktop layout', async () => {
@@ -462,21 +540,23 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
   });
 
-  it('downloads file on touch double tap in touch-capable desktop layout', () => {
+  it('previews a file on touch double tap in touch-capable desktop layout', async () => {
     setTouchSupport(true);
     const { getByRole } = render(<FolderContent />);
     const item = getByRole('button', { name: 'report.pdf' });
 
-    dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
-    dispatchTouchEvent(item, 'touchend', []);
-    item.click();
+    await act(async () => {
+      dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
+      dispatchTouchEvent(item, 'touchend', []);
+      item.click();
 
-    dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
-    dispatchTouchEvent(item, 'touchend', []);
-    item.click();
+      dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
+      dispatchTouchEvent(item, 'touchend', []);
+      item.click();
+    });
 
-    expect(h.mockHandleBulkDownload).toHaveBeenCalledTimes(1);
-    expect(h.mockHandleBulkDownload).toHaveBeenCalledWith(['/report.pdf']);
+    expect(getByRole('complementary', { name: 'filePreview.title' })).toBeTruthy();
+    expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
   });
 
   it('opens folder path on touch double tap in touch-capable desktop layout', () => {
@@ -496,29 +576,31 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockSetPath).toHaveBeenCalledWith('/docs', h.selectedSpace);
   });
 
-  it('does not duplicate activation when native double click follows touch fallback', () => {
+  it('does not duplicate activation when native double click follows touch fallback', async () => {
     setTouchSupport(true);
     const { getByRole } = render(<FolderContent />);
     const item = getByRole('button', { name: 'report.pdf' });
 
-    dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
-    dispatchTouchEvent(item, 'touchend', []);
-    item.click();
+    await act(async () => {
+      dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
+      dispatchTouchEvent(item, 'touchend', []);
+      item.click();
 
-    dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
-    dispatchTouchEvent(item, 'touchend', []);
-    item.click();
+      dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
+      dispatchTouchEvent(item, 'touchend', []);
+      item.click();
 
-    item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
 
-    expect(h.mockHandleBulkDownload).toHaveBeenCalledTimes(1);
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
   });
 
   it('keeps long-press selection precedence in mobile layout', () => {
     setMobileLayout(true);
     vi.useFakeTimers();
     try {
-      const { getByRole } = render(<FolderContent />);
+      const { getByRole, queryByRole } = render(<FolderContent />);
       const item = getByRole('button', { name: 'report.pdf' });
 
       dispatchTouchEvent(item, 'touchstart', [{ clientX: 20, clientY: 30 }]);
@@ -528,6 +610,7 @@ describe('FolderContent activation behavior', () => {
 
       expect(h.mockSetSelection).toHaveBeenCalledWith(new Set(['/report.pdf']));
       expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
+      expect(queryByRole('dialog')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -543,6 +626,7 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockOpenSearchResult).toHaveBeenCalledWith('/report.pdf');
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
     expect(h.mockSetPath).not.toHaveBeenCalled();
+    expect(fetchFilePreview).not.toHaveBeenCalled();
   });
 
   it('shows search summary and load-more action in search mode', async () => {

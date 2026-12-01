@@ -32,6 +32,7 @@ interface FolderContentTableProps {
   onItemRename?: (record: FileNode) => void;
   onItemDelete?: (record: FileNode) => void;
   showActions?: boolean;
+  keyboardActivation?: boolean;
   rowKeyResolver?: (record: FileNode) => string;
   renderName?: (record: FileNode) => React.ReactNode;
   renderMeta?: (record: FileNode) => React.ReactNode;
@@ -63,6 +64,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
   onItemRename,
   onItemDelete,
   showActions = true,
+  keyboardActivation = false,
   rowKeyResolver,
   renderName,
   renderMeta,
@@ -189,6 +191,14 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
         return 'folder-content-row';
       }}
       onRow={(record: FileNode, index?: number) => ({
+        'data-explorer-item': record.path,
+        tabIndex: keyboardActivation ? 0 : undefined,
+        onKeyDown: keyboardActivation ? (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+          if (event.key === 'Enter' && event.target === event.currentTarget) {
+            event.preventDefault();
+            onItemDoubleClick(record.path);
+          }
+        } : undefined,
         onClick: (e: React.MouseEvent<HTMLElement>) => onItemClick(e, record, index ?? 0),
         onDoubleClick: () => onItemDoubleClick(record.path),
         onTouchStart: () => onItemTouchStart?.(record, index ?? 0),

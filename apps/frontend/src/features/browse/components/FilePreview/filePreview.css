@@ -1,0 +1,116 @@
+.file-preview-sidebar,
+.file-preview-dialog {
+  box-sizing: border-box;
+  background: var(--file-preview-bg);
+  color: var(--file-preview-text);
+}
+
+.file-preview-sidebar {
+  flex: 0 0 clamp(320px, 44%, 640px);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--file-preview-border);
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+
+.file-preview-dialog {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border: 0;
+}
+
+.file-preview-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.file-preview-header {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--file-preview-border);
+}
+
+.file-preview-heading,
+.file-preview-actions,
+.file-preview-filebar,
+.file-preview-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.file-preview-heading,
+.file-preview-filebar {
+  justify-content: space-between;
+}
+
+.file-preview-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--file-preview-muted);
+}
+
+.file-preview-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.file-preview-navigation button[aria-disabled="true"],
+.file-preview-navigation button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--file-preview-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.file-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: var(--file-preview-stage);
+}
+
+.file-preview-status {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 100%;
+  margin: 0;
+  color: var(--file-preview-muted);
+  text-align: center;
+}
+
+.file-preview-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.file-preview-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.file-preview-dialog .file-preview-header button {
+  min-width: 44px;
+  min-height: 44px;
+}
