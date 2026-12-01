@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { searchFiles } from "@/features/search/api/searchApi";
 import type { SearchFileResult } from "@/features/search/types";
@@ -46,23 +46,21 @@ export function useSearchExplorerSource(enabled: boolean): SearchExplorerSource 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [requestedLimit, setRequestedLimit] = useState(SEARCH_PAGE_INITIAL_LIMIT);
   const [hasMore, setHasMore] = useState(false);
-  const lastQueryRef = useRef(query);
+  const [resultQuery, setResultQuery] = useState(query);
+
+  // Clear the old rows before they can be activated under the new query.
+  if (resultQuery !== query) {
+    setResultQuery(query);
+    setResults([]);
+    setIsLoading(false);
+    setErrorMessage(null);
+    setRequestedLimit(SEARCH_PAGE_INITIAL_LIMIT);
+    setHasMore(false);
+  }
 
   useEffect(() => {
     if (!enabled) {
       return;
-    }
-
-    if (lastQueryRef.current !== query) {
-      lastQueryRef.current = query;
-      setHasMore(false);
-      setResults([]);
-      setErrorMessage(null);
-      if (requestedLimit !== SEARCH_PAGE_INITIAL_LIMIT) {
-        setRequestedLimit(SEARCH_PAGE_INITIAL_LIMIT);
-        setIsLoading(false);
-        return;
-      }
     }
 
     const controller = new AbortController();

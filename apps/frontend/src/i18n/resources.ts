@@ -583,6 +583,7 @@ export const koTranslations = {
   filePreview: {
     title: "미리보기",
     close: "미리보기 닫기",
+    openFolderLocation: "폴더 위치 열기",
     previous: "이전 파일",
     next: "다음 파일",
     loading: "파일을 불러오는 중…",
@@ -1428,6 +1429,7 @@ export const enTranslations = {
   filePreview: {
     title: "Preview",
     close: "Close preview",
+    openFolderLocation: "Open folder location",
     previous: "Previous file",
     next: "Next file",
     loading: "Loading file…",

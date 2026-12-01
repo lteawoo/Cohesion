@@ -13,8 +13,8 @@ import { useBoxSelection } from '../hooks/useBoxSelection';
 import { useModalManager } from '../hooks/useModalManager';
 import { useSortedContent } from '../hooks/useSortedContent';
 import { useBrowseHistoryNavigation } from '../hooks/useBrowseHistoryNavigation';
-import { useFolderPreview } from '../hooks/useFolderPreview';
-import { useSearchModeContent } from '../hooks/useSearchModeContent';
+import { useExplorerPreview } from '../hooks/useExplorerPreview';
+import { formatSearchContext, useSearchModeContent } from '../hooks/useSearchModeContent';
 import { useTrashModalManager } from '../hooks/useTrashModalManager';
 import DestinationPickerModal from './DestinationPickerModal';
 import DownloadLinkManager from '@/features/downloadLinks/DownloadLinkManager';
@@ -120,7 +120,7 @@ const FolderContent: React.FC = () => {
   const {
     searchSource,
     sourceContent,
-    openSearchResultByRecordPath,
+    resolveSearchResult,
     renderSearchName,
     renderSearchMeta,
     renderSearchGridMeta,
@@ -162,6 +162,7 @@ const FolderContent: React.FC = () => {
     handleMove,
     handleCopy,
     handleBulkDownload,
+    handleFileDownload,
     handleFileUpload,
     cancelUpload,
     retryTransfer,
@@ -228,9 +229,14 @@ const FolderContent: React.FC = () => {
 
   // 정렬된 콘텐츠 (폴더 우선 + sortConfig)
   const sortedContent = useSortedContent(sourceContent, sortConfig);
-  const previewSpaceId = isSearchMode || browseError ? undefined : selectedSpace?.id;
-  const { file: previewFile, previous: previousPreviewFile, next: nextPreviewFile, open: openPreview, close: closePreview } =
-    useFolderPreview(previewSpaceId, selectedPath, sortedContent, selectionContainerRef);
+  const previewScope = isSearchMode
+    ? JSON.stringify(['search', searchSource.query])
+    : selectedSpace && !browseError ? JSON.stringify([selectedSpace.id, selectedPath]) : null;
+  const { file: previewRecord, previous: previousPreviewFile, next: nextPreviewFile, open: openPreview, close: closePreview } =
+    useExplorerPreview(previewScope, sortedContent, selectionContainerRef);
+  const searchPreviewFile = isSearchMode && previewRecord ? resolveSearchResult(previewRecord.path) : null;
+  const previewFile = isSearchMode ? searchPreviewFile : previewRecord;
+  const previewSpaceId = isSearchMode ? searchPreviewFile?.spaceId : selectedSpace?.id;
 
   const contentByPath = useMemo(() => {
     const next = new Map<string, FileNode>();
@@ -598,6 +604,18 @@ const FolderContent: React.FC = () => {
     handleItemActivate(path);
   }, [handleItemActivate]);
 
+  const openSearchResultLocation = searchSource.openResult;
+  const handleSearchResultActivate = useCallback((path: string) => {
+    const item = resolveSearchResult(path);
+    if (!item || isAnyModalOpen) return;
+
+    if (item.isDir) {
+      openSearchResultLocation(item);
+    } else {
+      openPreview(path);
+    }
+  }, [isAnyModalOpen, openPreview, openSearchResultLocation, resolveSearchResult]);
+
   const handleItemTap = useCallback((e: React.MouseEvent<HTMLElement>, record: FileNode, index: number) => {
     const target = e.target as HTMLElement;
     if (target.closest('[data-item-action="true"]')) {
@@ -623,7 +641,7 @@ const FolderContent: React.FC = () => {
 
     if (isSearchMode) {
       clearDesktopTouchTapState();
-      openSearchResultByRecordPath(record.path);
+      handleSearchResultActivate(record.path);
       return;
     }
 
@@ -691,7 +709,7 @@ const FolderContent: React.FC = () => {
     handleItemClick,
     handleNavigate,
     openPreview,
-    openSearchResultByRecordPath,
+    handleSearchResultActivate,
     sortedContent,
     toggleMobileSelection,
   ]);
@@ -1150,7 +1168,7 @@ const FolderContent: React.FC = () => {
                   selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
                   dragOverFolder={isSearchMode ? null : dragOverFolder}
                   onItemClick={handleItemTap}
-                  onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
+                  onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
                   onItemTouchStart={(record) => handleMobileLongPressStart(record)}
                   onItemTouchEnd={handleTouchInteractionEnd}
                   onItemTouchCancel={handleTouchInteractionEnd}
@@ -1169,7 +1187,7 @@ const FolderContent: React.FC = () => {
                   onItemRename={isSearchMode ? undefined : (record) => openModal('rename', { record, newName: record.name })}
                   onItemDelete={isSearchMode ? undefined : handleDelete}
                   showActions={!isSearchMode}
-                  keyboardActivation={!isSearchMode}
+                  keyboardActivation
                   rowKeyResolver={isSearchMode ? ((record) => record.path) : undefined}
                   renderName={isSearchMode ? renderSearchName : undefined}
                   renderMeta={isSearchMode ? renderSearchMeta : undefined}
@@ -1182,7 +1200,7 @@ const FolderContent: React.FC = () => {
                   selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
                   dragOverFolder={isSearchMode ? null : dragOverFolder}
                   onItemClick={handleItemTap}
-                  onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
+                  onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
                   onItemTouchStart={(record) => handleMobileLongPressStart(record)}
                   onItemTouchEnd={handleTouchInteractionEnd}
                   onItemTouchCancel={handleTouchInteractionEnd}
@@ -1229,7 +1247,17 @@ const FolderContent: React.FC = () => {
             next={nextPreviewFile}
             onNavigate={openPreview}
             onClose={closePreview}
-            onDownload={() => { void handleBulkDownload([previewFile.path]); }}
+            onDownload={() => {
+              if (searchPreviewFile) {
+                void handleFileDownload(searchPreviewFile.spaceId, searchPreviewFile);
+              } else {
+                void handleBulkDownload([previewFile.path]);
+              }
+            }}
+            location={searchPreviewFile ? {
+              label: formatSearchContext(searchPreviewFile),
+              onOpenFolder: () => openSearchResultLocation(searchPreviewFile),
+            } : undefined}
           />
         )}
       </div>

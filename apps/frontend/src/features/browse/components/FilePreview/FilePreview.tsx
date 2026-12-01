@@ -1,4 +1,4 @@
-import { CloseOutlined, DownloadOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { CloseOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Spin, theme } from 'antd';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -24,6 +24,7 @@ interface FilePreviewProps {
   onNavigate: (path: string) => void;
   onClose: () => void;
   onDownload: () => void;
+  location?: { label: string; onOpenFolder: () => void };
 }
 
 function PreviewLoading() {
@@ -98,11 +99,12 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Loaded
   return <div className="file-preview-body" role="region" aria-labelledby={fileNameId} tabIndex={0}>{content}</div>;
 }
 
-export default function FilePreview({ file, spaceId, mobile, previous, next, onNavigate, onClose, onDownload }: FilePreviewProps) {
+export default function FilePreview({ file, spaceId, mobile, previous, next, onNavigate, onClose, onDownload, location }: FilePreviewProps) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
   const titleId = useId();
   const fileNameId = useId();
+  const locationId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
@@ -131,7 +133,16 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
     >
-      <header className="file-preview-header">
+      <header
+        className="file-preview-header"
+        onKeyDown={location ? (event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const target = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
+          if (!target) return;
+          event.preventDefault();
+          onNavigate(target.path);
+        } : undefined}
+      >
         <div className="file-preview-heading">
           <h2 id={titleId}>{t('filePreview.title')}</h2>
           <div className="file-preview-actions">
@@ -171,6 +182,21 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
             />
           </div>
         </div>
+        {location && (
+          <div className="file-preview-location">
+            <bdi id={locationId} className="file-preview-location-label" title={location.label} aria-live="polite">
+              {location.label}
+            </bdi>
+            <Button
+              type="text"
+              icon={<FolderOpenOutlined aria-hidden />}
+              aria-describedby={locationId}
+              onClick={location.onOpenFolder}
+            >
+              {t('filePreview.openFolderLocation')}
+            </Button>
+          </div>
+        )}
       </header>
       <FilePreviewContent
         key={fileKey}

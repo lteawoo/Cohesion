@@ -71,7 +71,7 @@ describe('useSearchModeContent', () => {
     expect(gridMeta).not.toContain('2026');
   });
 
-  it('opens the mapped search result by record path', () => {
+  it('resolves the real file from the space-qualified search row', () => {
     const { result } = renderHook(() => useSearchModeContent({
       isSearchMode: true,
       browseContent: [],
@@ -79,8 +79,7 @@ describe('useSearchModeContent', () => {
       browseLoading: false,
     }));
 
-    result.current.openSearchResultByRecordPath('7::docs/report.txt');
-
-    expect(h.openResult).toHaveBeenCalledWith(h.searchSource.results[0]);
+    expect(result.current.resolveSearchResult('7::docs/report.txt')).toEqual(h.searchSource.results[0]);
+    expect(result.current.resolveSearchResult('8::docs/report.txt')).toBeNull();
   });
 });

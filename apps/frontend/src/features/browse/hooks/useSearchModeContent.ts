@@ -16,7 +16,7 @@ interface UseSearchModeContentParams {
 interface UseSearchModeContentResult {
   searchSource: ReturnType<typeof useSearchExplorerSource>;
   sourceContent: FileNode[];
-  openSearchResultByRecordPath: (recordPath: string) => void;
+  resolveSearchResult: (recordPath: string) => SearchFileResult | null;
   renderSearchName: (record: FileNode) => ReactNode;
   renderSearchMeta: (record: FileNode) => string;
   renderSearchGridMeta: (record: FileNode) => string;
@@ -28,7 +28,7 @@ function resolveSearchRowPath(item: SearchFileResult): string {
   return `${item.spaceId}::${item.path}`;
 }
 
-function formatSearchContext(spaceName: string, parentPath: string): string {
+export function formatSearchContext({ spaceName, parentPath }: SearchFileResult): string {
   const normalizedParentPath = parentPath.replace(/^\/+/, "");
   if (!normalizedParentPath) {
     return spaceName;
@@ -68,14 +68,6 @@ export function useSearchModeContent({
     return searchItemsByRowPath.get(recordPath) ?? null;
   }, [searchItemsByRowPath]);
 
-  const openSearchResultByRecordPath = useCallback((recordPath: string) => {
-    const item = resolveSearchResult(recordPath);
-    if (!item) {
-      return;
-    }
-    searchSource.openResult(item);
-  }, [resolveSearchResult, searchSource]);
-
   const renderSearchName = useCallback((record: FileNode) => {
     const item = resolveSearchResult(record.path);
     const name = item?.name ?? record.name;
@@ -88,7 +80,7 @@ export function useSearchModeContent({
       return `${record.isDir ? '-' : formatSize(record.size)} | ${formatDate(record.modTime)}`;
     }
     const sizeText = item.isDir ? '-' : formatSize(item.size);
-    return `${sizeText} | ${formatDate(item.modTime)} | ${formatSearchContext(item.spaceName, item.parentPath)}`;
+    return `${sizeText} | ${formatDate(item.modTime)} | ${formatSearchContext(item)}`;
   }, [resolveSearchResult]);
 
   const renderSearchGridMeta = useCallback((record: FileNode) => {
@@ -97,7 +89,7 @@ export function useSearchModeContent({
       return record.isDir ? '-' : formatSize(record.size);
     }
     const sizeText = item.isDir ? '-' : formatSize(item.size);
-    return `${sizeText} | ${formatSearchContext(item.spaceName, item.parentPath)}`;
+    return `${sizeText} | ${formatSearchContext(item)}`;
   }, [resolveSearchResult]);
 
   const isSearching = isSearchMode && searchSource.isSearching;
@@ -107,7 +99,7 @@ export function useSearchModeContent({
   return {
     searchSource,
     sourceContent,
-    openSearchResultByRecordPath,
+    resolveSearchResult,
     renderSearchName,
     renderSearchMeta,
     renderSearchGridMeta,

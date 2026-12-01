@@ -60,3 +60,24 @@ it('displays markup as selectable text and hides download when access is denied'
   expect(view.queryByRole('button', { name: 'folderContent.download' })).toBeNull();
   expect(props.onDownload).not.toHaveBeenCalled();
 });
+
+it.each(['forbidden', 'missing'])('rechecks a same-path file after rapid space changes and handles %s', async (kind: 'forbidden' | 'missing') => {
+  let finishOtherSpace!: (result: FilePreviewResult) => void;
+  vi.mocked(fetchFilePreview)
+    .mockResolvedValueOnce({ kind: 'text', text: 'Previously visible content' })
+    .mockReturnValueOnce(new Promise((resolve) => { finishOtherSpace = resolve; }))
+    .mockResolvedValueOnce({ kind });
+
+  const view = render(<FilePreview {...props} />);
+  expect(await view.findByText('Previously visible content')).toBeTruthy();
+  view.rerender(<FilePreview {...props} spaceId={2} />);
+  expect(view.queryByText('Previously visible content')).toBeNull();
+  view.rerender(<FilePreview {...props} />);
+  expect(view.queryByText('Previously visible content')).toBeNull();
+  expect((view.getByRole('button', { name: 'folderContent.download' }) as HTMLButtonElement).disabled).toBe(true);
+
+  await act(async () => finishOtherSpace({ kind: 'text', text: 'Canceled response' }));
+  expect(await view.findByText(`filePreview.${kind}`)).toBeTruthy();
+  expect(view.queryByText('Canceled response')).toBeNull();
+  expect(view.queryByRole('button', { name: 'folderContent.download' })).toBeNull();
+});

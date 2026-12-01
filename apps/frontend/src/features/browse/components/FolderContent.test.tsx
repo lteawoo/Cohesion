@@ -4,6 +4,7 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import { fetchFilePreview } from '@/api/filePreview';
+import type { SearchFileResult } from '@/features/search/types';
 import type { SortConfig } from '../types';
 import FolderContent from './FolderContent';
 
@@ -13,6 +14,7 @@ const h = vi.hoisted(() => {
   const mockFetchSpaceContents = vi.fn();
   const mockClearTrashOpenRequest = vi.fn();
   const mockHandleBulkDownload = vi.fn();
+  const mockHandleFileDownload = vi.fn();
   const mockHandleItemClick = vi.fn();
   const mockSetSelection = vi.fn();
   const mockClearSelection = vi.fn();
@@ -55,7 +57,7 @@ const h = vi.hoisted(() => {
   (useBrowseStoreMock as unknown as { getState: () => typeof storeState }).getState = () => storeState;
   const searchModeState = {
     query: '',
-    results: [] as Array<{ name: string; path: string }>,
+    results: [] as SearchFileResult[],
     errorMessage: null as string | null,
     isSearching: false,
     resultCount: 0,
@@ -64,6 +66,7 @@ const h = vi.hoisted(() => {
     hasEnoughQuery: false,
     canLoadMore: false,
     loadMore: mockLoadMoreSearchResults,
+    openResult: mockOpenSearchResult,
   };
 
   return {
@@ -71,6 +74,7 @@ const h = vi.hoisted(() => {
     mockSetPath,
     mockFetchSpaceContents,
     mockHandleBulkDownload,
+    mockHandleFileDownload,
     mockHandleItemClick,
     mockSetSelection,
     mockClearSelection,
@@ -163,6 +167,7 @@ vi.mock('../hooks/useFileOperations', () => ({
     handleMove: vi.fn(),
     handleCopy: vi.fn(),
     handleBulkDownload: h.mockHandleBulkDownload,
+    handleFileDownload: h.mockHandleFileDownload,
     handleFileUpload: vi.fn(),
     transfers: h.transferItems,
     cancelUpload: h.mockCancelUpload,
@@ -223,21 +228,8 @@ vi.mock('../hooks/useBrowseHistoryNavigation', () => ({
   }),
 }));
 
-vi.mock('../hooks/useSearchModeContent', () => ({
-  useSearchModeContent: ({ browseContent, browseErrorMessage, browseLoading }: {
-    browseContent: unknown[];
-    browseErrorMessage: string | null;
-    browseLoading: boolean;
-  }) => ({
-    searchSource: h.searchModeState,
-    sourceContent: browseContent,
-    openSearchResultByRecordPath: h.mockOpenSearchResult,
-    renderSearchName: (record: { name: string }) => record.name,
-    renderSearchMeta: () => 'meta',
-    renderSearchGridMeta: () => 'grid-meta',
-    activeErrorMessage: browseErrorMessage,
-    activeLoading: browseLoading,
-  }),
+vi.mock('@/features/search/hooks/useSearchExplorerSource', () => ({
+  useSearchExplorerSource: () => h.searchModeState,
 }));
 
 vi.mock('../hooks/useTrashModalManager', () => ({
@@ -358,6 +350,25 @@ function setMobileLayout(enabled: boolean) {
   h.breakpointState.lg = !enabled;
 }
 
+const searchFile: SearchFileResult = {
+  spaceId: 7,
+  spaceName: 'Archive',
+  path: 'docs/report.pdf',
+  parentPath: 'docs',
+  name: 'report.pdf',
+  isDir: false,
+  size: 2048,
+  modTime: '2026-03-01T00:00:00.000Z',
+};
+
+function setSearchResults(results: SearchFileResult[]) {
+  h.locationPathState.pathname = '/search';
+  h.searchModeState.query = 'report';
+  h.searchModeState.hasEnoughQuery = true;
+  h.searchModeState.resultCount = results.length;
+  h.searchModeState.results = results;
+}
+
 function dispatchTouchEvent(
   element: Element,
   type: 'touchstart' | 'touchend' | 'touchcancel',
@@ -385,6 +396,7 @@ describe('FolderContent activation behavior', () => {
     h.storeState.isLoading = false;
     h.locationPathState.pathname = '/browse';
     h.searchModeState.query = '';
+    h.searchModeState.results = [];
     h.searchModeState.errorMessage = null;
     h.searchModeState.isSearching = false;
     h.searchModeState.resultCount = 0;
@@ -616,24 +628,96 @@ describe('FolderContent activation behavior', () => {
     }
   });
 
-  it('keeps search mode activation routed to search result handler', async () => {
-    h.locationPathState.pathname = '/search';
+  it('opens the search folder itself without requesting a preview', async () => {
+    const folder = { ...searchFile, isDir: true, path: 'docs/reports', name: 'reports' };
+    setSearchResults([folder]);
     const user = userEvent.setup();
     const { getByRole } = render(<FolderContent />);
 
-    await user.click(getByRole('button', { name: 'report.pdf' }));
+    await user.click(getByRole('button', { name: 'reports' }));
 
-    expect(h.mockOpenSearchResult).toHaveBeenCalledWith('/report.pdf');
+    expect(h.mockOpenSearchResult).toHaveBeenCalledWith(folder);
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
     expect(h.mockSetPath).not.toHaveBeenCalled();
     expect(fetchFilePreview).not.toHaveBeenCalled();
   });
 
+  it('previews same-path search files by space and restores the initial result after keyboard navigation', async () => {
+    const otherSpaceFile = { ...searchFile, spaceId: 8, spaceName: 'Library' };
+    setSearchResults([searchFile, otherSpaceFile]);
+    h.searchModeState.currentLimit = 160;
+    h.searchModeState.hasMore = true;
+    h.searchModeState.canLoadMore = true;
+    vi.mocked(fetchFilePreview)
+      .mockResolvedValueOnce({ kind: 'text', text: 'Archive result' })
+      .mockResolvedValueOnce({ kind: 'unsupported' });
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    const [opener] = view.getAllByRole('button', { name: 'report.pdf' });
+    const scroll = view.getByTestId('folder-content-scroll');
+    scroll.scrollTop = 420;
+
+    opener.focus();
+    await user.keyboard('{Enter}');
+    expect(view.getByRole('complementary', { name: 'filePreview.title' })).toBeTruthy();
+    expect(await view.findByText('Archive result')).toBeTruthy();
+    expect(view.getByText('Archive / docs')).toBeTruthy();
+    expect(fetchFilePreview).toHaveBeenNthCalledWith(1, 7, 'docs/report.pdf', expect.any(AbortSignal));
+
+    await user.keyboard('{ArrowRight}');
+    expect(await view.findByText('filePreview.unsupported')).toBeTruthy();
+    expect(view.getByText('Library / docs')).toBeTruthy();
+    expect(fetchFilePreview).toHaveBeenNthCalledWith(2, 8, 'docs/report.pdf', expect.any(AbortSignal));
+    expect(view.queryByText('Archive result')).toBeNull();
+
+    await user.click(view.getByRole('button', { name: 'folderContent.download' }));
+    expect(h.mockHandleFileDownload).toHaveBeenCalledWith(8, otherSpaceFile);
+    expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
+    scroll.scrollTop = 8;
+    await user.keyboard('{Escape}');
+
+    expect(view.queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
+    expect(view.getAllByRole('button', { name: 'report.pdf' })).toHaveLength(2);
+    expect(view.getByRole('button', { name: 'folderContent.searchLoadMore' })).toBeTruthy();
+    expect(document.activeElement).toBe(opener);
+    expect(scroll.scrollTop).toBe(420);
+    expect(h.mockOpenSearchResult).not.toHaveBeenCalled();
+    expect(h.mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('offers a separate folder location action in the mobile search preview', async () => {
+    setMobileLayout(true);
+    setSearchResults([searchFile]);
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    const opener = view.getByRole('button', { name: 'report.pdf' });
+
+    await user.click(opener);
+    const dialog = view.getByRole('dialog', { name: 'filePreview.title' });
+    expect(h.mockOpenSearchResult).not.toHaveBeenCalled();
+    await user.click(view.getByRole('button', { name: 'filePreview.openFolderLocation' }));
+    expect(h.mockOpenSearchResult).toHaveBeenCalledWith(searchFile);
+
+    act(() => { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes the preview when the active search query changes even if the same result appears', async () => {
+    setSearchResults([searchFile]);
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    await user.click(view.getByRole('button', { name: 'report.pdf' }));
+    expect(view.getByRole('complementary', { name: 'filePreview.title' })).toBeTruthy();
+
+    h.searchModeState.query = 'report.pdf';
+    view.rerender(<FolderContent />);
+    expect(view.queryByRole('complementary', { name: 'filePreview.title' })).toBeNull();
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+  });
+
   it('shows search summary and load-more action in search mode', async () => {
-    h.locationPathState.pathname = '/search';
-    h.searchModeState.query = 'report';
-    h.searchModeState.hasEnoughQuery = true;
-    h.searchModeState.resultCount = 2;
+    setSearchResults([searchFile]);
     h.searchModeState.currentLimit = 80;
     h.searchModeState.hasMore = true;
     h.searchModeState.canLoadMore = true;

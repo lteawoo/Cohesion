@@ -1,6 +1,5 @@
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import { useCallback } from 'react';
-import type { Space } from '@/features/space/types';
 import { apiFetch } from '@/api/client';
 import {
   createTransferId,
@@ -12,7 +11,6 @@ import {
 } from './transferOperationsShared';
 
 interface UseDirectDownloadTransfersParams {
-  selectedSpace?: Space;
   t: Translate;
   readErrorMessage: (response: Response, fallback: string) => Promise<string>;
   setDownloadTransferStatus: (
@@ -24,33 +22,28 @@ interface UseDirectDownloadTransfersParams {
 }
 
 interface UseDirectDownloadTransfersResult {
-  startDirectDownload: (relativePath: string, downloadName: string) => Promise<void>;
+  startDirectDownload: (spaceId: number, relativePath: string, downloadName: string) => Promise<void>;
   cancelDirectDownload: (transferId: string) => boolean;
   dismissDirectDownload: (transferId: string) => void;
 }
 
 export function useDirectDownloadTransfers({
-  selectedSpace,
   t,
   readErrorMessage,
   setDownloadTransferStatus,
 }: UseDirectDownloadTransfersParams): UseDirectDownloadTransfersResult {
   const runtime = useTransferCenterStore(state => state.runtime);
 
-  const startDirectDownload = useCallback(async (relativePath: string, downloadName: string) => {
-    if (!selectedSpace) {
-      throw new Error(t('fileOperations.selectedSpaceRequired'));
-    }
-
+  const startDirectDownload = useCallback(async (spaceId: number, relativePath: string, downloadName: string) => {
     const transferId = createTransferId();
     const abortController = new AbortController();
     runtime.downloads.set(transferId, abortController);
     setDownloadTransferStatus(transferId, downloadName, 'running', {
-      spaceId: selectedSpace.id,
+      spaceId,
     });
 
     try {
-      const ticketResponse = await apiFetch(`/api/spaces/${selectedSpace.id}/files/download-ticket`, {
+      const ticketResponse = await apiFetch(`/api/spaces/${spaceId}/files/download-ticket`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: normalizeRelativePath(relativePath) }),
@@ -62,7 +55,7 @@ export function useDirectDownloadTransfers({
         const errorMessage = await readErrorMessage(ticketResponse, t('fileOperations.downloadPrepareFailed'));
         setDownloadTransferStatus(transferId, downloadName, 'failed', {
           message: errorMessage,
-          spaceId: selectedSpace.id,
+          spaceId,
         });
         throw new Error(errorMessage);
       }
@@ -72,7 +65,7 @@ export function useDirectDownloadTransfers({
         const errorMessage = t('fileOperations.downloadUrlCreateFailed');
         setDownloadTransferStatus(transferId, downloadName, 'failed', {
           message: errorMessage,
-          spaceId: selectedSpace.id,
+          spaceId,
         });
         throw new Error(errorMessage);
       }
@@ -80,7 +73,7 @@ export function useDirectDownloadTransfers({
       if (runtime.session.signal.aborted) return;
       const resolvedDownloadName = payload.fileName ?? downloadName;
       setDownloadTransferStatus(transferId, resolvedDownloadName, 'handed_off', {
-        spaceId: selectedSpace.id,
+        spaceId,
       });
       triggerBrowserDownloadFromUrl(payload.downloadUrl, payload.fileName);
     } catch (error) {
@@ -88,18 +81,18 @@ export function useDirectDownloadTransfers({
       if (isAbortError(error)) {
         setDownloadTransferStatus(transferId, downloadName, 'canceled', {
           message: t('fileOperations.transferCanceled'),
-          spaceId: selectedSpace.id,
+          spaceId,
         });
         return;
       }
       const errorMessage = error instanceof Error ? error.message : t('fileOperations.downloadFailed');
       setDownloadTransferStatus(transferId, downloadName, 'failed', {
         message: errorMessage,
-        spaceId: selectedSpace.id,
+        spaceId,
       });
       throw error;
     }
-  }, [runtime, readErrorMessage, selectedSpace, setDownloadTransferStatus, t]);
+  }, [runtime, readErrorMessage, setDownloadTransferStatus, t]);
 
   const cancelDirectDownload = useCallback((transferId: string): boolean => {
     const activeDownloadController = runtime.downloads.get(transferId);

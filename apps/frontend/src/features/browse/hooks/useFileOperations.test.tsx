@@ -452,6 +452,26 @@ describe('useFileOperations transfer states', () => {
     clickSpy.mockRestore();
   });
 
+  it('uses the file space for the download ticket and records a denial in that space', async () => {
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ error: 'Permission denied' }, 403));
+    const { result } = renderHook(() => useFileOperations('/', { id: 1, name: 'Workspace' } as never));
+
+    await act(async () => {
+      await result.current.handleFileDownload(7, { name: 'report.pdf', path: 'docs/report.pdf' });
+    });
+
+    expect(h.apiFetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/spaces/7/files/download-ticket',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ path: 'docs/report.pdf' }) }),
+    );
+    expect(result.current.transfers[0]).toMatchObject({
+      kind: 'download',
+      name: 'report.pdf',
+      spaceId: 7,
+      status: 'failed',
+    });
+  });
+
   it('creates a running transfer row while a direct download ticket request is pending', async () => {
     const pendingTicket = createDeferred<Response>();
     h.apiFetch.mockReturnValueOnce(pendingTicket.promise);
