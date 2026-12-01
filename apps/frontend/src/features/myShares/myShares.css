@@ -217,6 +217,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.my-shares-expiration > span {
+  word-break: keep-all;
+}
+
 .my-shares-soon {
   color: var(--share-warning);
   font-weight: 600;
@@ -430,5 +434,13 @@
 
   .my-shares-panel:not(.my-shares-history) .my-shares-actions {
     grid-row: 3;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-expiration time {
+    display: block;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-expiration time::before {
+    content: none;
   }
 }
