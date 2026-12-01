@@ -1,5 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, Input, InputNumber, Progress, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -16,20 +16,11 @@ import { toApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
 import { useSpaceStore } from '@/stores/spaceStore';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import { SpaceCapacity, type SpaceUsageItem } from '../components/SpaceCapacity';
 import { useTranslation } from 'react-i18next';
 
-const { Text } = Typography;
+const { Text, Title } = Typography;
 const BYTES_PER_MB = 1024 * 1024;
-
-interface SpaceUsageItem {
-  spaceId: number;
-  spaceName: string;
-  usedBytes: number;
-  unavailable?: boolean;
-  quotaBytes?: number;
-  overQuota: boolean;
-  scannedAt: string;
-}
 
 interface SpaceMemberRow {
   id: number;
@@ -39,21 +30,8 @@ interface SpaceMemberRow {
   assignedPermission?: SpacePermission;
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
-  let value = bytes;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  const fixed = value >= 100 || index === 0 ? value.toFixed(0) : value.toFixed(1);
-  return `${fixed} ${units[index]}`;
-}
-
 const SpaceSettings = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
   const { user } = useAuth();
   const [usageLoading, setUsageLoading] = useState(false);
@@ -328,113 +306,62 @@ const SpaceSettings = () => {
     return <div>{t('spaceSettings.noPermission')}</div>;
   }
 
-  const spaceUsageColumns = [
-    {
-      title: t('spaceSettings.columnName'),
-      key: 'name',
-      render: (_: unknown, item: SpaceUsageItem) => (
-        canWriteSpaceSettings ? (
+  const renderSpaceEditor = (item: SpaceUsageItem) => {
+    const draftName = (nameDrafts[item.spaceId] ?? item.spaceName).trim();
+    const draftMb = quotaDrafts[item.spaceId];
+    const quotaBytes = typeof draftMb === 'number'
+      ? Math.max(0, Math.round(draftMb * BYTES_PER_MB))
+      : null;
+    const hasChanges = draftName !== item.spaceName || quotaBytes !== (item.quotaBytes ?? null);
+    const nameInputId = `space-name-${item.spaceId}`;
+    const quotaInputId = `space-quota-${item.spaceId}`;
+    const saving = rowSaving[item.spaceId];
+
+    return (
+      <div className="space-settings-editor-fields">
+        <div className="space-settings-field">
+          <label htmlFor={nameInputId}>{t('spaceSettings.columnName')}</label>
           <Input
-            size="small"
+            id={nameInputId}
             value={nameDrafts[item.spaceId] ?? item.spaceName}
             onChange={(event: ChangeEvent<HTMLInputElement>) => handleNameDraftChange(item.spaceId, event.target.value)}
             onPressEnter={() => void handleSaveRow(item)}
             placeholder={t('spaceSettings.spaceNamePlaceholder')}
-            disabled={rowSaving[item.spaceId]}
-            style={{ minWidth: 180 }}
+            disabled={saving}
           />
-        ) : (
-          <Space size={8}>
-            <Text strong>{item.spaceName}</Text>
-            {item.overQuota ? <Tag color="error">{t('spaceSettings.overQuotaTag')}</Tag> : null}
-          </Space>
-        )
-      ),
-    },
-    {
-      title: t('spaceSettings.columnUsage'),
-      key: 'usedBytes',
-      render: (_: unknown, item: SpaceUsageItem) => <Text>{item.unavailable ? '—' : formatBytes(item.usedBytes)}</Text>,
-    },
-    {
-      title: t('spaceSettings.columnQuota'),
-      key: 'quotaEditor',
-      render: (_: unknown, item: SpaceUsageItem) => (
-        canWriteSpaceSettings ? (
-          <Space size={8} wrap>
-            <InputNumber
-              size="small"
-              min={0}
-              step={1}
-              value={quotaDrafts[item.spaceId]}
-              onChange={(value: number | null) => handleQuotaDraftChange(item.spaceId, value)}
-              placeholder={t('spaceSettings.unlimited')}
-              disabled={rowSaving[item.spaceId]}
-            />
-            <Text type="secondary">MB</Text>
-          </Space>
-        ) : (
-          item.quotaBytes != null ? <Text>{formatBytes(item.quotaBytes)}</Text> : <Tag>{t('spaceSettings.unlimited')}</Tag>
-        )
-      ),
-    },
-    {
-      title: t('spaceSettings.columnUsageRate'),
-      key: 'usageRate',
-      render: (_: unknown, item: SpaceUsageItem) => {
-        if (item.unavailable || item.quotaBytes === 0) return <Text type="secondary">—</Text>;
-        if (item.quotaBytes == null) {
-          return <Text type="secondary">{t('spaceSettings.unlimited')}</Text>;
-        }
-        const ratio = (item.usedBytes / item.quotaBytes) * 100;
-        return (
-          <Progress
-            percent={Math.min(100, Math.round(ratio))}
-            status={ratio > 100 ? 'exception' : 'normal'}
-            size="small"
-            style={{ minWidth: 140 }}
+        </div>
+        <div className="space-settings-field">
+          <label htmlFor={quotaInputId}>{t('spaceSettings.quotaInput')}</label>
+          <InputNumber
+            id={quotaInputId}
+            min={0}
+            step={1}
+            value={draftMb}
+            onChange={(value: number | null) => handleQuotaDraftChange(item.spaceId, value)}
+            placeholder={t('spaceSettings.unlimited')}
+            disabled={saving}
           />
-        );
-      },
-    },
-  ];
-
-  if (canWriteSpaceSettings) {
-    spaceUsageColumns.push({
-      title: t('spaceSettings.columnActions'),
-      key: 'actions',
-      render: (_: unknown, item: SpaceUsageItem) => {
-        const draftName = (nameDrafts[item.spaceId] ?? item.spaceName).trim();
-        const draftMb = quotaDrafts[item.spaceId];
-        const quotaBytes = typeof draftMb === 'number'
-          ? Math.max(0, Math.round(draftMb * BYTES_PER_MB))
-          : null;
-        const hasChanges = draftName !== item.spaceName || quotaBytes !== (item.quotaBytes ?? null);
-
-        return (
-          <Space size={8} wrap>
-            <Button
-              size="small"
-              type="primary"
-              loading={rowSaving[item.spaceId]}
-              onClick={() => void handleSaveRow(item)}
-              disabled={rowSaving[item.spaceId] || draftName === '' || !hasChanges}
-            >
-              {t('spaceSettings.saveAction')}
-            </Button>
-            <Button
-              size="small"
-              danger
-              disabled={rowSaving[item.spaceId]}
-              onClick={() => handleDeleteSpace(item)}
-            >
-              {t('spaceSettings.deleteSpaceAction')}
-            </Button>
-          </Space>
-        );
-      },
-    });
-  }
+        </div>
+        <div className="space-settings-actions">
+          <Button
+            type="primary"
+            loading={saving}
+            onClick={() => void handleSaveRow(item)}
+            disabled={saving || draftName === '' || !hasChanges}
+          >
+            {t('spaceSettings.saveAction')}
+          </Button>
+          <Button
+            danger
+            disabled={saving}
+            onClick={() => handleDeleteSpace(item)}
+          >
+            {t('spaceSettings.deleteSpaceAction')}
+          </Button>
+        </div>
+      </div>
+    );
+  };
 
   const memberRows: SpaceMemberRow[] = canWriteSpaceMembers
     ? memberAccounts.map((member) => ({
@@ -498,34 +425,37 @@ const SpaceSettings = () => {
   ];
 
   return (
-    <Space orientation="vertical" size="middle" className="settings-section" style={{ width: '100%' }}>
+    <Space orientation="vertical" size="middle" className="settings-section" lang={i18n?.resolvedLanguage} style={{ width: '100%' }}>
       <SettingSectionHeader title={t('spaceSettings.sectionTitle')} subtitle={t('spaceSettings.sectionSubtitle')} />
 
-      <Card
-        size="small"
-        extra={(
-          <Button size="small" icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
+      <section className="space-settings-usage" aria-labelledby="space-usage-title">
+        <div className="space-settings-usage-header">
+          <Title level={5} id="space-usage-title">{t('spaceSettings.usageTitle')}</Title>
+          <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
             {t('spaceSettings.refresh')}
           </Button>
-        )}
-      >
-        <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-          <Text type="secondary">{t('spaceSettings.quotaDescription')}</Text>
-          <Table<SpaceUsageItem>
-            size="small"
-            rowKey={(item: SpaceUsageItem) => item.spaceId}
-            loading={usageLoading}
-            columns={spaceUsageColumns}
-            dataSource={spaceUsages}
-            pagination={false}
-            locale={{ emptyText: t('spaceSettings.emptyText') }}
-          />
-        </Space>
-      </Card>
+        </div>
+        <div className="space-settings-usage-list" aria-busy={usageLoading}>
+          {spaceUsages.map((item) => (
+            <article key={item.spaceId} className="space-settings-usage-item" aria-labelledby={`space-usage-${item.spaceId}`}>
+              <h6 id={`space-usage-${item.spaceId}`}>{item.spaceName}</h6>
+              <SpaceCapacity item={item} />
+              {canWriteSpaceSettings && (
+                <details className="space-settings-editor">
+                  <summary>{t('spaceSettings.editSpace')}</summary>
+                  {renderSpaceEditor(item)}
+                </details>
+              )}
+            </article>
+          ))}
+          {spaceUsages.length === 0 && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
+        </div>
+      </section>
 
       {canReadSpaceMembers ? (
         <Card
           size="small"
+          className="space-settings-members"
           extra={(
             <Space size={8} wrap>
               <Select<number>
@@ -577,6 +507,7 @@ const SpaceSettings = () => {
                 columns={memberColumns}
                 dataSource={loadedMemberSpaceId === activeMemberSpaceId ? memberRows : []}
                 pagination={false}
+                scroll={{ x: 'max-content' }}
                 locale={{ emptyText: t('spaceSettings.memberEmptyAccounts') }}
               />
             )}

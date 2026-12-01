@@ -536,6 +536,9 @@ func (h *Handler) handleTrashDelete(w http.ResponseWriter, r *http.Request, spac
 	succeeded := make([]deleteSuccess, 0)
 	failed := make([]deleteFailed, 0)
 
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
+	attemptedRemoval := false
 	for _, id := range req.IDs {
 		item, getErr := h.trashService.GetTrashItem(r.Context(), id)
 		if getErr != nil || item.SpaceID != spaceID {
@@ -549,6 +552,7 @@ func (h *Handler) handleTrashDelete(w http.ResponseWriter, r *http.Request, spac
 			continue
 		}
 
+		attemptedRemoval = true
 		if removeErr := spaceTree(spaceData.SpacePath).removeAll(absStoragePath); removeErr != nil {
 			failed = append(failed, deleteFailed{ID: item.ID, Reason: safeFilesystemReason("Failed to delete trash file", removeErr)})
 			continue
@@ -559,7 +563,7 @@ func (h *Handler) handleTrashDelete(w http.ResponseWriter, r *http.Request, spac
 		}
 		succeeded = append(succeeded, deleteSuccess{ID: item.ID})
 	}
-	if len(succeeded) > 0 {
+	if attemptedRemoval {
 		h.invalidateQuotaForSpaces(spaceID)
 	}
 
@@ -586,6 +590,8 @@ func (h *Handler) handleTrashEmpty(w http.ResponseWriter, r *http.Request, space
 		return webErr
 	}
 
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
 	items, err := h.trashService.ListTrashItems(r.Context(), spaceID)
 	if err != nil {
 		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to list trash items", Err: err}
@@ -598,6 +604,7 @@ func (h *Handler) handleTrashEmpty(w http.ResponseWriter, r *http.Request, space
 
 	removed := 0
 	failed := make([]emptyFailed, 0)
+	attemptedRemoval := false
 	for _, item := range items {
 		absStoragePath, storagePathErr := resolveAbsPath(spaceData.SpacePath, item.StoragePath)
 		if storagePathErr != nil {
@@ -605,6 +612,7 @@ func (h *Handler) handleTrashEmpty(w http.ResponseWriter, r *http.Request, space
 			continue
 		}
 
+		attemptedRemoval = true
 		if removeErr := spaceTree(spaceData.SpacePath).removeAll(absStoragePath); removeErr != nil {
 			failed = append(failed, emptyFailed{ID: item.ID, Reason: safeFilesystemReason("Failed to delete trash file", removeErr)})
 			continue
@@ -615,7 +623,7 @@ func (h *Handler) handleTrashEmpty(w http.ResponseWriter, r *http.Request, space
 		}
 		removed++
 	}
-	if removed > 0 {
+	if attemptedRemoval {
 		h.invalidateQuotaForSpaces(spaceID)
 	}
 
