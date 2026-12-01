@@ -215,6 +215,15 @@ func (h *Handler) buildUploadPlan(
 		return nil, &web.Error{Code: http.StatusBadRequest, Message: "Target path must be a directory"}
 	}
 
+	dir, err := spaceTree(spaceRoot).openDir(absTarget, false)
+	if err != nil {
+		return nil, storageAccessWebError(err, "Target directory not found", "Failed to access target directory")
+	}
+	defer dir.Close()
+	return h.uploadPlanInDir(ctx, spaceID, targetRelPath, fileName, estimatedSize, rawConflictPolicy, overwriteLegacy, dir, absTarget)
+}
+
+func (h *Handler) uploadPlanInDir(ctx context.Context, spaceID int64, targetRelPath, fileName string, estimatedSize int64, rawConflictPolicy string, overwriteLegacy bool, dir *os.Root, absTarget string) (*uploadPlan, *web.Error) {
 	conflictPolicy, hasConflictPolicy, err := resolveUploadConflictPolicy(rawConflictPolicy, overwriteLegacy)
 	if err != nil {
 		return nil, &web.Error{Code: http.StatusBadRequest, Message: "Invalid conflict policy", Err: err}
@@ -224,7 +233,10 @@ func (h *Handler) buildUploadPlan(
 	resultFileName := fileName
 	existingBytes := int64(0)
 
-	if existingInfo, err := spaceTree(spaceRoot).stat(destPath); err == nil {
+	if existingInfo, err := dir.Lstat(fileName); err == nil {
+		if !existingInfo.IsDir() && !existingInfo.Mode().IsRegular() {
+			return nil, &web.Error{Code: 409, Message: "Destination is not a regular file"}
+		}
 		if !hasConflictPolicy {
 			return nil, &web.Error{Code: http.StatusConflict, Message: "File already exists"}
 		}
@@ -235,11 +247,11 @@ func (h *Handler) buildUploadPlan(
 			}
 			existingBytes = existingInfo.Size()
 		case uploadConflictPolicyRename:
-			renamedPath, renamedFileName, resolveErr := resolveUploadRenamePath(spaceTree(spaceRoot), destPath)
+			renamedFileName, resolveErr := unusedNumberedName(dir, fileName)
 			if resolveErr != nil {
-				return nil, &web.Error{Code: http.StatusInternalServerError, Message: "Failed to resolve rename destination", Err: resolveErr}
+				return nil, &web.Error{Code: 500, Message: "Failed to resolve rename destination", Err: resolveErr}
 			}
-			destPath = renamedPath
+			destPath = filepath.Join(absTarget, renamedFileName)
 			resultFileName = renamedFileName
 		case uploadConflictPolicySkip:
 			return &uploadPlan{
@@ -312,7 +324,7 @@ func readMultipartFieldValue(part *multipart.Part) (string, error) {
 }
 
 func serveAttachmentContent(w http.ResponseWriter, r *http.Request, file *os.File, fileInfo os.FileInfo, fileName string, contentType string) {
-	downloadName := strings.TrimSpace(fileName)
+	downloadName := fileName
 	if downloadName == "" {
 		downloadName = fileInfo.Name()
 	}
@@ -325,8 +337,7 @@ func serveAttachmentContent(w http.ResponseWriter, r *http.Request, file *os.Fil
 		resolvedContentType = "application/octet-stream"
 	}
 
-	safeFileName := strings.ReplaceAll(downloadName, `"`, "")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeFileName))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
 	w.Header().Set("Content-Type", resolvedContentType)
 	http.ServeContent(w, r, downloadName, fileInfo.ModTime(), file)
 }

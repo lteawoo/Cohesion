@@ -27,6 +27,7 @@ type TransferRuntime struct {
 	spaces           *space.Service
 	uploads          string
 	tickets          string
+	ticketStore      *downloadTicketStore
 	sessionLocks     [64]sync.Mutex
 	publishMu        sync.Mutex
 	requestPublishMu sync.Mutex
@@ -77,7 +78,7 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 	}
 	quota := space.NewQuotaService(spaceService)
 	quota.SetUploadReservationStore(transferStore)
-	runtime := &TransferRuntime{shared: snapshots, store: transferStore, archive: archive, quota: quota, spaces: spaceService, uploads: uploadPath, tickets: ticketPath}
+	runtime := &TransferRuntime{shared: snapshots, store: transferStore, archive: archive, quota: quota, spaces: spaceService, uploads: uploadPath, tickets: ticketPath, ticketStore: newDownloadTicketStore()}
 	if err := snapshots.cleanup(ctx, transferStore); err != nil {
 		return nil, err
 	}
@@ -92,6 +93,7 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 
 func (h *Handler) SetTransferRuntime(runtime *TransferRuntime) {
 	h.transferRuntime = runtime
+	h.ticketStore = runtime.ticketStore
 	h.archiveDownloads = runtime.archive
 	h.quotaService = runtime.quota
 }
@@ -105,9 +107,7 @@ func (h *Handler) RunTransferCleanup(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			h.ticketMu.Lock()
-			h.cleanupExpiredDownloadTicketsLocked(time.Now())
-			h.ticketMu.Unlock()
+			h.ticketStore.cleanup(time.Now())
 			h.cleanupArchiveDownloadJobs()
 			if err := h.transferRuntime.shared.cleanup(ctx, h.transferRuntime.store); err != nil {
 				log.Warn().Err(err).Msg("failed to clean download link snapshots")

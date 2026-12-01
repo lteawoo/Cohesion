@@ -855,7 +855,7 @@ func walkArchive(source archiveDownloadSource, visit func(archiveZipEntry) error
 		if !d.IsDir() && !d.Type().IsRegular() {
 			return nil
 		}
-		child, err := d.Info()
+		child, err := dir.Lstat(filepath.FromSlash(rel))
 		if err != nil {
 			return err
 		}

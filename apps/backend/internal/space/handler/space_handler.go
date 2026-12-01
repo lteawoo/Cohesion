@@ -52,8 +52,7 @@ type Handler struct {
 	accountService    SpaceAccessService
 	searchIndexer     SearchIndexService
 	transferLocks     sync.Map // space ID -> *sync.Mutex
-	ticketMu          sync.Mutex
-	downloadTickets   map[string]downloadTicket
+	ticketStore       *downloadTicketStore
 	downloadTicketTTL time.Duration
 	archiveDownloads  *archiveDownloadManager
 	transferRuntime   *TransferRuntime
@@ -106,7 +105,7 @@ func NewHandler(spaceService *space.Service, browseService BrowseService, accoun
 		trashService:      resolvedTrashService,
 		browseService:     browseService,
 		accountService:    accountService,
-		downloadTickets:   make(map[string]downloadTicket),
+		ticketStore:       newDownloadTicketStore(),
 		downloadTicketTTL: 5 * time.Minute,
 		archiveDownloads:  newArchiveDownloadManager(defaultArchiveDownloadWorkerLimit, defaultArchiveDownloadTTL),
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -185,12 +186,12 @@ func TestHandleDownloadByTicket_RemoveAfterUseArtifactsRemainUntilTicketExpiry(t
 		t.Fatalf("expected second request to support range, got %d", secondRec.Code)
 	}
 
-	handler.ticketMu.Lock()
-	expiredTicket := handler.downloadTickets[ticket.Token]
+	handler.ticketStore.mu.Lock()
+	expiredTicket := handler.ticketStore.byToken[ticket.Token]
 	expiredTicket.ExpiresAt = time.Now().Add(-time.Millisecond)
-	handler.downloadTickets[ticket.Token] = expiredTicket
-	handler.ticketMu.Unlock()
-	handler.cleanupExpiredDownloadTicketsLocked(time.Now())
+	handler.ticketStore.byToken[ticket.Token] = expiredTicket
+	handler.ticketStore.mu.Unlock()
+	handler.ticketStore.cleanup(time.Now())
 
 	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
 		t.Fatalf("expected archive artifact to be removed after ticket expiry, err=%v", err)
@@ -610,5 +611,44 @@ func TestTicketRequiresCurrentSpaceReadPermission(t *testing.T) {
 	access.allowed = false
 	if err := h.handleDownloadByTicket(httptest.NewRecorder(), req); err == nil || err.Code != http.StatusForbidden {
 		t.Fatalf("expected revoked permission to be enforced: %v", err)
+	}
+}
+
+func TestTicketSurvivesHTTPHandlerReplacementUntilExpiry(t *testing.T) {
+	root := t.TempDir()
+	db := openTransferTestDB(t, filepath.Join(root, "db"))
+	runtime := openTransferTestRuntime(t, db, nil, filepath.Join(root, "state"))
+	handler := func() *Handler {
+		h := NewHandler(nil, nil, &allowAllSpaceAccessService{})
+		h.SetTransferRuntime(runtime)
+		return h
+	}
+	first := handler()
+	artifact, _, webErr := first.buildZipTempArchive(func(w *zip.Writer) *web.Error { return nil })
+	if webErr != nil {
+		t.Fatal(webErr)
+	}
+	id := int64(1)
+	name := "Quarterly report.zip "
+	ticket, err := first.issueDownloadTicket("tester", artifact, name, "file.download-multiple-ticket", &id, "application/zip", 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := handler()
+	req := withClaims(httptest.NewRequest(http.MethodGet, "/api/downloads/"+ticket.Token, nil), "tester")
+	rec := httptest.NewRecorder()
+	if err := replacement.handleDownloadByTicket(rec, req); err != nil {
+		t.Fatal(err)
+	}
+	disposition, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+	if err != nil || disposition != "attachment" || params["filename"] != name {
+		t.Fatalf("download name: %v, %v", params, err)
+	}
+	replacement.ticketStore.cleanup(ticket.ExpiresAt)
+	if _, err := os.Stat(artifact); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired ZIP remains: %v", err)
+	}
+	if _, err := replacement.getDownloadTicketForOwner(ticket.Token, "tester"); err == nil || err.Code != http.StatusNotFound {
+		t.Fatalf("expired ticket: %v", err)
 	}
 }

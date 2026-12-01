@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,12 +149,13 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 		return []SearchIndexEntry{}, nil
 	}
 
-	root, err := filepath.EvalSymlinks(spaceData.SpacePath)
+	root, err := os.OpenRoot(spaceData.SpacePath)
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
 	entries := []SearchIndexEntry{}
-	err = filepath.WalkDir(root, func(currentPath string, entry os.DirEntry, walkErr error) error {
+	err = fs.WalkDir(root.FS(), ".", func(currentPath string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
 				if entry != nil && entry.IsDir() {
@@ -163,7 +165,7 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 			}
 			return walkErr
 		}
-		if entry == nil || currentPath == root {
+		if entry == nil || currentPath == "." {
 			return nil
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
@@ -176,13 +178,9 @@ func buildSearchIndexEntries(spaceData *Space) ([]SearchIndexEntry, error) {
 			return nil
 		}
 
-		relativePath, err := filepath.Rel(root, currentPath)
-		if err != nil {
-			return err
-		}
-		relativePath = filepath.ToSlash(relativePath)
+		relativePath := currentPath
 
-		info, err := entry.Info()
+		info, err := root.Lstat(filepath.FromSlash(currentPath))
 		if err != nil {
 			return nil
 		}

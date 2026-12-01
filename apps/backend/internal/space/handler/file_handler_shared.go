@@ -75,17 +75,28 @@ func numberedUploadName(base string, index int) string {
 }
 
 func resolveUploadRenamePath(tree spaceTree, destPath string) (string, string, error) {
-	dir := filepath.Dir(destPath)
-	base := filepath.Base(destPath)
+	dir, base, err := tree.parent(destPath)
+	if err != nil {
+		return "", "", err
+	}
+	defer dir.Close()
+	name, err := unusedNumberedName(dir, base)
+	if err != nil {
+		return "", "", err
+	}
+	return filepath.Join(filepath.Dir(destPath), name), name, nil
+}
+
+func unusedNumberedName(dir *os.Root, base string) (string, error) {
 	for i := 1; ; i++ {
-		candidateName := numberedUploadName(base, i)
-		candidatePath := filepath.Join(dir, candidateName)
-		if _, err := tree.stat(candidatePath); err == nil {
-			continue
-		} else if !os.IsNotExist(err) {
-			return "", "", err
+		name := numberedUploadName(base, i)
+		_, err := dir.Lstat(name)
+		if os.IsNotExist(err) {
+			return name, nil
 		}
-		return candidatePath, candidateName, nil
+		if err != nil {
+			return "", err
+		}
 	}
 }
 

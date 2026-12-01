@@ -210,7 +210,7 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 		return nil, fmt.Errorf("fail to read directory: %w", err)
 	}
 
-	return listEntries(isOnlyDir, cleanPath, entries), nil
+	return listEntries(isOnlyDir, cleanPath, entries, os.DirEntry.Info), nil
 }
 
 func (s *Service) ListSpaceDirectory(root, path string) ([]FileInfo, error) {
@@ -228,10 +228,10 @@ func (s *Service) ListSpaceDirectory(root, path string) ([]FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return listEntries(false, path, entries), nil
+	return listEntries(false, path, entries, func(entry os.DirEntry) (os.FileInfo, error) { return dir.Lstat(entry.Name()) }), nil
 }
 
-func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry) []FileInfo {
+func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error)) []FileInfo {
 	files := make([]FileInfo, 0, len(entries))
 
 	for _, entry := range entries {
@@ -245,7 +245,7 @@ func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry) []File
 			continue
 		}
 
-		info, err := entry.Info()
+		info, err := stat(entry)
 		var size int64
 		var modTime time.Time
 		if err == nil {

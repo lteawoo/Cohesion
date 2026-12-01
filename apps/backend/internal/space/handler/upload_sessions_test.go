@@ -291,3 +291,30 @@ func TestResumableRenameAcrossAliasedSpaces(t *testing.T) {
 	}
 	f.assertClean()
 }
+
+func TestResumableUploadThroughVisibleDirectoryAliasAtQuota(t *testing.T) {
+	f := newSessionFixture(t)
+	dir := filepath.Join(f.files, "team")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("team", filepath.Join(f.files, "alias")); err != nil {
+		t.Skipf("directory links unavailable: %v", err)
+	}
+	info, err := os.Lstat(filepath.Join(f.files, "alias"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quota := int64(10) + info.Size()
+	f.service = space.NewService(&fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{1: {ID: 1, SpaceName: "test", SpacePath: f.files, QuotaBytes: &quota}}})
+	f.reopen()
+	session := f.request("POST", "", "{\"filename\":\"report.txt\",\"path\":\"alias\",\"size\":10}", -1, 1, 1, 200)
+	query := "?id=" + session.ID
+	f.request("PATCH", query, "0123456789", 0, 1, 1, 200)
+	f.request("POST", query, "", -1, 1, 1, 200)
+	body, err := os.ReadFile(filepath.Join(dir, "report.txt"))
+	if err != nil || string(body) != "0123456789" {
+		t.Fatalf("published bytes: %q, %v", body, err)
+	}
+	f.assertClean()
+}
