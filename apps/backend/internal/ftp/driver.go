@@ -7,15 +7,35 @@ import (
 	"path"
 	"time"
 
+	ftpserver "github.com/fclairamb/ftpserverlib"
 	"github.com/spf13/afero"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/protocolfs"
+	"taeu.kr/cohesion/internal/space"
 )
 
 type spaceDriver struct {
 	spaces   protocolfs.Spaces
 	username string
+	ctx      context.Context
 }
+
+type uploadFile struct{ *protocolfs.WriteFile }
+
+func ftpWriteError(err error) error {
+	var quota *space.QuotaExceededError
+	if errors.As(err, &quota) {
+		return ftpserver.ErrStorageExceeded
+	}
+	return err
+}
+
+func (f *uploadFile) Write(data []byte) (int, error) {
+	n, err := f.WriteFile.Write(data)
+	return n, ftpWriteError(err)
+}
+
+func (f *uploadFile) Close() error { return ftpWriteError(f.WriteFile.Close()) }
 
 func (d *spaceDriver) entry(name string, permission account.Permission) (*protocolfs.Entry, error) {
 	return d.spaces.Entry(context.Background(), d.username, protocolfs.NormalizePath(name), permission)
@@ -76,18 +96,18 @@ func (d *spaceDriver) OpenFile(name string, flags int, perm os.FileMode) (afero.
 		return nil, err
 	}
 	defer e.Close()
-	if e.Name == "." && required == account.PermissionWrite {
-		return nil, os.ErrPermission
+	if required == account.PermissionWrite {
+		file, err := e.OpenWrite(d.ctx, flags, perm&0644)
+		if err != nil {
+			return nil, ftpWriteError(err)
+		}
+		return &uploadFile{file}, nil
 	}
 	file, err := e.Open(flags, perm&0644)
 	if err != nil {
 		return nil, err
 	}
-	result := &protocolfs.File{File: file}
-	if required == account.PermissionWrite {
-		result.AfterClose = e.Changed
-	}
-	return result, nil
+	return &protocolfs.File{File: file}, nil
 }
 func (d *spaceDriver) Open(name string) (afero.File, error) { return d.OpenFile(name, os.O_RDONLY, 0) }
 func (d *spaceDriver) Create(name string) (afero.File, error) {

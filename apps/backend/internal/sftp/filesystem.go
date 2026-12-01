@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sync"
 	"time"
 
 	pkgsftp "github.com/pkg/sftp"
@@ -16,6 +17,8 @@ import (
 type spaceHandlers struct {
 	protocolfs.Spaces
 	username string
+	mu       sync.Mutex
+	handles  map[string]map[io.Closer]*protocolfs.WriteFile
 }
 
 func (h *spaceHandlers) Fileread(req *pkgsftp.Request) (io.ReaderAt, error) {
@@ -39,19 +42,27 @@ func (h *spaceHandlers) Fileread(req *pkgsftp.Request) (io.ReaderAt, error) {
 		f.Close()
 		return nil, err
 	}
-	return f, nil
+	return &readableFile{File: f, onClose: h.trackHandle(req.Filepath, f, nil)}, nil
+}
+
+type readableFile struct {
+	*os.File
+	onClose func()
+}
+
+func (f *readableFile) Close() error {
+	defer f.onClose()
+	return f.File.Close()
 }
 
 type writableFile struct {
-	*protocolfs.File
-	appendMode bool
+	*protocolfs.WriteFile
+	onClose func()
 }
 
-func (f *writableFile) WriteAt(data []byte, offset int64) (int, error) {
-	if f.appendMode {
-		return f.Write(data)
-	}
-	return f.File.WriteAt(data, offset)
+func (f *writableFile) Close() error {
+	defer f.onClose()
+	return f.WriteFile.Close()
 }
 
 func (h *spaceHandlers) Filewrite(req *pkgsftp.Request) (io.WriterAt, error) {
@@ -93,11 +104,54 @@ func (h *spaceHandlers) openWritable(req *pkgsftp.Request) (*writableFile, error
 	if pf.Append {
 		flags |= os.O_APPEND
 	}
-	file, err := e.Open(flags, 0644)
+	file, err := e.OpenWrite(req.Context(), flags, 0644)
 	if err != nil {
 		return nil, err
 	}
-	return &writableFile{&protocolfs.File{File: file, AfterClose: e.Changed}, pf.Append}, nil
+	return &writableFile{WriteFile: file, onClose: h.trackHandle(req.Filepath, file, file)}, nil
+}
+
+func (h *spaceHandlers) trackHandle(path string, key io.Closer, writer *protocolfs.WriteFile) func() {
+	path = protocolfs.NormalizePath(path)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.handles == nil {
+		h.handles = make(map[string]map[io.Closer]*protocolfs.WriteFile)
+	}
+	if h.handles[path] == nil {
+		h.handles[path] = make(map[io.Closer]*protocolfs.WriteFile)
+	}
+	h.handles[path][key] = writer
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.handles[path], key)
+		if len(h.handles[path]) == 0 {
+			delete(h.handles, path)
+		}
+	}
+}
+
+func (h *spaceHandlers) writerForHandle(req *pkgsftp.Request) (*protocolfs.WriteFile, error) {
+	// The library synthesizes handle-based metadata requests without a
+	// request context. Ordinary STAT and SETSTAT carry a cancellable context.
+	if req.Context().Done() != nil {
+		return nil, nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	handles := h.handles[protocolfs.NormalizePath(req.Filepath)]
+	for _, writer := range handles {
+		if writer != nil {
+			// The synthetic request does not identify which handle sent
+			// it. Path operations and direct handle I/O remain available.
+			if len(handles) > 1 {
+				return nil, pkgsftp.ErrSSHFxOpUnsupported
+			}
+			return writer, nil
+		}
+	}
+	return nil, nil
 }
 
 func (h *spaceHandlers) PosixRename(req *pkgsftp.Request) error {
@@ -118,7 +172,11 @@ func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 	case "Remove", "Rmdir":
 		return e.Delete(req.Method == "Rmdir", false)
 	case "Setstat":
-		return setAttributes(e, req)
+		writer, err := h.writerForHandle(req)
+		if err != nil {
+			return err
+		}
+		return setAttributes(e, req, writer)
 	case "Link", "Symlink":
 		return os.ErrPermission
 	default:
@@ -126,7 +184,7 @@ func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 	}
 }
 
-func setAttributes(e *protocolfs.Entry, req *pkgsftp.Request) error {
+func setAttributes(e *protocolfs.Entry, req *pkgsftp.Request, writer *protocolfs.WriteFile) error {
 	if e.Name == "." {
 		return os.ErrPermission
 	}
@@ -139,16 +197,15 @@ func setAttributes(e *protocolfs.Entry, req *pkgsftp.Request) error {
 	if attrs == nil || attrs.Size > math.MaxInt64 {
 		return os.ErrInvalid
 	}
-	file, err := e.Open(os.O_WRONLY, 0)
+	if writer != nil {
+		return writer.Truncate(int64(attrs.Size))
+	}
+	file, err := e.OpenWrite(req.Context(), os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
 	err = file.Truncate(int64(attrs.Size))
-	closeErr := file.Close()
-	if err == nil {
-		e.Changed()
-	}
-	return errors.Join(err, closeErr)
+	return errors.Join(err, file.Close())
 }
 
 func (h *spaceHandlers) Filelist(req *pkgsftp.Request) (pkgsftp.ListerAt, error) {
@@ -177,7 +234,16 @@ func (h *spaceHandlers) Filelist(req *pkgsftp.Request) (pkgsftp.ListerAt, error)
 		}
 		return &fileInfoLister{entries}, nil
 	case "Stat":
-		info, err := e.Stat()
+		var info os.FileInfo
+		writer, err := h.writerForHandle(req)
+		if err != nil {
+			return nil, err
+		}
+		if writer != nil {
+			info, err = writer.Stat()
+		} else {
+			info, err = e.Stat()
+		}
 		if err != nil {
 			return nil, err
 		}

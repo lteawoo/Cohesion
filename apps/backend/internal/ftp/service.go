@@ -24,6 +24,7 @@ type Service struct {
 	driver         *listenerDriver
 	done           chan struct{}
 	Index          protocolfs.Index
+	Writes         *protocolfs.Writes
 	enabled        bool
 	port           int
 	running        bool
@@ -38,6 +39,7 @@ func NewService(spaceService *space.Service, accountService *account.Service, en
 	return &Service{
 		spaceService:   spaceService,
 		accountService: accountService,
+		Writes:         protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
 		enabled:        enabled,
 		port:           port,
 	}
@@ -61,7 +63,7 @@ func (s *Service) Start() error {
 	}
 	driver := &listenerDriver{
 		listener: legacyPortListener{raw},
-		spaces:   protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index},
+		spaces:   protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes},
 		clients:  make(map[uint32]ftpserver.ClientContext),
 	}
 	server := ftpserver.NewFtpServer(driver)

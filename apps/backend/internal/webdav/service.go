@@ -26,7 +26,10 @@ type Service struct {
 }
 
 func NewService(spaceService *space.Service, accountService *account.Service) *Service {
-	rootFS := &SpaceFS{Spaces: protocolfs.Spaces{Service: spaceService, Accounts: accountService}}
+	rootFS := &SpaceFS{Spaces: protocolfs.Spaces{
+		Service: spaceService, Accounts: accountService,
+		Writes: protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
+	}}
 	return &Service{
 		fs:             rootFS,
 		spaceService:   spaceService,
@@ -46,6 +49,8 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 }
 
 func (s *Service) SetIndex(index protocolfs.Index) { s.fs.Index = index }
+
+func (s *Service) SetWrites(writes *protocolfs.Writes) { s.fs.Writes = writes }
 
 func (s *Service) GetRootHandler() http.Handler {
 	return s.rootHandler
@@ -79,6 +84,10 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut || r.Method == "COPY" {
+			serveStagedWrite(w, r, handler, fs)
+			return
+		}
 		if r.Method == "MOVE" && r.Header.Get("Overwrite") == "T" {
 			r = r.WithContext(context.WithValue(r.Context(), overwriteMoveKey, true))
 		}

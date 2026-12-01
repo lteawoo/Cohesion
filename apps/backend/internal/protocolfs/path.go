@@ -19,7 +19,7 @@ type Path struct {
 
 func Visible(name string) bool {
 	lower := strings.ToLower(name)
-	return lower != ".cohesion_trash" && !strings.HasPrefix(lower, ".cohesion-upload-")
+	return lower != ".cohesion_trash" && !strings.HasPrefix(lower, UploadStagePrefix)
 }
 
 // Resolve pins the parent directory and checks each component before descending.
@@ -106,19 +106,11 @@ func (p *Path) rename(to *Path, replace bool) error {
 	return fsops.RenameNoReplace(a, p.Name, b, to.Name)
 }
 
-// File filters directory listings and marks the search index after writable handles close.
+// File filters directory listings.
 type File struct {
 	*os.File
-	AfterClose func()
 }
 
-func (f *File) Close() error {
-	err := f.File.Close()
-	if f.AfterClose != nil {
-		f.AfterClose()
-	}
-	return err
-}
 func (f *File) Readdir(count int) ([]os.FileInfo, error) {
 	var result []os.FileInfo
 	for {

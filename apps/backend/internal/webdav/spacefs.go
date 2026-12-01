@@ -22,7 +22,10 @@ type SpaceFS struct {
 }
 
 func NewSpaceFS(spaceService *space.Service, accountService *account.Service) webdav.FileSystem {
-	return &SpaceFS{Spaces: protocolfs.Spaces{Service: spaceService, Accounts: accountService}}
+	return &SpaceFS{Spaces: protocolfs.Spaces{
+		Service: spaceService, Accounts: accountService,
+		Writes: protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
+	}}
 }
 
 func (sfs *SpaceFS) entry(ctx context.Context, name string, permission account.Permission) (*protocolfs.Entry, error) {
@@ -63,17 +66,14 @@ func (sfs *SpaceFS) OpenFile(ctx context.Context, name string, flag int, perm os
 		return nil, err
 	}
 	defer e.Close()
-	if write && e.Name == "." {
-		return nil, os.ErrPermission
+	if write {
+		return e.OpenWrite(ctx, flag, perm)
 	}
 	file, err := e.Open(flag, perm)
 	if err != nil {
 		return nil, err
 	}
 	wrapped := &protocolfs.File{File: file}
-	if write {
-		wrapped.AfterClose = e.Changed
-	}
 	if e.Name == "." {
 		return &spaceNamedFile{File: wrapped, name: sp}, nil
 	}

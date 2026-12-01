@@ -322,6 +322,11 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, fmt.Errorf("access denied: invalid path")
 	}
 
+	unlock := h.lockTransferSpaces(spaceData.ID, spaceData.ID)
+	defer unlock()
+	if h.quotaService.HasUploadStageWithin(absPath) {
+		return nil, errActiveWrite
+	}
 	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
 	if err != nil {
 		if os.IsNotExist(err) {

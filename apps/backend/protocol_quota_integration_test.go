@@ -1,0 +1,389 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/textproto"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	ftpclient "github.com/jlaffaye/ftp"
+	sftpclient "github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+	"taeu.kr/cohesion/internal/config"
+	"taeu.kr/cohesion/internal/platform/database"
+	"taeu.kr/cohesion/internal/protocolfs"
+	"taeu.kr/cohesion/internal/space"
+	spacehandler "taeu.kr/cohesion/internal/space/handler"
+	spacestore "taeu.kr/cohesion/internal/space/store"
+)
+
+func TestProtocolClientsQuota(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	const username, password = "writer", "disposable-quota-password"
+	keyPath := filepath.Join(dir, "hostkey")
+	t.Setenv("COHESION_SFTP_HOST_KEY_FILE", keyPath)
+	t.Setenv("COHESION_JWT_SECRET", "protocol-quota-test-secret-123456")
+	t.Setenv("COHESION_ADMIN_USER", username)
+	t.Setenv("COHESION_ADMIN_PASSWORD", password)
+	t.Setenv("COHESION_ADMIN_NICKNAME", "Quota Admin")
+
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "test.db"))
+	must(t, err)
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(1)
+	must(t, database.Migrate(ctx, db))
+	spaces := space.NewService(spacestore.NewStore(db))
+
+	newSpace := func(t *testing.T, name string, limit int64, files map[string]string) *space.Space {
+		t.Helper()
+		root := filepath.Join(dir, name)
+		must(t, os.Mkdir(root, 0700))
+		for name, contents := range files {
+			file := filepath.Join(root, name)
+			must(t, os.MkdirAll(filepath.Dir(file), 0700))
+			must(t, os.WriteFile(file, []byte(contents), 0600))
+		}
+		sp, err := spaces.CreateSpace(ctx, &space.CreateSpaceRequest{SpaceName: name, SpacePath: root, QuotaBytes: &limit})
+		must(t, err)
+		return sp
+	}
+
+	recovered := newSpace(t, "Recovered", 4, nil)
+	stagePath := filepath.Join(recovered.SpacePath, protocolfs.UploadStagePrefix+strings.Repeat("A", 32))
+	must(t, os.Mkdir(stagePath, 0700))
+	must(t, os.WriteFile(filepath.Join(stagePath, "payload"), []byte("new"), 0600))
+	must(t, os.WriteFile(filepath.Join(stagePath, "previous"), []byte("old"), 0600))
+	must(t, os.WriteFile(filepath.Join(stagePath, "target"), []byte("safe.txt"), 0600))
+	must(t, spacestore.NewTransferStore(db).AddUploadStage(ctx, stagePath))
+	transfers, err := spacehandler.NewTransferRuntime(ctx, db, spaces, filepath.Join(dir, "transfers"))
+	must(t, err)
+	assertProtocolFile(t, recovered.SpacePath, "safe.txt", "old")
+	assertProtocolStagesClean(t, db, recovered.SpacePath)
+
+	port := func() int {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		must(t, err)
+		port := l.Addr().(*net.TCPAddr).Port
+		must(t, l.Close())
+		return port
+	}
+	ftpPort, sftpPort := port(), port()
+	oldConfig := config.Conf
+	t.Cleanup(func() { config.Conf = oldConfig })
+	config.Conf.Server = config.Server{Port: "3000", WebdavEnabled: true, FtpEnabled: true, FtpPort: ftpPort, SftpEnabled: true, SftpPort: sftpPort}
+	server, ftpService, sftpService, audit, err := createServer(db, nil, nil, nil, spaces, transfers)
+	must(t, err)
+	t.Cleanup(func() { server.Shutdown(ctx); audit.Close(ctx) })
+	must(t, ftpService.Start())
+	t.Cleanup(func() { ftpService.Stop() })
+	must(t, sftpService.Start())
+	t.Cleanup(func() { sftpService.Stop() })
+	httpServer := httptest.NewServer(server.Handler)
+	t.Cleanup(httpServer.Close)
+	jar, err := cookiejar.New(nil)
+	must(t, err)
+	client := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	request := func(t *testing.T, method, path string, body io.Reader, headers map[string]string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(method, httpServer.URL+path, body)
+		must(t, err)
+		if strings.HasPrefix(path, "/dav/") {
+			req.SetBasicAuth(username, password)
+		} else {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+		res, err := client.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		must(t, err)
+		return res.StatusCode, data
+	}
+	credentials := fmt.Sprintf(`{"username":%q,"password":%q}`, username, password)
+	status, body := request(t, http.MethodPost, "/api/auth/login", strings.NewReader(credentials), nil)
+	if status != http.StatusOK {
+		t.Fatalf("browser login status=%d: %s", status, body)
+	}
+
+	key, err := os.ReadFile(keyPath)
+	must(t, err)
+	signer, err := ssh.ParsePrivateKey(key)
+	must(t, err)
+	dialSSH := func(t *testing.T) (*ssh.Client, *sftpclient.Client) {
+		t.Helper()
+		conn, err := ssh.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", sftpPort), &ssh.ClientConfig{
+			User: username, Auth: []ssh.AuthMethod{ssh.Password(password)}, HostKeyCallback: ssh.FixedHostKey(signer.PublicKey()), Timeout: 3 * time.Second,
+		})
+		must(t, err)
+		t.Cleanup(func() { conn.Close() })
+		client, err := sftpclient.NewClient(conn)
+		must(t, err)
+		t.Cleanup(func() { client.Close() })
+		return conn, client
+	}
+	beginSession := func(t *testing.T, sp *space.Space, size, want int) string {
+		t.Helper()
+		path := fmt.Sprintf("/api/spaces/%d/files/upload-sessions", sp.ID)
+		status, body := request(t, http.MethodPost, path, strings.NewReader(fmt.Sprintf(`{"filename":"browser.txt","size":%d}`, size)), nil)
+		if status != want {
+			t.Fatalf("browser admission status=%d want=%d: %s", status, want, body)
+		}
+		if want != http.StatusOK {
+			return ""
+		}
+		var session struct{ ID string }
+		must(t, json.Unmarshal(body, &session))
+		if session.ID == "" {
+			t.Fatalf("missing upload ID: %s", body)
+		}
+		return path + "?id=" + session.ID
+	}
+
+	t.Run("FTP shares a browser reservation and preserves failed appends", func(t *testing.T) {
+		sp := newSpace(t, "FTP", 12, map[string]string{"seed.txt": "seed"})
+		session := beginSession(t, sp, 5, http.StatusOK)
+		conn, err := ftpclient.Dial(fmt.Sprintf("127.0.0.1:%d", ftpPort), ftpclient.DialWithTimeout(3*time.Second))
+		must(t, err)
+		defer conn.Quit()
+		must(t, conn.Login(username, password))
+		must(t, conn.StorFrom("/FTP/seed.txt", strings.NewReader("AB"), 2))
+		must(t, conn.Append("/FTP/seed.txt", strings.NewReader("xyz")))
+		err = conn.Append("/FTP/seed.txt", strings.NewReader("!"))
+		var ftpError *textproto.Error
+		if !errors.As(err, &ftpError) || ftpError.Code != 552 {
+			t.Fatalf("expected FTP storage error 552, got %v", err)
+		}
+		assertProtocolFile(t, sp.SpacePath, "seed.txt", "seABxyz")
+		status, body := request(t, http.MethodDelete, session, nil, nil)
+		if status != http.StatusNoContent {
+			t.Fatalf("cancel browser reservation status=%d: %s", status, body)
+		}
+		must(t, conn.Append("/FTP/seed.txt", strings.NewReader("!")))
+		assertProtocolFile(t, sp.SpacePath, "seed.txt", "seABxyz!")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
+	t.Run("FTP data reset aborts the staged overwrite", func(t *testing.T) {
+		sp := newSpace(t, "Visible", 12, map[string]string{"active.bin": "old"})
+		control, data := beginActiveUpload(t, ftpPort, password)
+		defer control.Close()
+		defer data.Close()
+		_, err := data.Write([]byte("unfinished"))
+		must(t, err)
+		awaitProtocolStage(t, sp.SpacePath)
+		must(t, data.(*net.TCPConn).SetLinger(0))
+		must(t, data.Close())
+		code, _, err := control.ReadResponse(0)
+		must(t, err)
+		if code < 400 {
+			t.Fatalf("FTP reset reported success: %d", code)
+		}
+		assertProtocolFile(t, sp.SpacePath, "active.bin", "old")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
+	t.Run("SFTP reserves sparse writes and discards failed or stale stages", func(t *testing.T) {
+		sp := newSpace(t, "SFTP", 12, map[string]string{"seed.txt": "seed"})
+		_, conn := dialSSH(t)
+		file, err := conn.Create("/SFTP/sparse.txt")
+		must(t, err)
+		_, err = file.WriteAt([]byte("A"), 7)
+		must(t, err)
+		stat, err := file.Stat()
+		must(t, err)
+		if stat.Size() != 8 {
+			t.Fatalf("sparse staged size=%d", stat.Size())
+		}
+		beginSession(t, sp, 1, http.StatusInsufficientStorage)
+		if err := file.Truncate(9); err == nil {
+			t.Fatal("over-quota ftruncate succeeded")
+		}
+		if err := file.Close(); err == nil {
+			t.Fatal("failed handle close succeeded")
+		}
+		assertMissingProtocolFile(t, sp.SpacePath, "sparse.txt")
+
+		file, err = conn.OpenFile("/SFTP/seed.txt", os.O_RDWR)
+		must(t, err)
+		must(t, file.Truncate(8))
+		must(t, file.Truncate(3))
+		must(t, file.Close())
+		assertProtocolFile(t, sp.SpacePath, "seed.txt", "see")
+		first, err := conn.OpenFile("/SFTP/seed.txt", os.O_WRONLY|os.O_TRUNC)
+		must(t, err)
+		second, err := conn.OpenFile("/SFTP/seed.txt", os.O_WRONLY|os.O_TRUNC)
+		must(t, err)
+		_, err = first.Write([]byte("one"))
+		must(t, err)
+		_, err = second.Write([]byte("two"))
+		must(t, err)
+		must(t, first.Close())
+		if err := second.Close(); err == nil {
+			t.Fatal("stale writer replaced a newer file")
+		}
+		assertProtocolFile(t, sp.SpacePath, "seed.txt", "one")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
+	t.Run("SFTP disconnect and live quota changes", func(t *testing.T) {
+		sp := newSpace(t, "Disconnect", 12, map[string]string{"dir/old.txt": "old"})
+		sshConn, conn := dialSSH(t)
+		file, err := conn.OpenFile("/Disconnect/dir/old.txt", os.O_WRONLY|os.O_TRUNC)
+		must(t, err)
+		_, err = file.Write([]byte("uncommitted"))
+		must(t, err)
+		if err := conn.Rename("/Disconnect/dir", "/Disconnect/moved"); err == nil {
+			t.Fatal("directory carrying an active write was moved")
+		}
+		must(t, sshConn.Close())
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+		assertProtocolFile(t, sp.SpacePath, "dir/old.txt", "old")
+
+		_, conn = dialSSH(t)
+		_, err = spaces.UpdateSpaceQuota(ctx, sp.ID, nil)
+		must(t, err)
+		file, err = conn.OpenFile("/Disconnect/dir/old.txt", os.O_WRONLY|os.O_TRUNC)
+		must(t, err)
+		_, err = file.Write([]byte("unlimited"))
+		must(t, err)
+		limit := int64(4)
+		_, err = spaces.UpdateSpaceQuota(ctx, sp.ID, &limit)
+		must(t, err)
+		if err := file.Close(); err == nil {
+			t.Fatal("publication ignored the new quota")
+		}
+		assertProtocolFile(t, sp.SpacePath, "dir/old.txt", "old")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
+	t.Run("DAV stages unknown-length PUT and whole collection COPY", func(t *testing.T) {
+		sp := newSpace(t, "DAV", 13, map[string]string{"src/a.txt": "1234", "src/b.txt": "567", "dst/old.txt": "old"})
+		headers := map[string]string{"Destination": "/dav/DAV/dst", "Overwrite": "T"}
+		status, body := request(t, "COPY", "/dav/DAV/src", nil, headers)
+		if status != http.StatusInsufficientStorage {
+			t.Fatalf("over-quota COPY status=%d: %s", status, body)
+		}
+		assertProtocolFile(t, sp.SpacePath, "dst/old.txt", "old")
+		assertMissingProtocolFile(t, sp.SpacePath, "dst/a.txt")
+
+		limit := int64(14)
+		_, err := spaces.UpdateSpaceQuota(ctx, sp.ID, &limit)
+		must(t, err)
+		status, body = request(t, "COPY", "/dav/DAV/src", nil, headers)
+		if status != http.StatusNoContent {
+			t.Fatalf("exact quota COPY status=%d: %s", status, body)
+		}
+		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
+		assertProtocolFile(t, sp.SpacePath, "dst/b.txt", "567")
+		assertMissingProtocolFile(t, sp.SpacePath, "dst/old.txt")
+
+		bodyReader := struct{ io.Reader }{strings.NewReader("12345")}
+		status, body = request(t, http.MethodPut, "/dav/DAV/dst/a.txt", bodyReader, nil)
+		if status != http.StatusInsufficientStorage {
+			t.Fatalf("unknown-length PUT status=%d: %s", status, body)
+		}
+		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+
+		put, write := io.Pipe()
+		defer write.Close()
+		req, err := http.NewRequest(http.MethodPut, httpServer.URL+"/dav/DAV/dst/a.txt", put)
+		must(t, err)
+		req.SetBasicAuth(username, password)
+		done := make(chan error, 1)
+		go func() {
+			res, err := client.Do(req)
+			if res != nil {
+				res.Body.Close()
+			}
+			done <- err
+		}()
+		_, err = write.Write([]byte("xyz"))
+		must(t, err)
+		awaitProtocolStage(t, filepath.Join(sp.SpacePath, "dst"))
+		must(t, write.CloseWithError(errors.New("test aborted PUT body")))
+		if err := <-done; err == nil {
+			t.Fatal("interrupted body completed successfully")
+		}
+		assertProtocolStagesClean(t, db, sp.SpacePath)
+		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
+	})
+}
+
+func awaitProtocolStage(t *testing.T, directory string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		stages, err := filepath.Glob(filepath.Join(directory, protocolfs.UploadStagePrefix+"*", "payload"))
+		must(t, err)
+		for _, stage := range stages {
+			if stat, err := os.Stat(stage); err == nil && stat.Size() > 0 {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("client did not write to a protocol stage")
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertProtocolFile(t *testing.T, root, name, want string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name))
+	must(t, err)
+	if string(data) != want {
+		t.Fatalf("%s got %q want %q", name, data, want)
+	}
+}
+
+func assertMissingProtocolFile(t *testing.T, root, name string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+		t.Fatalf("%s should not exist: %v", name, err)
+	}
+}
+
+func assertProtocolStagesClean(t *testing.T, db *sql.DB, root string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var journal int
+		must(t, db.QueryRow("SELECT COUNT(*) FROM upload_staging_files").Scan(&journal))
+		var stages []string
+		must(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && strings.HasPrefix(entry.Name(), protocolfs.UploadStagePrefix) {
+				stages = append(stages, path)
+			}
+			return err
+		}))
+		if journal == 0 && len(stages) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stage cleanup left %d journal records and paths %v", journal, stages)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
