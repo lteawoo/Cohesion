@@ -26,6 +26,7 @@ type TransferRuntime struct {
 	quota            *space.QuotaService
 	uploads          string
 	sessionLocks     [64]sync.Mutex
+	publishMu        sync.Mutex
 	requestPublishMu sync.Mutex
 }
 

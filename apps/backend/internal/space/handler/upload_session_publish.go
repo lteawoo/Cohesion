@@ -39,12 +39,16 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 	}
 	unlock := h.lockTransferSpaces(u.SpaceID, u.SpaceID)
 	defer unlock()
+	// Different space IDs can point at the same directory. Serialize name
+	// selection and publication across those aliases, too.
+	rt := h.transferRuntime
+	rt.publishMu.Lock()
+	defer rt.publishMu.Unlock()
 	dir, err := openUploadDir(u)
 	if err != nil {
 		return storageOperationWebError(err, "Cannot access upload directory")
 	}
 	defer dir.Close()
-	rt := h.transferRuntime
 	ctx := r.Context()
 	h.invalidateQuotaForSpaces(u.SpaceID)
 	if u.Destination == "" {
