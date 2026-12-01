@@ -94,6 +94,8 @@
   margin: 0;
   color: var(--file-preview-muted);
   text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .file-preview-image {

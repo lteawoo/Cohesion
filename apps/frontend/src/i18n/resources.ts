@@ -586,7 +586,7 @@ export const koTranslations = {
     previous: "이전 파일",
     next: "다음 파일",
     loading: "파일을 불러오는 중…",
-    unsupported: "이 파일 형식은 미리보기를 지원하지 않습니다.",
+    unsupported: "미리보기를 지원하지 않는 형식입니다.",
     tooLarge: "파일이 너무 커서 미리 볼 수 없습니다.",
     forbidden: "이 파일에 접근할 수 없습니다.",
     missing: "파일을 찾을 수 없습니다.",
