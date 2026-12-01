@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
+	"taeu.kr/cohesion/internal/platform/apiroute"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
 )
@@ -356,52 +356,28 @@ func (h *Handler) handleSpaceByID(w http.ResponseWriter, r *http.Request) *web.E
 		return h.handleSpaces(w, r)
 	}
 
-	// URL 파싱: /api/spaces/{id} 또는 /api/spaces/{id}/browse
-	pathParts := strings.TrimPrefix(r.URL.Path, "/api/spaces/")
-	parts := strings.Split(pathParts, "/")
-
-	if len(parts) > 0 && parts[0] == "usage" {
+	if r.URL.Path == "/api/spaces/usage" {
 		return h.handleSpaceUsage(w, r)
 	}
-
-	// 빈 ID 체크
-	if len(parts) == 0 || parts[0] == "" {
-		return &web.Error{
-			Code:    http.StatusBadRequest,
-			Message: "Space ID is required",
-			Err:     nil,
-		}
+	route, ok := apiroute.ParseSpace(r.URL.Path)
+	if !ok {
+		return &web.Error{Code: http.StatusNotFound, Message: "Unknown space route"}
 	}
-
-	// Space ID 파싱
-	id, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil {
-		return &web.Error{
-			Code:    http.StatusBadRequest,
-			Message: "Invalid space ID format",
-			Err:     err,
+	id := route.ID
+	switch route.Resource {
+	case "browse":
+		if r.Method != http.MethodGet {
+			return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 		}
-	}
-
-	// 액션 확인 (/api/spaces/{id}/browse)
-	if len(parts) > 1 && parts[1] == "browse" {
 		return h.handleSpaceBrowse(w, r, id)
-	}
-
-	if len(parts) > 1 && parts[1] == "quota" {
+	case "quota":
 		return h.handleSpaceQuota(w, r, id)
-	}
-
-	if len(parts) > 1 && parts[1] == "members" {
+	case "members":
 		return h.handleSpaceMembers(w, r, id)
+	case "files":
+		return h.handleSpaceFiles(w, r, id, route.FileAction)
 	}
 
-	// 파일 작업 (/api/spaces/{id}/files/{action})
-	if len(parts) > 2 && parts[1] == "files" {
-		return h.handleSpaceFiles(w, r, id, parts[2])
-	}
-
-	// 기존 로직 (/api/spaces/{id})
 	switch r.Method {
 	case http.MethodPatch:
 		return h.handleUpdateSpace(w, r, id)

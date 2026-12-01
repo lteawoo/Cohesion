@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"taeu.kr/cohesion/internal/audit"
+	"taeu.kr/cohesion/internal/platform/apiroute"
 )
 
 var publicAPIPaths = map[string]struct{}{
@@ -24,8 +25,8 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		deniedRule, shouldAuditDenied := deniedAuditRuleForRequest(r)
 
-		if r.Method == http.MethodOptions {
-			next.ServeHTTP(w, r)
+		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/") {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
@@ -124,8 +125,8 @@ func (s *Service) recordDeniedAudit(
 			"status": status,
 		},
 	}
-	if spaceID, ok := extractSpaceID(r.URL.Path); ok {
-		event.SpaceID = &spaceID
+	if route, ok := apiroute.ParseSpace(r.URL.Path); ok {
+		event.SpaceID = &route.ID
 	}
 
 	s.auditRecorder.RecordBestEffort(event)

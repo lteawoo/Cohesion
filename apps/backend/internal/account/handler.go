@@ -175,7 +175,9 @@ func (h *Handler) handlePermissions(w http.ResponseWriter, r *http.Request, user
 			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body", Err: err}
 		}
 		for _, permission := range req.Permissions {
-			permission.UserID = userID
+			if permission != nil {
+				permission.UserID = userID
+			}
 		}
 		if err := h.service.ReplaceUserPermissions(r.Context(), userID, req.Permissions); err != nil {
 			h.recordAudit(r, audit.Event{

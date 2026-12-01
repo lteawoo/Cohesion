@@ -8,6 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/rs/zerolog/log"
 
 	"taeu.kr/cohesion/internal/platform/web"
 )
@@ -70,13 +74,10 @@ func (h *Handler) handleExportLogs(w http.ResponseWriter, r *http.Request) *web.
 	}
 
 	filename := fmt.Sprintf("audit-logs-%s.csv", h.now().UTC().Format("20060102-150405"))
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
-	w.WriteHeader(http.StatusOK)
-
-	writer := csv.NewWriter(w)
+	download := &csvDownload{ResponseWriter: w, filename: filename}
+	writer := csv.NewWriter(download)
 	if err := writer.Write([]string{"id", "occurred_at", "actor", "action", "result", "target", "request_id", "space_id", "metadata_json"}); err != nil {
-		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to write export header", Err: err}
+		return download.fail(err)
 	}
 
 	if err := h.service.Export(r.Context(), filter, func(item *Log) error {
@@ -93,11 +94,11 @@ func (h *Handler) handleExportLogs(w http.ResponseWriter, r *http.Request) *web.
 		if err := writer.Write([]string{
 			strconv.FormatInt(item.ID, 10),
 			item.OccurredAt.UTC().Format(time.RFC3339),
-			item.Actor,
-			item.Action,
+			csvText(item.Actor),
+			csvText(item.Action),
 			string(item.Result),
-			item.Target,
-			item.RequestID,
+			csvText(item.Target),
+			csvText(item.RequestID),
 			spaceID,
 			string(metadataJSON),
 		}); err != nil {
@@ -105,14 +106,52 @@ func (h *Handler) handleExportLogs(w http.ResponseWriter, r *http.Request) *web.
 		}
 		return nil
 	}); err != nil {
-		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to export audit logs", Err: err}
+		return download.fail(err)
 	}
 
 	writer.Flush()
 	if err := writer.Error(); err != nil {
-		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to flush export", Err: err}
+		return download.fail(err)
 	}
 	return nil
+}
+
+// Commit the download on its first actual write. Until then a store failure
+// can still be returned as a regular HTTP error.
+type csvDownload struct {
+	http.ResponseWriter
+	filename string
+	started  bool
+}
+
+func (d *csvDownload) Write(p []byte) (int, error) {
+	if !d.started {
+		d.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		d.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", d.filename))
+		d.started = true
+	}
+	return d.ResponseWriter.Write(p)
+}
+
+func (d *csvDownload) fail(err error) *web.Error {
+	if d.started {
+		log.Error().Err(err).Msg("audit CSV stream interrupted")
+		panic(http.ErrAbortHandler)
+	}
+	return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to export audit logs", Err: err}
+}
+
+// Spreadsheet applications can ignore leading whitespace before a formula.
+func csvText(value string) string {
+	trimmed := strings.TrimLeftFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' })
+	if strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") {
+		return "'" + value
+	}
+	first, _ := utf8.DecodeRuneInString(trimmed)
+	if strings.ContainsRune("=+-@＝＋－＠", first) {
+		return "'" + value
+	}
+	return value
 }
 
 func (h *Handler) handleCleanupLogs(w http.ResponseWriter, r *http.Request) *web.Error {
