@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from './client';
-import { fetchFilePreview, fetchMediaPreviewError } from './filePreview';
+import { checkMediaPreview, fetchFilePreview } from './filePreview';
 
 vi.mock('./client', () => ({ apiFetch: vi.fn() }));
 
@@ -93,14 +93,15 @@ describe('fetchFilePreview', () => {
   });
 });
 
-describe('fetchMediaPreviewError', () => {
-  it.each([[200, 'mediaError'], [415, 'mediaError'], [403, 'forbidden'], [404, 'missing']])(
+describe('checkMediaPreview', () => {
+  it.each([[200, 'ready'], [415, 'mediaError'], [403, 'forbidden'], [404, 'missing']])(
     'maps status %i to %s after a native player error', async (status: number, kind: string) => {
       vi.mocked(apiFetch).mockResolvedValueOnce(new Response(null, { status }));
-      await expect(fetchMediaPreviewError(url, signal)).resolves.toEqual({ kind });
+      const onUnauthorized = vi.fn();
+      await expect(checkMediaPreview(url, signal, onUnauthorized)).resolves.toEqual({ kind });
       expect(apiFetch).toHaveBeenLastCalledWith(url, {
         method: 'HEAD', signal, cache: 'no-store', redirect: 'error',
-      });
+      }, { onUnauthorized });
     },
   );
 });

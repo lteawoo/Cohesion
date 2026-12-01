@@ -6,6 +6,7 @@ const mib = 1024 * 1024;
 type PreviewFailure = { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missing' | 'error' };
 
 export type MediaFilePreview = { kind: 'audio'; url: string } | { kind: 'video'; url: string };
+export type MediaPreviewFailure = PreviewFailure | { kind: 'mediaError' };
 
 export type FilePreviewResult =
   | { kind: 'image'; blob: Blob }
@@ -33,10 +34,15 @@ function previewType(response: Response) {
   };
 }
 
-export async function fetchMediaPreviewError(url: string, signal: AbortSignal): Promise<PreviewFailure | { kind: 'mediaError' }> {
+export async function checkMediaPreview(
+  url: string,
+  signal: AbortSignal,
+  onUnauthorized: () => void,
+): Promise<MediaPreviewFailure | { kind: 'ready' }> {
   // Native media errors do not expose the failed HTTP status.
-  const response = await requestPreview(url, 'HEAD', signal);
-  if (response.ok || response.status === 415 || response.status === 413) return { kind: 'mediaError' };
+  const response = await apiFetch(url, { method: 'HEAD', signal, cache: 'no-store', redirect: 'error' }, { onUnauthorized });
+  if (response.ok) return { kind: 'ready' };
+  if (response.status === 415 || response.status === 413) return { kind: 'mediaError' };
   return previewFailure(response.status);
 }
 

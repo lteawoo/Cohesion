@@ -1,17 +1,17 @@
 import { CloseOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Spin, theme } from 'antd';
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { fetchFilePreview, fetchMediaPreviewError } from '@/api/filePreview';
+import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
 import type { FileNode } from '../../types';
+import MediaPreview from './MediaPreview';
+import type { PlayablePreview } from './MediaPreview';
 import './filePreview.css';
 
 const PdfPreview = lazy(() => import('./PdfPreview').catch(() => ({ default: PreviewRenderError })));
-
-type PlayablePreview = MediaFilePreview & { onError: () => void };
 
 type LoadedPreview = Exclude<FilePreviewResult, { kind: 'image' } | MediaFilePreview>
   | { kind: 'image'; url: string }
@@ -52,7 +52,6 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   useEffect(() => {
     const controller = new AbortController();
     let imageUrl: string | undefined;
-    let mediaFailed = false;
     const setPreview = (preview: LoadedPreview) => setLoaded({ fileKey, preview });
     const showRequestError = () => {
       if (!controller.signal.aborted) setPreview({ kind: 'error' });
@@ -64,14 +63,25 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
         imageUrl = URL.createObjectURL(result.blob);
         setPreview({ kind: 'image', url: imageUrl });
       } else if (result.kind === 'audio' || result.kind === 'video') {
-        setPreview({ ...result, onError: () => {
-          if (controller.signal.aborted || mediaFailed) return;
-          mediaFailed = true;
-          setPreview({ kind: 'loading' });
-          fetchMediaPreviewError(result.url, controller.signal).then((failure) => {
-            if (!controller.signal.aborted) setPreview(failure);
-          }).catch(showRequestError);
-        } });
+        const media: PlayablePreview = {
+          ...result,
+          checking: false,
+          onStatus: (status) => {
+            if (controller.signal.aborted) return;
+            if (typeof status === 'string') {
+              const checking = status === 'checking';
+              setLoaded((current) => {
+                if (current?.fileKey !== fileKey || !('checking' in current.preview) || current.preview.checking === checking) {
+                  return current;
+                }
+                return { fileKey, preview: { ...media, checking } };
+              });
+            } else {
+              setPreview(status);
+            }
+          },
+        };
+        setPreview(media);
       } else {
         setPreview(result);
       }
@@ -84,34 +94,6 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   }, [fileKey, path, spaceId]);
 
   return loaded?.fileKey === fileKey ? loaded.preview : { kind: 'loading' };
-}
-
-function MediaPreview({ kind, url, onError }: PlayablePreview) {
-  const { t } = useTranslation();
-  const attachMedia = useCallback((media: HTMLMediaElement | null) => {
-    if (!media) return;
-    media.src = url;
-    return () => {
-      media.pause();
-      media.removeAttribute('src');
-      media.load();
-    };
-  }, [url]);
-
-  const Player = kind === 'audio' ? 'audio' : 'video';
-  return (
-    <div className="file-preview-media">
-      <Player
-        ref={attachMedia}
-        aria-label={t(kind === 'audio' ? 'filePreview.audioPlayer' : 'filePreview.videoPlayer')}
-        controls
-        controlsList="nodownload"
-        playsInline={kind === 'video' ? true : undefined}
-        preload="metadata"
-        onError={onError}
-      />
-    </div>
-  );
 }
 
 function FilePreviewContent({ preview, fileName, fileNameId }: { preview: LoadedPreview; fileName: string; fileNameId: string }) {
@@ -155,6 +137,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
+  const checkingMedia = 'checking' in preview && preview.checking;
   const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError'].includes(preview.kind);
 
   useLayoutEffect(() => {
@@ -193,7 +176,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
           <h2 id={titleId}>{t('filePreview.title')}</h2>
           <div className="file-preview-actions">
             {(canDownload || preview.kind === 'loading') && (
-              <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload}>
+              <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload || checkingMedia}>
                 {t('folderContent.download')}
               </Button>
             )}
