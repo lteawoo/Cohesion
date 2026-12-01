@@ -433,6 +433,10 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
   text-align: start;
 }
 
+.space-nav-children .space-nav-row {
+  padding-inline-start: 16px;
+}
+
 button.space-nav-row {
   cursor: pointer;
 }
