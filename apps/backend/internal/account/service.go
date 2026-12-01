@@ -39,6 +39,7 @@ type Service struct {
 
 var (
 	ErrInitialSetupCompleted = errors.New("initial setup already completed")
+	ErrLastAdministrator     = errors.New("at least one admin user must remain")
 )
 
 func NewService(store Storer) *Service {
@@ -183,20 +184,6 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, req *UpdateUserReque
 		passwordHash = &hash
 	}
 
-	current, err := s.store.GetUserByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if current.Role == RoleAdmin && req.Role != nil && *req.Role == RoleUser {
-		adminCount, err := s.store.CountAdmins(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if adminCount <= 1 {
-			return nil, errors.New("at least one admin user must remain")
-		}
-	}
-
 	return s.store.UpdateUser(ctx, id, req, passwordHash)
 }
 
@@ -224,19 +211,6 @@ func ValidateNewPassword(password string) error {
 }
 
 func (s *Service) DeleteUser(ctx context.Context, id int64) error {
-	user, err := s.store.GetUserByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if user.Role == RoleAdmin {
-		adminCount, err := s.store.CountAdmins(ctx)
-		if err != nil {
-			return err
-		}
-		if adminCount <= 1 {
-			return errors.New("at least one admin user must remain")
-		}
-	}
 	return s.store.DeleteUser(ctx, id)
 }
 

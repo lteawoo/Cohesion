@@ -131,6 +131,9 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, req *account.UpdateUse
 	}
 	if req.Role != nil {
 		builder = builder.Set("role", string(*req.Role))
+		if *req.Role != account.RoleAdmin {
+			builder = builder.Where(canRemoveAdminRole(id))
+		}
 	}
 	if passwordHash != nil {
 		builder = builder.Set("password_hash", *passwordHash)
@@ -144,12 +147,8 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, req *account.UpdateUse
 	if err != nil {
 		return nil, err
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
+	if err := s.checkUserMutation(ctx, id, res); err != nil {
 		return nil, err
-	}
-	if affected == 0 {
-		return nil, fmt.Errorf("user with id %d not found", id)
 	}
 	return s.GetUserByID(ctx, id)
 }
@@ -173,7 +172,7 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, target *account.User, p
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
-	query, args, err := s.qb.Delete("users").Where(sq.Eq{"id": id}).ToSql()
+	query, args, err := s.qb.Delete("users").Where(sq.Eq{"id": id}).Where(canRemoveAdminRole(id)).ToSql()
 	if err != nil {
 		return err
 	}
@@ -181,14 +180,25 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	return s.checkUserMutation(ctx, id, res)
+}
+
+// Evaluate the guard in the write statement so concurrent account changes see
+// the administrator set left by the preceding writer.
+func canRemoveAdminRole(id int64) sq.Sqlizer {
+	return sq.Expr("(role <> ? OR EXISTS (SELECT 1 FROM users WHERE role = ? AND id <> ?))",
+		account.RoleAdmin, account.RoleAdmin, id)
+}
+
+func (s *Store) checkUserMutation(ctx context.Context, id int64, res sql.Result) error {
 	affected, err := res.RowsAffected()
-	if err != nil {
+	if err != nil || affected > 0 {
 		return err
 	}
-	if affected == 0 {
-		return fmt.Errorf("user with id %d not found", id)
+	if _, err := s.GetUserByID(ctx, id); err != nil {
+		return err
 	}
-	return nil
+	return account.ErrLastAdministrator
 }
 
 // ListAdministratorUsernames exposes account discovery to the local recovery command.

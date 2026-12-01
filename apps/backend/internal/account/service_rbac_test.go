@@ -3,6 +3,8 @@ package account_test
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +28,100 @@ func setupRBACService(t *testing.T) (*account.Service, *sql.DB) {
 
 	st := store.NewStore(db)
 	return account.NewService(st), db
+}
+
+func createAdministrator(t *testing.T, svc *account.Service, username string) *account.User {
+	t.Helper()
+	user, err := svc.CreateUser(t.Context(), &account.CreateUserRequest{
+		Username: username, Password: "password123", Nickname: username, Role: account.RoleAdmin,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user
+}
+
+func TestAccountChangesKeepLastAdministrator(t *testing.T) {
+	svc, db := setupRBACService(t)
+	defer db.Close()
+	ctx := t.Context()
+	admin := createAdministrator(t, svc, "first")
+	editor := account.Role("editor")
+	if _, err := svc.CreateRole(ctx, string(editor), "Editor"); err != nil {
+		t.Fatal(err)
+	}
+	nickname := "Updated name"
+	for _, role := range []account.Role{account.RoleUser, editor} {
+		_, err := svc.UpdateUser(ctx, admin.ID, &account.UpdateUserRequest{Role: &role, Nickname: &nickname})
+		if !errors.Is(err, account.ErrLastAdministrator) {
+			t.Fatalf("demote last administrator to %s: %v", role, err)
+		}
+	}
+	if err := svc.DeleteUser(ctx, admin.ID); !errors.Is(err, account.ErrLastAdministrator) {
+		t.Fatalf("delete last administrator: %v", err)
+	}
+	unchanged, err := svc.GetUserByID(ctx, admin.ID)
+	if err != nil || unchanged.Role != account.RoleAdmin || unchanged.Nickname != admin.Nickname {
+		t.Fatalf("rejected edits changed the account: %+v, %v", unchanged, err)
+	}
+	updated, err := svc.UpdateUser(ctx, admin.ID, &account.UpdateUserRequest{Role: &admin.Role, Nickname: &nickname})
+	if err != nil || updated.Nickname != nickname {
+		t.Fatalf("edit administrator nickname: %+v, %v", updated, err)
+	}
+	createAdministrator(t, svc, "second")
+	updated, err = svc.UpdateUser(ctx, admin.ID, &account.UpdateUserRequest{Role: &editor})
+	if err != nil || updated.Role != editor {
+		t.Fatalf("assign custom role with another administrator present: %+v, %v", updated, err)
+	}
+	if err := svc.DeleteUser(ctx, admin.ID); err != nil {
+		t.Fatalf("delete non-administrator: %v", err)
+	}
+	if err := svc.DeleteUser(ctx, admin.ID); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("delete missing user: %v", err)
+	}
+}
+
+func TestConcurrentAccountChangesKeepLastAdministrator(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "accounts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	svc := account.NewService(store.NewStore(db))
+	first := createAdministrator(t, svc, "first")
+	second := createAdministrator(t, svc, "second")
+
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() {
+		<-start
+		role := account.RoleUser
+		_, err := svc.UpdateUser(ctx, first.ID, &account.UpdateUserRequest{Role: &role})
+		results <- err
+	}()
+	go func() {
+		<-start
+		results <- svc.DeleteUser(ctx, second.ID)
+	}()
+	close(start)
+
+	var rejected int
+	for range 2 {
+		err := <-results
+		if errors.Is(err, account.ErrLastAdministrator) {
+			rejected++
+		} else if err != nil {
+			t.Errorf("account change: %v", err)
+		}
+	}
+	remaining, err := store.NewStore(db).CountAdmins(ctx)
+	if err != nil || rejected != 1 || remaining != 1 {
+		t.Fatalf("rejected %d changes, remaining administrators %d: %v", rejected, remaining, err)
+	}
 }
 
 func TestDeleteRole_DeniesWhenRoleAssigned(t *testing.T) {
