@@ -23,6 +23,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schemaDDL); err != nil {
 		return err
 	}
+	if err := migrateSearchFoldedName(ctx, db); err != nil {
+		return err
+	}
 	if err := migrateSpaceQuotaColumn(ctx, db); err != nil {
 		return err
 	}
@@ -33,12 +36,40 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
 	}
+	hasFolderID, err := tableHasColumn(ctx, db, "file_requests", "folder_id")
+	if err != nil {
+		return err
+	}
+	if !hasFolderID {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE file_requests ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	hasManifest, err := tableHasColumn(ctx, db, "download_links", "manifest")
 	if err != nil || hasManifest {
 		return err
 	}
 	_, err = db.ExecContext(ctx, "ALTER TABLE download_links ADD COLUMN manifest TEXT NOT NULL DEFAULT ''")
 	return err
+}
+
+func migrateSearchFoldedName(ctx context.Context, db *sql.DB) error {
+	has, err := tableHasColumn(ctx, db, "file_search_index", "folded_name")
+	if err != nil || has {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "ALTER TABLE file_search_index ADD COLUMN folded_name TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE file_search_index_state SET dirty=1"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func migrateUsersRoleConstraint(ctx context.Context, db *sql.DB) error {

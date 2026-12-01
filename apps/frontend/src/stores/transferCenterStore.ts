@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { TransferRuntime } from '@/features/browse/hooks/transferRuntime';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 
@@ -83,6 +84,29 @@ const noopStorage: StateStorage = {
   removeItem: () => undefined,
 };
 
+function readStoredTransfers(value: unknown): BrowserTransferItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is BrowserTransferItem => {
+    if (!item || typeof item.id !== 'string' || typeof item.name !== 'string' || !Number.isFinite(item.updatedAt)
+      || !['uploading', 'queued', 'running', 'ready', 'completed', 'handed_off', 'failed', 'expired', 'canceled'].includes(item.status)
+      || (item.message != null && typeof item.message !== 'string')) return false;
+    switch (item.kind) {
+      case 'upload':
+        return Number.isFinite(item.total) && item.total >= 0 && Number.isFinite(item.loaded)
+          && (!item.resume || (Number.isSafeInteger(item.spaceId) && typeof item.resume.sessionId === 'string'
+            && typeof item.resume.targetPath === 'string' && Number.isFinite(item.resume.lastModified)));
+      case 'archive':
+        return (item.jobId == null || typeof item.jobId === 'string')
+          && (item.requestedPaths == null || (Array.isArray(item.requestedPaths)
+            && item.requestedPaths.every((path: unknown) => typeof path === 'string')));
+      case 'download':
+        return true;
+      default:
+        return false;
+    }
+  });
+}
+
 function isActiveStatus(status: BrowserTransferStatus): boolean {
   return ACTIVE_TRANSFER_STATUSES.includes(status);
 }
@@ -143,6 +167,9 @@ function toBrowserTransferItem(transfer: TransferInsert): BrowserTransferItem {
 }
 
 interface TransferCenterStore {
+  ownerId: number | null;
+  pendingLegacy: BrowserTransferItem[];
+  runtime: TransferRuntime;
   isOpen: boolean;
   transfers: BrowserTransferItem[];
   upsertTransfer: (transfer: TransferInsert) => void;
@@ -153,7 +180,7 @@ interface TransferCenterStore {
   reset: () => void;
 }
 
-type PersistedTransferCenterState = Pick<TransferCenterStore, 'transfers'>;
+type PersistedTransferCenterState = Pick<TransferCenterStore, 'transfers' | 'ownerId' | 'pendingLegacy'>;
 
 export function isActiveTransferStatus(status: BrowserTransferStatus): boolean {
   return isActiveStatus(status);
@@ -165,7 +192,10 @@ export function isClearableTransferStatus(status: BrowserTransferStatus): boolea
 
 export const useTransferCenterStore = create<TransferCenterStore>()(
   persist(
-    (set) => ({
+    (set, get) => ({
+      ownerId: null,
+      pendingLegacy: [],
+      runtime: new TransferRuntime(),
       isOpen: false,
       transfers: [],
 
@@ -213,7 +243,8 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       },
 
       reset: () => {
-        set({ isOpen: false, transfers: [] });
+        get().runtime.dispose();
+        set({ isOpen: false, transfers: [], runtime: new TransferRuntime() });
       },
     }),
     {
@@ -222,15 +253,43 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
         typeof window === 'undefined' ? noopStorage : window.sessionStorage
       )),
       partialize: (state) => ({
+        ownerId: state.ownerId,
+        pendingLegacy: state.pendingLegacy,
         transfers: state.transfers,
       }),
       merge: (persistedState, currentState) => {
-        const persistedTransfers = (persistedState as PersistedTransferCenterState | undefined)?.transfers ?? [];
+        const saved = persistedState as PersistedTransferCenterState | undefined;
+        const ownerId = typeof saved?.ownerId === 'number' && Number.isSafeInteger(saved.ownerId) && saved.ownerId > 0
+          ? saved.ownerId : null;
+        const transfers = readStoredTransfers(saved?.transfers);
+        const pending = saved && typeof saved === 'object' && !Object.hasOwn(saved, 'ownerId') ? transfers : readStoredTransfers(saved?.pendingLegacy);
+        const pendingLegacy = pending.filter(item =>
+          (item.kind === 'upload' && item.resume?.sessionId && ['uploading', 'queued', 'failed'].includes(item.status))
+          || (item.kind === 'archive' && item.jobId && ['queued', 'running', 'ready'].includes(item.status))
+        );
+        const persistedTransfers = ownerId == null ? [] : transfers;
         return {
           ...currentState,
+          ownerId,
+          pendingLegacy,
           transfers: applyTerminalRetention(persistedTransfers),
         };
       },
     }
   )
 );
+
+export function suspendTransferAccount() {
+  useTransferCenterStore.getState().runtime.dispose();
+  useTransferCenterStore.setState({ isOpen: false });
+}
+
+export function setTransferAccount(ownerId: number | null) {
+  const state = useTransferCenterStore.getState();
+  if (state.ownerId === ownerId) {
+    if (state.runtime.session.signal.aborted) useTransferCenterStore.setState({ runtime: new TransferRuntime() });
+    return;
+  }
+  state.runtime.dispose();
+  useTransferCenterStore.setState({ ownerId, isOpen: false, transfers: [], runtime: new TransferRuntime() });
+}

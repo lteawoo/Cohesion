@@ -24,10 +24,15 @@ const h = vi.hoisted(() => {
   };
 
   return {
+    permissions: ['account.write'],
     messageApi,
     t,
   };
 });
+
+vi.mock('@/features/auth/useAuth', () => ({
+  useAuth: () => ({ user: { permissions: h.permissions } }),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -198,6 +203,7 @@ const spaceItem = {
 describe('AccountSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.permissions = ['account.write'];
     vi.mocked(listAccounts).mockResolvedValue([accountUser]);
     vi.mocked(listRoles).mockResolvedValue([
       { name: 'admin', description: 'admin', isSystem: true, permissions: [] },
@@ -208,6 +214,13 @@ describe('AccountSettings', () => {
       { userId: accountUser.id, spaceId: spaceItem.id, permission: 'manage' },
     ]);
     vi.mocked(updateAccountPermissions).mockResolvedValue();
+  });
+
+  it('disables account mutations for a read-only role', async () => {
+    h.permissions = ['account.read'];
+    const view = render(<AccountSettings />);
+    const add = await view.findByRole('button', { name: 'accountSettings.addAccount' });
+    expect((add as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('preserves manage permission when account space permissions are loaded and saved', async () => {

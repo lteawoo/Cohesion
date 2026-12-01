@@ -63,50 +63,67 @@ func (w *quotaEnforcingWriter) Write(p []byte) (int, error) {
 	return n, errUploadQuotaExceeded
 }
 
-func (h *Handler) createUploadStageFile(ctx context.Context, destPath string) (*os.File, string, error) {
+func (h *Handler) createUploadStageFile(ctx context.Context) (*os.File, string, error) {
 	if h.transferRuntime != nil {
-		return h.transferRuntime.createUploadStage(ctx, destPath)
+		return h.transferRuntime.createUploadStage(ctx, "")
 	}
-	if strings.TrimSpace(destPath) == "" {
-		file, err := os.CreateTemp("", "cohesion-upload-*")
-		if err != nil {
-			return nil, "", err
-		}
-		return file, file.Name(), nil
-	}
-
-	stagePath, err := resolveUniqueSiblingPath(destPath, "upload")
+	file, err := os.CreateTemp("", "cohesion-upload-*")
 	if err != nil {
 		return nil, "", err
 	}
-	file, err := os.Create(stagePath)
-	if err != nil {
-		return nil, "", err
-	}
-	if h.quotaService != nil {
-		h.quotaService.TrackUploadStage(stagePath)
-	}
-	return file, stagePath, nil
+	return file, file.Name(), nil
 }
 
-func (h *Handler) finalizeUploadedFile(ctx context.Context, stagePath, destPath string) error {
-	if err := os.Rename(stagePath, destPath); err == nil {
-		return nil
-	}
-
-	fallbackStage, fallbackStagePath, err := h.createUploadStageFile(ctx, destPath)
+func (h *Handler) finalizeUploadedFile(ctx context.Context, tree spaceTree, stagePath, destPath string, overwrite bool) error {
+	dir, name, err := tree.parent(destPath)
 	if err != nil {
 		return err
 	}
-	defer h.discardUploadStage(fallbackStagePath)
-
-	if err := copyUploadStage(stagePath, fallbackStage); err != nil {
+	defer dir.Close()
+	temp, err := privateTempName()
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(fallbackStagePath, destPath); err != nil {
+	tempPath, err := filepath.Abs(filepath.Join(filepath.Dir(destPath), temp))
+	if err != nil {
 		return err
 	}
-	return nil
+	if h.transferRuntime != nil {
+		if err = h.transferRuntime.store.AddUploadStage(ctx, tempPath); err != nil {
+			return err
+		}
+	}
+	if h.quotaService != nil {
+		h.quotaService.TrackUploadStage(tempPath)
+	}
+	f, err := dir.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+	if err != nil {
+		if h.transferRuntime != nil {
+			h.transferRuntime.forgetUploadStage(tempPath)
+		} else if h.quotaService != nil {
+			h.quotaService.ForgetUploadStage(tempPath)
+		}
+		return err
+	}
+	defer func() {
+		err := dir.Remove(temp)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			if h.transferRuntime != nil {
+				h.transferRuntime.forgetUploadStage(tempPath)
+			} else if h.quotaService != nil {
+				h.quotaService.ForgetUploadStage(tempPath)
+			}
+		} else if h.transferRuntime != nil {
+			_ = h.transferRuntime.store.AbandonUploadStage(context.Background(), tempPath)
+		}
+	}()
+	if err = copyUploadStage(stagePath, f); err != nil {
+		return err
+	}
+	if overwrite {
+		return dir.Rename(temp, name)
+	}
+	return renameChild(dir, temp, dir, name)
 }
 
 func copyUploadStage(path string, destination *os.File) error {
@@ -117,14 +134,7 @@ func copyUploadStage(path string, destination *os.File) error {
 	}
 	defer source.Close()
 
-	info, err := source.Stat()
-	if err != nil {
-		return err
-	}
 	if _, err := io.Copy(destination, source); err != nil {
-		return err
-	}
-	if err := destination.Chmod(info.Mode().Perm()); err != nil {
 		return err
 	}
 	return destination.Close()
@@ -186,6 +196,9 @@ func (h *Handler) buildUploadPlan(
 	rawConflictPolicy string,
 	overwriteLegacy bool,
 ) (*uploadPlan, *web.Error) {
+	if !filepath.IsLocal(fileName) || filepath.Base(fileName) != fileName || fileName == "." || isPrivateFileName(fileName) {
+		return nil, &web.Error{Code: 400, Message: "Invalid filename"}
+	}
 	if err := ensurePathOutsideTrash(targetRelPath); err != nil {
 		return nil, &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
 	}
@@ -194,7 +207,7 @@ func (h *Handler) buildUploadPlan(
 		return nil, &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
 	}
 
-	targetInfo, err := os.Stat(absTarget)
+	targetInfo, err := spaceTree(spaceRoot).stat(absTarget)
 	if err != nil {
 		return nil, storageAccessWebError(err, "Target directory not found", "Failed to access target directory")
 	}
@@ -202,6 +215,15 @@ func (h *Handler) buildUploadPlan(
 		return nil, &web.Error{Code: http.StatusBadRequest, Message: "Target path must be a directory"}
 	}
 
+	dir, err := spaceTree(spaceRoot).openDir(absTarget, false)
+	if err != nil {
+		return nil, storageAccessWebError(err, "Target directory not found", "Failed to access target directory")
+	}
+	defer dir.Close()
+	return h.uploadPlanInDir(ctx, spaceID, targetRelPath, fileName, estimatedSize, rawConflictPolicy, overwriteLegacy, dir, absTarget)
+}
+
+func (h *Handler) uploadPlanInDir(ctx context.Context, spaceID int64, targetRelPath, fileName string, estimatedSize int64, rawConflictPolicy string, overwriteLegacy bool, dir *os.Root, absTarget string) (*uploadPlan, *web.Error) {
 	conflictPolicy, hasConflictPolicy, err := resolveUploadConflictPolicy(rawConflictPolicy, overwriteLegacy)
 	if err != nil {
 		return nil, &web.Error{Code: http.StatusBadRequest, Message: "Invalid conflict policy", Err: err}
@@ -211,7 +233,10 @@ func (h *Handler) buildUploadPlan(
 	resultFileName := fileName
 	existingBytes := int64(0)
 
-	if existingInfo, err := os.Stat(destPath); err == nil {
+	if existingInfo, err := dir.Lstat(fileName); err == nil {
+		if !existingInfo.IsDir() && !existingInfo.Mode().IsRegular() {
+			return nil, &web.Error{Code: 409, Message: "Destination is not a regular file"}
+		}
 		if !hasConflictPolicy {
 			return nil, &web.Error{Code: http.StatusConflict, Message: "File already exists"}
 		}
@@ -222,11 +247,11 @@ func (h *Handler) buildUploadPlan(
 			}
 			existingBytes = existingInfo.Size()
 		case uploadConflictPolicyRename:
-			renamedPath, renamedFileName, resolveErr := resolveUploadRenamePath(destPath)
+			renamedFileName, resolveErr := unusedNumberedName(dir, fileName)
 			if resolveErr != nil {
-				return nil, &web.Error{Code: http.StatusInternalServerError, Message: "Failed to resolve rename destination", Err: resolveErr}
+				return nil, &web.Error{Code: 500, Message: "Failed to resolve rename destination", Err: resolveErr}
 			}
-			destPath = renamedPath
+			destPath = filepath.Join(absTarget, renamedFileName)
 			resultFileName = renamedFileName
 		case uploadConflictPolicySkip:
 			return &uploadPlan{
@@ -299,7 +324,7 @@ func readMultipartFieldValue(part *multipart.Part) (string, error) {
 }
 
 func serveAttachmentContent(w http.ResponseWriter, r *http.Request, file *os.File, fileInfo os.FileInfo, fileName string, contentType string) {
-	downloadName := strings.TrimSpace(fileName)
+	downloadName := fileName
 	if downloadName == "" {
 		downloadName = fileInfo.Name()
 	}
@@ -312,8 +337,7 @@ func serveAttachmentContent(w http.ResponseWriter, r *http.Request, file *os.Fil
 		resolvedContentType = "application/octet-stream"
 	}
 
-	safeFileName := strings.ReplaceAll(downloadName, `"`, "")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeFileName))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
 	w.Header().Set("Content-Type", resolvedContentType)
 	http.ServeContent(w, r, downloadName, fileInfo.ModTime(), file)
 }

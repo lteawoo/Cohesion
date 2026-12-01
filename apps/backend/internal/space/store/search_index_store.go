@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -75,11 +76,12 @@ func (s *SearchIndexStore) ReplaceSpaceEntries(ctx context.Context, spaceID int6
 	for _, entry := range entries {
 		if _, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO file_search_index(space_id, path, name, parent_path, is_dir, size, mod_time)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO file_search_index(space_id, path, name, folded_name, parent_path, is_dir, size, mod_time)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			spaceID,
 			entry.Path,
 			entry.Name,
+			strings.ToLower(entry.Name),
 			entry.ParentPath,
 			boolToInt(entry.IsDir),
 			entry.Size,
@@ -108,7 +110,7 @@ func (s *SearchIndexStore) ReplaceSpaceEntries(ctx context.Context, spaceID int6
 	return tx.Commit()
 }
 
-func (s *SearchIndexStore) SearchEntries(ctx context.Context, spaceIDs []int64, queryLower string) ([]spacepkg.SearchIndexResult, error) {
+func (s *SearchIndexStore) SearchEntries(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]spacepkg.SearchIndexResult, error) {
 	if len(spaceIDs) == 0 {
 		return []spacepkg.SearchIndexResult{}, nil
 	}
@@ -129,8 +131,9 @@ func (s *SearchIndexStore) SearchEntries(ctx context.Context, spaceIDs []int64, 
 		Join("file_search_index_state st ON st.space_id = idx.space_id").
 		Where(sq.Eq{"idx.space_id": spaceIDs}).
 		Where(sq.Eq{"st.dirty": 0}).
-		Where("LOWER(idx.name) LIKE ?", "%"+queryLower+"%").
-		OrderBy("idx.name ASC", "idx.path ASC").
+		Where("instr(idx.folded_name, ?) > 0", queryLower).
+		OrderByClause("CASE WHEN idx.folded_name = ? THEN 0 WHEN instr(idx.folded_name, ?) = 1 THEN 1 ELSE 2 END, sp.space_name, idx.path, idx.name", queryLower, queryLower).
+		Limit(uint64(limit)).
 		ToSql()
 	if err != nil {
 		return nil, err

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -361,5 +362,32 @@ func TestTrash_InternalTrashPathIsBlockedFromRegularBrowseAndDownload(t *testing
 	}
 	if browseErr.Code != http.StatusForbidden {
 		t.Fatalf("expected forbidden status for trash path browse, got %d", browseErr.Code)
+	}
+}
+
+func TestTrashDeletePreservesFileNameSpaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("trailing spaces require POSIX filenames")
+	}
+	h, root := setupTrashHandler(t)
+	for _, name := range []string{"draft.txt", "draft.txt "} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/delete", map[string]string{"path": "draft.txt "})
+	if err := h.handleFileDelete(rec, req, 1); err != nil {
+		t.Fatal(err)
+	}
+	result := decodeJSONBody(t, rec)
+	if result["originalPath"] != "draft.txt " {
+		t.Fatalf("unexpected metadata %v", result)
+	}
+	if _, err := os.Stat(filepath.Join(root, "draft.txt ")); !os.IsNotExist(err) {
+		t.Fatalf("selected file: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "draft.txt")); err != nil || string(data) != "draft.txt" {
+		t.Fatalf("sibling: %q, %v", data, err)
 	}
 }

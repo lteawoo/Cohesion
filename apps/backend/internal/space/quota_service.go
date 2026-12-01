@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -235,41 +236,6 @@ func (s *QuotaService) ReservedBytes(spaceID int64) int64 {
 	return s.reservedBySpace[spaceID]
 }
 
-func (s *QuotaService) CalculatePathSize(ctx context.Context, absPath string) (int64, error) {
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return 0, err
-	}
-	if !info.IsDir() {
-		return info.Size(), nil
-	}
-
-	var total int64
-	err = filepath.WalkDir(absPath, func(currentPath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry == nil || entry.IsDir() {
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		entryInfo, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		total += entryInfo.Size()
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-
-	return total, nil
-}
-
 func (s *QuotaService) Invalidate(spaceID int64) {
 	s.cache.Delete(spaceID)
 }
@@ -304,12 +270,17 @@ func (s *QuotaService) getUsedBytes(ctx context.Context, spaceID int64, spacePat
 }
 
 func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (int64, error) {
-	root, err := filepath.Abs(spacePath)
+	configuredRoot, err := filepath.Abs(spacePath)
 	if err != nil {
 		return 0, err
 	}
+	root, err := os.OpenRoot(configuredRoot)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
 	var usedBytes int64
-	err = filepath.WalkDir(root, func(currentPath string, entry os.DirEntry, walkErr error) error {
+	err = fs.WalkDir(root.FS(), ".", func(currentPath string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
 				if entry != nil && entry.IsDir() {
@@ -322,14 +293,14 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 		if entry == nil || entry.IsDir() {
 			return nil
 		}
-		if _, staged := s.uploadStages.Load(currentPath); staged {
+		if _, staged := s.uploadStages.Load(filepath.Join(configuredRoot, filepath.FromSlash(currentPath))); staged {
 			return nil
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		info, err := entry.Info()
+		info, err := root.Lstat(filepath.FromSlash(currentPath))
 		if err != nil {
 			if os.IsPermission(err) {
 				return nil

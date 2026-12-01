@@ -18,7 +18,7 @@ import (
 
 type failedBrowseService struct{ cause error }
 
-func (s failedBrowseService) ListDirectory(_ bool, path string) ([]browse.FileInfo, error) {
+func (s failedBrowseService) ListSpaceDirectory(_ string, path string) ([]browse.FileInfo, error) {
 	return nil, fmt.Errorf("fail to read directory: %w", &os.PathError{Op: "open", Path: path, Err: s.cause})
 }
 
@@ -113,4 +113,28 @@ func TestSpaceBrowseRootDisappearsAndReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkContents()
+}
+
+func TestSpaceUsageRetainsAvailableSpaces(t *testing.T) {
+	available := t.TempDir()
+	if err := os.WriteFile(filepath.Join(available, "usage.txt"), []byte("12"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeQuotaSpaceStore{spacesByID: map[int64]*space.Space{
+		1: {ID: 1, SpaceName: "available", SpacePath: available},
+		2: {ID: 2, SpaceName: "offline", SpacePath: filepath.Join(t.TempDir(), "offline")},
+	}}
+	h := NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{})
+	rec := httptest.NewRecorder()
+	req := withClaims(httptest.NewRequest(http.MethodGet, "/api/spaces/usage", nil), "tester")
+	if err := h.handleSpaceUsage(rec, req); err != nil {
+		t.Fatal(err)
+	}
+	var entries []spaceUsageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].UsedBytes != 2 || entries[0].Unavailable || !entries[1].Unavailable {
+		t.Fatalf("usage: %+v", entries)
+	}
 }

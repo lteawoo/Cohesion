@@ -101,9 +101,9 @@ Files larger than 8 MiB upload in 4 MiB chunks. If your connection drops or you 
 2. Set the expiry in days and total size limit in MiB. Create the link and copy the entire address, including the part after `#`. For external recipients, set the external HTTPS sharing address or open Cohesion at a reachable HTTPS address before copying.
 3. The recipient opens the link and selects a file on their phone or computer. They can submit without an account and see only their own transfer. Files with the same name get a numbered suffix.
 4. After an interruption or reload, select **Resume upload** in the same tab and choose the original file. The server retains partial uploads for 24 hours after the last accepted chunk, up to the expiry or closure of the link.
-5. Reopen **File request** in the folder to see received bytes or close the link. Closing stops pending submissions and keeps previously received files.
+5. Reopen **File request** in the folder to see received bytes or close the link. Open **File request** at the space root to see and close your requests across all folders. Closing stops pending submissions and keeps previously received files.
 
-The destination filesystem must support hard links (for example APFS, ext4 or NTFS).
+The link accepts files only while the original folder is at its original path. Reconnecting that volume restores access. To receive files at a new location, create a new request. The destination filesystem must support hard links and stable directory IDs (for example APFS, ext4 or NTFS).
 
 ## Share files for download
 

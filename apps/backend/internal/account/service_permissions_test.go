@@ -2,6 +2,9 @@ package account_test
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -165,5 +168,27 @@ func TestReplaceSpaceMembers_DetectsSpaceIDMismatch(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "spaceId mismatch") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestUserPermissionUpdateValidatesEmptyMember(t *testing.T) {
+	svc, db := setupRBACService(t)
+	defer db.Close()
+	operator := createAdministrator(t, svc, "operator")
+	mux := http.NewServeMux()
+	account.NewHandler(svc).RegisterRoutes(mux)
+	path := fmt.Sprintf("/api/accounts/%d/permissions", operator.ID)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"permissions":[null]}`, http.StatusBadRequest},
+		{`{"permissions":[]}`, http.StatusNoContent},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, path, strings.NewReader(tc.body)))
+		if rec.Code != tc.want {
+			t.Errorf("update returned %d, want %d", rec.Code, tc.want)
+		}
 	}
 }

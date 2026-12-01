@@ -108,6 +108,13 @@ func (h *Handler) createDownloadLink(w http.ResponseWriter, r *http.Request, own
 	for _, s := range spaces {
 		overlap, err := h.spaceService.OverlapsDownloadStorage(s.SpacePath)
 		if err != nil {
+			// An offline unrelated root cannot currently expose snapshots. Keep
+			// checking all reachable roots, including aliases and ancestors.
+			if s.ID != spaceID {
+				if _, statErr := os.Stat(s.SpacePath); statErr != nil {
+					continue
+				}
+			}
 			return uploadIOError(err)
 		}
 		if overlap {

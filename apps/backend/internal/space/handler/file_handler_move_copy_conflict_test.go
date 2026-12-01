@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -306,7 +307,7 @@ func TestMoveWithDestinationSwap_RestoresDestinationWhenMoveFails(t *testing.T) 
 	}
 
 	missingSource := filepath.Join(root, "missing-source.txt")
-	err := moveWithDestinationSwap(missingSource, destPath)
+	err := renameBetween(spaceTree(root), missingSource, spaceTree(root), destPath, true)
 	if err == nil {
 		t.Fatalf("expected moveWithDestinationSwap to fail for missing source")
 	}
@@ -325,5 +326,42 @@ func TestMoveWithDestinationSwap_RestoresDestinationWhenMoveFails(t *testing.T) 
 	}
 	if len(backupMatches) != 0 {
 		t.Fatalf("unexpected backup artifacts remain: %v", backupMatches)
+	}
+}
+
+func TestCopyPublishesEntireTreeAndPreservesExistingFile(t *testing.T) {
+	root := t.TempDir()
+	tree := spaceTree(root)
+	source := filepath.Join(root, "report")
+	target := filepath.Join(root, "copy")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "draft.txt"), []byte("draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := copyBetween(ctx, tree, source, tree, target, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled copy: %v", err)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("partial directory: %v", err)
+	}
+	if err := copyBetween(t.Context(), tree, source, tree, target, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "draft.txt"), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBetween(t.Context(), tree, source, tree, target, false); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("existing copy: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "draft.txt")); err != nil || string(data) != "local" {
+		t.Fatalf("destination %q %v", data, err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("staging cleanup: %v %v", entries, err)
 	}
 }

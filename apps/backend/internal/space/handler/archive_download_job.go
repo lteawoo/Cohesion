@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -72,12 +74,14 @@ type archiveDownloadManager struct {
 }
 
 type archiveDownloadSource struct {
+	Tree         spaceTree
 	RelativePath string
 	AbsPath      string
 	BaseName     string
 }
 
 type archiveZipEntry struct {
+	Tree    spaceTree
 	AbsPath string
 	ZipPath string
 	Size    int64
@@ -536,7 +540,7 @@ func (h *Handler) resolveArchiveDownloadSources(spaceRoot string, paths []string
 		if err != nil {
 			return nil, "", &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
 		}
-		info, err := os.Stat(absPath)
+		info, err := spaceTree(spaceRoot).stat(absPath)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil, "", &web.Error{Code: http.StatusNotFound, Message: fmt.Sprintf("Path not found: %s", relPath), Err: err}
@@ -546,14 +550,14 @@ func (h *Handler) resolveArchiveDownloadSources(spaceRoot string, paths []string
 			}
 		}
 		sources = append(sources, archiveDownloadSource{
-			RelativePath: relPath,
-			AbsPath:      absPath,
-			BaseName:     info.Name(),
+			Tree: spaceTree(spaceRoot), RelativePath: relPath,
+			AbsPath:  absPath,
+			BaseName: info.Name(),
 		})
 	}
 
 	if len(paths) == 1 {
-		info, err := os.Stat(sources[0].AbsPath)
+		info, err := sources[0].Tree.stat(sources[0].AbsPath)
 		if err != nil {
 			return nil, "", storageAccessWebError(err, "Path not found", "Failed to inspect archive source")
 		}
@@ -805,51 +809,12 @@ func (j *archiveDownloadJob) toStatusResponse() archiveDownloadStatusResponse {
 
 func scanArchiveZipEntries(sources []archiveDownloadSource) ([]archiveZipEntry, int, int64, error) {
 	entries := make([]archiveZipEntry, 0)
-	totalItems := 0
-	var totalBytes int64
-
+	var total int64
 	for _, source := range sources {
-		info, err := os.Stat(source.AbsPath)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-
-		if !info.IsDir() {
-			entries = append(entries, archiveZipEntry{
-				AbsPath: source.AbsPath,
-				ZipPath: filepath.ToSlash(source.BaseName),
-				Size:    info.Size(),
-			})
-			totalItems++
-			totalBytes += info.Size()
-			continue
-		}
-
-		err = filepath.Walk(source.AbsPath, func(currentPath string, entryInfo os.FileInfo, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entryInfo.Mode()&os.ModeSymlink != 0 {
-				return nil
-			}
-			relPath, err := filepath.Rel(source.AbsPath, currentPath)
-			if err != nil {
-				return err
-			}
-			if relPath == "." {
-				return nil
-			}
-
-			zipPath := filepath.ToSlash(filepath.Join(source.BaseName, relPath))
-			entries = append(entries, archiveZipEntry{
-				AbsPath: currentPath,
-				ZipPath: zipPath,
-				Size:    entryInfo.Size(),
-				IsDir:   entryInfo.IsDir(),
-			})
-			totalItems++
-			if !entryInfo.IsDir() {
-				totalBytes += entryInfo.Size()
+		err := walkArchive(source, func(entry archiveZipEntry) error {
+			entries = append(entries, entry)
+			if !entry.IsDir {
+				total += entry.Size
 			}
 			return nil
 		})
@@ -857,12 +822,49 @@ func scanArchiveZipEntries(sources []archiveDownloadSource) ([]archiveZipEntry, 
 			return nil, 0, 0, err
 		}
 	}
+	return entries, len(entries), total, nil
+}
 
-	return entries, totalItems, totalBytes, nil
+func walkArchive(source archiveDownloadSource, visit func(archiveZipEntry) error) error {
+	info, err := source.Tree.stat(source.AbsPath)
+	if err != nil {
+		return err
+	}
+	entry := archiveZipEntry{Tree: source.Tree, AbsPath: source.AbsPath, ZipPath: filepath.ToSlash(source.BaseName), Size: info.Size(), IsDir: info.IsDir()}
+	if !info.IsDir() {
+		return visit(entry)
+	}
+	dir, err := source.Tree.openDir(source.AbsPath, false)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if isPrivateFileName(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			return nil
+		}
+		child, err := dir.Lstat(filepath.FromSlash(rel))
+		if err != nil {
+			return err
+		}
+		return visit(archiveZipEntry{Tree: source.Tree, AbsPath: filepath.Join(source.AbsPath, filepath.FromSlash(rel)), ZipPath: path.Join(source.BaseName, rel), Size: child.Size(), IsDir: d.IsDir()})
+	})
 }
 
 func writeArchiveZipEntry(ctx context.Context, zipWriter *zip.Writer, entry archiveZipEntry) (int64, error) {
-	info, err := os.Stat(entry.AbsPath)
+	info, err := entry.Tree.stat(entry.AbsPath)
 	if err != nil {
 		return 0, err
 	}
@@ -887,7 +889,7 @@ func writeArchiveZipEntry(ctx context.Context, zipWriter *zip.Writer, entry arch
 		return 0, err
 	}
 
-	file, err := os.Open(entry.AbsPath)
+	file, err := entry.Tree.openFile(entry.AbsPath)
 	if err != nil {
 		return 0, err
 	}

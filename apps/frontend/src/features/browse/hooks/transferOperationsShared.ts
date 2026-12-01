@@ -209,18 +209,6 @@ export function triggerBrowserDownloadFromUrl(url: string, fileName?: string): v
   document.body.removeChild(anchor);
 }
 
-export function wasPageReloaded(): boolean {
-  if (typeof window === 'undefined' || typeof performance === 'undefined') {
-    return false;
-  }
-  const navigationEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  if (navigationEntries.length > 0) {
-    return navigationEntries[0]?.type === 'reload';
-  }
-  const legacyNavigation = performance.navigation;
-  return typeof legacyNavigation !== 'undefined' && legacyNavigation.type === legacyNavigation.TYPE_RELOAD;
-}
-
 export function normalizeUploadSource(files: UploadSource): File[] {
   if (files instanceof File) {
     return [files];

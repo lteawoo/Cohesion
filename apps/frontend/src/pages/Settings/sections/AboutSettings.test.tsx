@@ -20,6 +20,10 @@ const h = vi.hoisted(() => {
   };
 });
 
+vi.mock('@/features/auth/useAuth', () => ({
+  useAuth: () => ({ user: { permissions: ['account.write', 'server.config.read', 'server.config.write'] } }),
+}));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,

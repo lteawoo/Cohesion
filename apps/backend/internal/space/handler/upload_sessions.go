@@ -95,7 +95,7 @@ func (h *Handler) handleUploadSessions(w http.ResponseWriter, r *http.Request, s
 			return e
 		}
 	case http.MethodPost:
-		return h.completeUploadSession(w, r, u)
+		return h.completeUploadSession(w, r, u, nil)
 	case http.MethodDelete:
 		if err := rt.closeUploadSession(ctx, u, ""); err != nil {
 			return uploadIOError(err)
@@ -150,6 +150,12 @@ func (h *Handler) beginUploadSession(w http.ResponseWriter, r *http.Request, spa
 		return &web.Error{Code: 400, Message: "Invalid upload directory", Err: err}
 	}
 	defer dir.Close()
+	if link != nil {
+		id, err := requestDirectoryID(dir)
+		if err != nil || id != link.FolderID {
+			return fileRequestUnavailable()
+		}
+	}
 	plan, e := h.sessionUploadPlan(r.Context(), u, dir)
 	if e != nil {
 		return e
@@ -205,7 +211,41 @@ func openUploadDir(u *store.UploadSession) (*os.Root, error) {
 		return nil, err
 	}
 	defer root.Close()
-	return root.OpenRoot(u.Path)
+	selected, err := root.OpenRoot(u.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer selected.Close()
+	// A relative directory alias may resolve to another visible directory in
+	// this space. Reopen the physical path without links and compare the pinned
+	// identities before handing that directory to the publisher.
+	rootName, err := filepath.EvalSymlinks(u.Root)
+	if err != nil {
+		return nil, err
+	}
+	destination, err := filepath.EvalSymlinks(filepath.Join(u.Root, u.Path))
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(rootName, destination)
+	if err != nil || !filepath.IsLocal(rel) || ensurePathOutsideTrash(rel) != nil {
+		return nil, os.ErrPermission
+	}
+	verified, err := spaceTree(u.Root).openDir(filepath.Join(u.Root, rel), false)
+	if err != nil {
+		return nil, err
+	}
+	selectedID, err := selected.Stat(".")
+	if err != nil {
+		verified.Close()
+		return nil, err
+	}
+	verifiedID, err := verified.Stat(".")
+	if err != nil || !os.SameFile(selectedID, verifiedID) {
+		verified.Close()
+		return nil, os.ErrPermission
+	}
+	return verified, nil
 }
 
 func (h *Handler) sessionUploadPlan(ctx context.Context, u *store.UploadSession, dir *os.Root) (*uploadPlan, *web.Error) {
@@ -226,11 +266,7 @@ func (h *Handler) sessionUploadPlan(ctx context.Context, u *store.UploadSession,
 			name = numberedUploadName(u.Name, i)
 		}
 	}
-	info, err := dir.Lstat(u.Name)
-	if err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, &web.Error{Code: 409, Message: "Destination is a symbolic link"}
-	}
-	return h.buildUploadPlan(ctx, u.SpaceID, u.Root, u.Path, u.Name, u.Size, u.Policy, false)
+	return h.uploadPlanInDir(ctx, u.SpaceID, u.Path, u.Name, u.Size, u.Policy, false, dir, filepath.Join(u.Root, u.Path))
 }
 
 func (h *Handler) reserveSession(ctx context.Context, u *store.UploadSession, plan *uploadPlan) *web.Error {
