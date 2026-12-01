@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,49 +10,107 @@ import (
 	"syscall"
 	"testing"
 
+	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
 	"taeu.kr/cohesion/internal/space"
 )
 
-type permissionBrowseService struct{}
+type failedBrowseService struct{ cause error }
 
-func (permissionBrowseService) ListDirectory(_ bool, _ string) ([]browse.FileInfo, error) {
-	return nil, fmt.Errorf(
-		"fail to read directory: %w",
-		&os.PathError{Op: "open", Path: "/Users/twlee/Downloads", Err: syscall.EPERM},
-	)
+func (s failedBrowseService) ListDirectory(_ bool, path string) ([]browse.FileInfo, error) {
+	return nil, fmt.Errorf("fail to read directory: %w", &os.PathError{Op: "open", Path: path, Err: s.cause})
 }
 
-func TestHandleSpaceBrowseReturnsForbiddenForWrappedPermissionErrors(t *testing.T) {
+func TestHandleSpaceBrowseWrappedFilesystemErrors(t *testing.T) {
 	t.Parallel()
 
-	spaceRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(spaceRoot, "root"), 0o755); err != nil {
-		t.Fatalf("failed to prepare space root: %v", err)
+	store := &fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{
+		1: {ID: 1, SpaceName: "Space", SpacePath: t.TempDir()},
+	}}
+	for _, tc := range []struct {
+		cause   error
+		code    int
+		message string
+	}{
+		{syscall.EPERM, http.StatusForbidden, "Permission denied"},
+		{syscall.EIO, http.StatusInternalServerError, "Failed to list directory"},
+	} {
+		h := NewHandler(space.NewService(store), failedBrowseService{tc.cause}, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/spaces/1/browse", nil)
+		got := h.handleSpaceBrowse(httptest.NewRecorder(), req, 1)
+		if got == nil || got.Code != tc.code || got.Message != tc.message {
+			t.Errorf("browse with %v: got %+v, want %d %q", tc.cause, got, tc.code, tc.message)
+		}
 	}
+}
 
-	store := &fakeTransferSpaceStore{
-		spacesByID: map[int64]*space.Space{
-			1: {
-				ID:        1,
-				SpaceName: "Space",
-				SpacePath: filepath.Join(spaceRoot, "root"),
-			},
-		},
-	}
-	handler := NewHandler(space.NewService(store), permissionBrowseService{}, nil)
+func TestSpaceBrowseRootDisappearsAndReturns(t *testing.T) {
+	t.Parallel()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/spaces/1/browse?path=", nil)
-	rec := httptest.NewRecorder()
-
-	webErr := handler.handleSpaceBrowse(rec, req, 1)
-	if webErr == nil {
-		t.Fatal("expected browse error")
+	h, accounts, db, _ := setupSpaceMembersHandler(t)
+	defer db.Close()
+	h.browseService = browse.NewService()
+	root := filepath.Join(t.TempDir(), "root")
+	if err := os.MkdirAll(filepath.Join(root, "visible"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if webErr.Code != http.StatusForbidden {
-		t.Fatalf("expected status %d, got %d", http.StatusForbidden, webErr.Code)
+	ctx := t.Context()
+	registered, err := h.spaceService.CreateSpace(ctx, &space.CreateSpaceRequest{SpaceName: "mounted", SpacePath: root})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if webErr.Message != "Permission denied" {
-		t.Fatalf("expected permission denied message, got %q", webErr.Message)
+	user, err := accounts.CreateUser(ctx, &account.CreateUserRequest{
+		Username: "reader", Password: "reader-password", Nickname: "Reader", Role: account.RoleUser,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := accounts.ReplaceSpaceMembers(ctx, registered.ID, []*account.UserSpacePermission{
+		{UserID: user.ID, SpaceID: registered.ID, Permission: account.PermissionRead},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	ctx = auth.WithClaims(ctx, &auth.Claims{Username: user.Username, UserID: user.ID})
+	get := func(path string, status int, result any) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("GET %s: got %d (%s), want %d", path, rec.Code, rec.Body.String(), status)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	browseURL := fmt.Sprintf("/api/spaces/%d/browse", registered.ID)
+	checkContents := func() {
+		t.Helper()
+		var files []browse.FileInfo
+		get(browseURL, http.StatusOK, &files)
+		if len(files) != 1 || files[0].Path != "visible" || !files[0].IsDir {
+			t.Fatalf("unexpected browse contents: %+v", files)
+		}
+	}
+	checkContents()
+	if err := os.Rename(root, root+"-detached"); err != nil {
+		t.Fatal(err)
+	}
+	var failure map[string]string
+	get(browseURL, http.StatusNotFound, &failure)
+	if failure["error"] != "Directory not found" {
+		t.Fatalf("unexpected browse error: %v", failure)
+	}
+	var spaces []spaceResponse
+	get("/api/spaces", http.StatusOK, &spaces)
+	if len(spaces) != 1 || spaces[0].ID != registered.ID {
+		t.Fatalf("reader lost access to registered space: %+v", spaces)
+	}
+	if err := os.Rename(root+"-detached", root); err != nil {
+		t.Fatal(err)
+	}
+	checkContents()
 }

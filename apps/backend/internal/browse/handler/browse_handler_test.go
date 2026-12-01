@@ -85,6 +85,18 @@ func TestHandleBrowseTreatsRequestsAsSystemBrowse(t *testing.T) {
 	}
 }
 
+func TestHandleBrowseReturnsNotFoundForMissingDirectory(t *testing.T) {
+	t.Parallel()
+
+	h := NewHandler(browse.NewService(), nil)
+	path := filepath.Join(t.TempDir(), "missing")
+	req := httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(path), nil)
+	got := h.handleBrowse(httptest.NewRecorder(), req)
+	if got == nil || got.Code != http.StatusNotFound || got.Message != "Directory not found" {
+		t.Fatalf("unexpected missing directory response: %+v", got)
+	}
+}
+
 func TestHandleBrowseReturnsForbiddenForWrappedPermissionErrors(t *testing.T) {
 	t.Parallel()
 
