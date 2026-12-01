@@ -37,13 +37,13 @@ brew install lteawoo/cohesion/cohesion
 brew services start cohesion
 ```
 
-Then open `http://localhost:3000`.
+Then open `http://localhost:3000`. Linux Homebrew services keep new installations under `$(brew --prefix)/var/cohesion` and continue using an existing readable installation in `/var/lib/cohesion`.
 
 ### Or Download a Release
 
 1. Download the latest package from [GitHub Releases](https://github.com/lteawoo/Cohesion/releases).
 2. Extract the archive.
-3. Run `cohesion` on macOS/Linux or `cohesion.exe` on Windows.
+3. Run `./cohesion` on macOS or `.\cohesion.exe` on Windows. For a new Linux installation under your own account, run `COHESION_STATE_ROOT="$HOME/.cohesion" ./cohesion` from the extracted directory. Use that same state root on later starts and for password recovery. An existing Linux installation should keep its original state root (normally `/var/lib/cohesion`).
 4. Open `http://localhost:3000` in your browser.
 
 ## Updating
