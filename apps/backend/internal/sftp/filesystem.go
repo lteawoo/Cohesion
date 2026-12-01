@@ -11,6 +11,7 @@ import (
 	pkgsftp "github.com/pkg/sftp"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/protocolfs"
+	"taeu.kr/cohesion/internal/space"
 )
 
 type spaceHandlers struct {
@@ -115,8 +116,10 @@ func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 	switch req.Method {
 	case "Mkdir":
 		return e.Mkdir(0755)
-	case "Remove", "Rmdir":
-		return e.Delete(req.Method == "Rmdir", false)
+	case "Remove":
+		return e.MoveToTrash(req.Context(), space.TrashFile)
+	case "Rmdir":
+		return e.MoveToTrash(req.Context(), space.TrashEmptyDirectory)
 	case "Setstat":
 		return setAttributes(e, req)
 	case "Link", "Symlink":
