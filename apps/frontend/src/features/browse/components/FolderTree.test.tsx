@@ -244,7 +244,7 @@ describe('FolderTree (space directory mode)', () => {
   it.each([
     ['/', '/Documents'],
     ['C:\\', 'C:\\Documents'],
-  ])('passes the root %s and child paths unchanged when selected', async (root, child) => {
+  ])('passes the root %s and child paths unchanged when selected', async (root: string, child: string) => {
     h.fetchBaseDirectories.mockResolvedValue([directory(root, root)]);
     h.fetchDirectoryContents.mockResolvedValue([directory(child, 'Documents')]);
     const user = userEvent.setup();

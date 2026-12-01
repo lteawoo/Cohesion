@@ -199,7 +199,7 @@ describe('DirectorySetupModal', () => {
   it.each([
     ['permission_denied', 'permissionDenied'],
     ['reserved_storage_overlap', 'reservedStorageOverlap'],
-  ])('keeps the modal open and shows %s after create-time revalidation', async (code, translation) => {
+  ])('keeps the modal open and shows %s after create-time revalidation', async (code: string, translation: string) => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     h.storeState.createSpace.mockRejectedValue(
