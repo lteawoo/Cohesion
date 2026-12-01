@@ -16,6 +16,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/space"
 	store "taeu.kr/cohesion/internal/space/store"
 )
 
@@ -97,6 +98,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		existing, err := dir.Lstat(u.Destination)
 		staged, stageErr := dir.Lstat(temp)
 		if errors.Is(stageErr, os.ErrNotExist) && matchesPublishedFile(dir, u) {
+			rt.quota.ReleaseWriteReservation(u.ID)
 			return h.finishUploadResponse(w, r, u, "uploaded")
 		}
 		if stageErr != nil {
@@ -107,10 +109,12 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		}
 		if existing == nil || !os.SameFile(existing, staged) {
 			// Linking in the destination directory atomically refuses to replace another writer's file.
-			if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size, u.ID); e != nil {
-				return e
+			err = rt.quota.PublishWrite(ctx, u.SpaceID, u.Size, u.ID, func() error {
+				return dir.Link(temp, u.Destination)
+			})
+			if errors.Is(err, space.ErrCheckWriteQuota) {
+				return writeQuotaWebError(err)
 			}
-			err = dir.Link(temp, u.Destination)
 			if errors.Is(err, os.ErrExist) {
 				u.Destination = ""
 				u.PublishReady = false
@@ -126,7 +130,8 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 			if err != nil {
 				return storageOperationWebError(err, "Destination cannot publish this submission")
 			}
-			h.invalidateQuotaForSpaces(u.SpaceID)
+		} else {
+			rt.quota.ReleaseWriteReservation(u.ID)
 		}
 		return h.finishUploadResponse(w, r, u, "uploaded")
 	}
@@ -135,6 +140,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		if !matchesPublishedFile(dir, u) {
 			return &web.Error{Code: 409, Message: "Published file changed"}
 		}
+		rt.quota.ReleaseWriteReservation(u.ID)
 	} else if err != nil {
 		return uploadIOError(err)
 	} else {
@@ -158,13 +164,14 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		if existing != nil {
 			existingBytes = existing.Size()
 		}
-		if e := h.ensureSpaceQuotaForWrite(ctx, u.SpaceID, u.Size-existingBytes, u.ID); e != nil {
-			return e
-		}
-		if u.Policy == "overwrite" {
-			err = dir.Rename(temp, u.Destination)
-		} else {
-			err = renameChild(dir, temp, dir, u.Destination)
+		err = rt.quota.PublishWrite(ctx, u.SpaceID, u.Size-existingBytes, u.ID, func() error {
+			if u.Policy == "overwrite" {
+				return dir.Rename(temp, u.Destination)
+			}
+			return renameChild(dir, temp, dir, u.Destination)
+		})
+		if errors.Is(err, space.ErrCheckWriteQuota) {
+			return writeQuotaWebError(err)
 		}
 		if errors.Is(err, os.ErrExist) {
 			return &web.Error{Code: 409, Message: "File already exists"}
@@ -172,7 +179,6 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return storageOperationWebError(err, "Cannot publish uploaded file")
 		}
-		h.invalidateQuotaForSpaces(u.SpaceID)
 	}
 	return h.finishUploadResponse(w, r, u, "uploaded")
 }

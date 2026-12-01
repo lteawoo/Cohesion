@@ -191,13 +191,17 @@ func (h *Handler) ensureSpaceQuotaForWrite(ctx context.Context, spaceID int64, d
 	}
 
 	if err := h.quotaService.EnsureCanWrite(ctx, spaceID, deltaBytes, reservationID); err != nil {
-		var quotaErr *space.QuotaExceededError
-		if errors.As(err, &quotaErr) {
-			return &web.Error{Code: http.StatusInsufficientStorage, Message: "Space quota exceeded", Err: err}
-		}
-		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to evaluate space quota", Err: err}
+		return writeQuotaWebError(err)
 	}
 	return nil
+}
+
+func writeQuotaWebError(err error) *web.Error {
+	var quotaErr *space.QuotaExceededError
+	if errors.As(err, &quotaErr) {
+		return &web.Error{Code: http.StatusInsufficientStorage, Message: "Space quota exceeded", Err: err}
+	}
+	return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to evaluate space quota", Err: err}
 }
 
 func (h *Handler) invalidateQuotaForSpaces(spaceIDs ...int64) {

@@ -221,35 +221,30 @@ func (s *StagedWrite) Finish() error {
 	if e.HasActiveWrite() {
 		return fs.ErrExist
 	}
-	if s.writes.quota != nil {
-		if err := s.writes.quota.EnsureCanWrite(s.ctx, e.Space.ID, s.size-s.baseSize, s.name); err != nil {
-			return err
-		}
-	}
 	if err := s.preparePublicationMetadata(); err != nil {
 		return err
 	}
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
-	source := &Path{Dir: s.dir, Name: stagePayload}
-	if err := source.rename(e.Path, s.Original() != nil); err != nil {
-		if s.Original() == nil {
-			return err
-		}
-		payload, statErr := source.Stat()
-		if statErr != nil || (!payload.IsDir() && !s.Original().IsDir()) {
-			return err
-		}
-		if err := s.replaceCollection(source); err != nil {
-			return err
-		}
+	if err := s.writes.quota.PublishWrite(s.ctx, e.Space.ID, s.size-s.baseSize, s.name, s.publish); err != nil {
+		return err
 	}
-	e.Changed()
-	if s.writes.quota != nil {
-		s.writes.quota.ReleaseWriteReservation(s.name)
-	}
+	Changed(e.index, e.Space.ID)
 	return nil
+}
+
+func (s *StagedWrite) publish() error {
+	source := &Path{Dir: s.dir, Name: stagePayload}
+	renameErr := source.rename(s.entry.Path, s.Original() != nil)
+	if renameErr == nil || s.Original() == nil {
+		return renameErr
+	}
+	payload, err := source.Stat()
+	if err != nil || (!payload.IsDir() && !s.Original().IsDir()) {
+		return renameErr
+	}
+	return s.replaceCollection(source)
 }
 
 func (s *StagedWrite) preparePublicationMetadata() error {

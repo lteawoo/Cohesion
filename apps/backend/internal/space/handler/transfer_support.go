@@ -74,8 +74,8 @@ func (h *Handler) createUploadStageFile(ctx context.Context) (*os.File, string, 
 	return file, file.Name(), nil
 }
 
-func (h *Handler) finalizeUploadedFile(ctx context.Context, tree spaceTree, stagePath, destPath string, overwrite bool) error {
-	dir, name, err := tree.parent(destPath)
+func (h *Handler) finalizeUploadedFile(ctx context.Context, sp *space.Space, plan *uploadPlan, stagePath string, fileSize int64, reservationID string) error {
+	dir, name, err := spaceTree(sp.SpacePath).parent(plan.destPath)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (h *Handler) finalizeUploadedFile(ctx context.Context, tree spaceTree, stag
 	if err != nil {
 		return err
 	}
-	tempPath, err := filepath.Abs(filepath.Join(filepath.Dir(destPath), temp))
+	tempPath, err := filepath.Abs(filepath.Join(filepath.Dir(plan.destPath), temp))
 	if err != nil {
 		return err
 	}
@@ -120,10 +120,12 @@ func (h *Handler) finalizeUploadedFile(ctx context.Context, tree spaceTree, stag
 	if err = copyUploadStage(stagePath, f); err != nil {
 		return err
 	}
-	if overwrite {
-		return dir.Rename(temp, name)
-	}
-	return renameChild(dir, temp, dir, name)
+	return h.quotaService.PublishWrite(ctx, sp.ID, fileSize-plan.existingBytes, reservationID, func() error {
+		if plan.conflictPolicy == uploadConflictPolicyOverwrite {
+			return dir.Rename(temp, name)
+		}
+		return renameChild(dir, temp, dir, name)
+	})
 }
 
 func copyUploadStage(path string, destination *os.File) error {
