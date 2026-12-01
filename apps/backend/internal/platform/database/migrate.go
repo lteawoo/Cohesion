@@ -19,6 +19,9 @@ var searchIndexDDL string
 //go:embed queries/download_links.sql
 var downloadLinksDDL string
 
+//go:embed queries/share_history.sql
+var shareHistoryDDL string
+
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := migrateUsersRoleConstraint(ctx, db); err != nil {
 		return err
@@ -52,11 +55,40 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	hasManifest, err := tableHasColumn(ctx, db, "download_links", "manifest")
-	if err != nil || hasManifest {
+	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, "ALTER TABLE download_links ADD COLUMN manifest TEXT NOT NULL DEFAULT ''")
-	return err
+	if !hasManifest {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE download_links ADD COLUMN manifest TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return installShareHistory(ctx, db)
+}
+
+func installShareHistory(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var installed bool
+	var now int64
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='share_history'), unixepoch()`).Scan(&installed, &now); err != nil || installed {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, shareHistoryDDL); err != nil {
+		return err
+	}
+	// Only shares still active at installation can enter history. The transfer
+	// runtime will reclaim old snapshots and settle outstanding submissions.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM download_links WHERE expires<=?`, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE file_requests SET closed=1,token='closed:'||id WHERE closed=1 OR expires<=?`, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Old space migrations rewrote the derived indexes' foreign keys to a

@@ -400,6 +400,40 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
   display: none;
 }
 
+.layout-sider-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ant-color-text);
+  text-decoration: none;
+}
+
+.layout-sider-link .anticon {
+  justify-content: center;
+  width: 20px;
+  font-size: 18px;
+}
+
+.layout-sider-link:hover {
+  background: var(--ant-control-item-bg-hover);
+  color: var(--ant-color-text);
+}
+
+.layout-sider-link[aria-current='page'] {
+  background: var(--ant-control-item-bg-active);
+  color: var(--app-nav-selected-text);
+  font-weight: 600;
+}
+
+.layout-sider-link:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border-hover);
+  outline-offset: -2px;
+}
+
 .layout-sider-footer-action {
   justify-content: flex-start;
   min-height: 40px;

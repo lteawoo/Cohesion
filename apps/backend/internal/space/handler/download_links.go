@@ -64,18 +64,13 @@ func (h *Handler) handleDownloadLinks(w http.ResponseWriter, r *http.Request, sp
 		if err != nil || id <= 0 {
 			return unavailableDownload()
 		}
-		rt.shared.mu.Lock()
-		defer rt.shared.mu.Unlock()
-		snapshot, err := rt.store.DeleteDownloadLink(r.Context(), id, spaceID)
+		err = rt.closeDownloadLink(r.Context(), id, spaceID, 0)
 		if errors.Is(err, sql.ErrNoRows) {
 			return unavailableDownload()
 		}
 		if err != nil {
 			return uploadIOError(err)
 		}
-		if validTransferID(snapshot) {
-			_ = os.Remove(rt.shared.filename(snapshot))
-		} // The janitor retries files held by ongoing downloads.
 		w.WriteHeader(204)
 		return nil
 	default:

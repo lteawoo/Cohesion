@@ -5,6 +5,7 @@ import TrashExplorer from "@/features/browse/components/TrashExplorer"
 import Settings from "@/pages/Settings"
 import SharedDownload from "@/features/downloadLinks/SharedDownload"
 import FileDrop from "@/features/fileRequests/FileDrop"
+import MyShares from "@/features/myShares/MyShares"
 import Login from "@/pages/Login"
 import RequireAuth from "@/features/auth/RequireAuth"
 
@@ -28,6 +29,7 @@ export default function App() {
             path="/trash"
             element={<TrashExplorer />}
           />
+          <Route path="/my-shares" element={<MyShares />} />
         </Route>
         <Route
           path="/settings"

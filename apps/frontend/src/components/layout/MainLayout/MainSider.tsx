@@ -1,6 +1,7 @@
 import DirectorySetupModal from "@/features/space/components/DirectorySetupModal";
 import FolderTree from "@/features/browse/components/FolderTree";
-import { PlusOutlined, CloseOutlined } from "@ant-design/icons";
+import { PlusOutlined, CloseOutlined, ShareAltOutlined } from "@ant-design/icons";
+import { MdDelete } from "react-icons/md";
 import { Button, Layout, theme, App, Tree } from "antd";
 import type { Space } from "@/features/space/types";
 import { useMemo, useState } from "react";
@@ -9,7 +10,7 @@ import { useSpaceStore } from "@/stores/spaceStore";
 import { useBrowseStore } from "@/stores/browseStore";
 import { useAuth } from "@/features/auth/useAuth";
 import SidePanelShell from "@/components/common/SidePanelShell";
-import { useLocation, useNavigate } from "react-router";
+import { NavLink, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const { Sider } = Layout;
@@ -29,6 +30,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
   const navigate = useNavigate();
   const isSearchMode = location.pathname === "/search";
   const isTrashMode = location.pathname === "/trash";
+  const isMySharesMode = location.pathname === "/my-shares";
   const { user } = useAuth();
   const canWriteSpaces = (user?.permissions ?? []).includes("space.write");
   const [isOpen, setIsOpen] = useState(false);
@@ -38,7 +40,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
   const [isDeleting, setIsDeleting] = useState(false);
   const treeSelectedKeys = useMemo<Key[]>(() => {
-    if (isSearchMode || isTrashMode) {
+    if (isSearchMode || isTrashMode || isMySharesMode) {
       return [];
     }
     if (!selectedSpace) {
@@ -48,7 +50,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
       return [`space-${selectedSpace.id}`];
     }
     return [`space-${selectedSpace.id}::${selectedPath}`];
-  }, [isSearchMode, isTrashMode, selectedPath, selectedSpace]);
+  }, [isSearchMode, isTrashMode, isMySharesMode, selectedPath, selectedSpace]);
   const trashTreeSelectedKeys = useMemo<Key[]>(
     () => (isTrashMode ? ["trash-action"] : []),
     [isTrashMode]
@@ -126,7 +128,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
           onSpaceDelete={canWriteSpaces ? handleDeleteSpace : undefined}
           selectedKeys={treeSelectedKeys}
           isSearchMode={isSearchMode}
-          bypassSameSelectionGuard={isSearchMode || isTrashMode}
+          bypassSameSelectionGuard={isSearchMode || isTrashMode || isMySharesMode}
         />
         {canOpenTrash && <Tree.DirectoryTree
           className="folder-tree layout-sider-tree-action"
@@ -137,13 +139,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
               key: "trash-action",
               title: (
                 <span className="layout-sider-tree-action-title">
-                  <span
-                    className="material-symbols-rounded layout-sider-tree-action-icon"
-                    style={{ fontVariationSettings: '"FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20' }}
-                    aria-hidden="true"
-                  >
-                    delete
-                  </span>
+                  <MdDelete className="layout-sider-tree-action-icon" aria-hidden="true" />
                   <span>{t("mainSider.trash")}</span>
                 </span>
               ),
@@ -154,6 +150,10 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
           expandAction={false}
           showIcon={false}
         />}
+        <NavLink className="layout-sider-link" to="/my-shares" onClick={onAfterSelect}>
+          <ShareAltOutlined aria-hidden="true" />
+          <span>{t("myShares.title")}</span>
+        </NavLink>
       </SidePanelShell>
     </>
   );

@@ -31,10 +31,11 @@ type DownloadLink struct {
 
 const linkColumns = "id, token, snapshot, owner, space_id, path, size, expires, manifest"
 
-func scanDownloadLink(row interface{ Scan(...any) error }) (DownloadLink, error) {
+func scanDownloadLink(row interface{ Scan(...any) error }, extra ...any) (DownloadLink, error) {
 	var l DownloadLink
 	var manifest string
-	err := row.Scan(&l.ID, &l.Token, &l.Snapshot, &l.Owner, &l.SpaceID, &l.Path, &l.Size, &l.Expires, &manifest)
+	columns := []any{&l.ID, &l.Token, &l.Snapshot, &l.Owner, &l.SpaceID, &l.Path, &l.Size, &l.Expires, &manifest}
+	err := row.Scan(append(columns, extra...)...)
 	if err == nil && manifest != "" {
 		err = json.Unmarshal([]byte(manifest), &l.Items)
 		l.ItemCount = len(l.Items)
@@ -85,16 +86,75 @@ func (s *TransferStore) ActiveDownloadLink(ctx context.Context, token string, no
 	return scanDownloadLink(s.db.QueryRowContext(ctx, "SELECT "+linkColumns+` FROM download_links WHERE token=? AND expires>? AND EXISTS(SELECT 1 FROM space WHERE id=space_id) AND EXISTS(SELECT 1 FROM users WHERE id=owner)`, token, now))
 }
 
-func (s *TransferStore) DeleteDownloadLink(ctx context.Context, id, spaceID int64) (string, error) {
-	var snapshot string
-	err := s.db.QueryRowContext(ctx, "DELETE FROM download_links WHERE id=? AND space_id=? RETURNING snapshot", id, spaceID).Scan(&snapshot)
-	return snapshot, err
+// DeleteDownloadLink accepts owner=0 for the existing space manager endpoint.
+func (s *TransferStore) DeleteDownloadLink(ctx context.Context, id, spaceID, owner int64) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var closedAt int64
+	link, err := scanDownloadLink(tx.QueryRowContext(ctx, `DELETE FROM download_links
+ WHERE id=? AND space_id=? AND (?=0 OR owner=?) AND expires>unixepoch() RETURNING `+linkColumns+`, unixepoch()`,
+		id, spaceID, owner, owner), &closedAt)
+	if err != nil {
+		return "", err
+	}
+	if err := archiveDownload(ctx, tx, link, closedAt, ShareRevoked); err != nil {
+		return "", err
+	}
+	return link.Snapshot, tx.Commit()
 }
 
-func (s *TransferStore) LiveDownloadSnapshots(ctx context.Context, now int64) (map[string]bool, error) {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM download_links WHERE expires<=? OR NOT EXISTS(SELECT 1 FROM space WHERE id=space_id) OR NOT EXISTS(SELECT 1 FROM users WHERE id=owner)`, now); err != nil {
+// ExpireDownloadLinks with owner=0 runs maintenance across all accounts.
+func (s *TransferStore) ExpireDownloadLinks(ctx context.Context, now, owner int64) ([]string, error) {
+	where := `expires<=? OR NOT EXISTS(SELECT 1 FROM space WHERE id=space_id) OR NOT EXISTS(SELECT 1 FROM users WHERE id=owner)`
+	args := []any{now}
+	if owner != 0 {
+		where = `owner=? AND expires<=?`
+		args = []any{owner, now}
+		var due bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM download_links WHERE `+where+`)`, args...).Scan(&due); err != nil || !due {
+			return nil, err
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return nil, err
 	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `DELETE FROM download_links WHERE `+where+` RETURNING `+linkColumns, args...)
+	if err != nil {
+		return nil, err
+	}
+	var snapshots []string
+	var expired []DownloadLink
+	for rows.Next() {
+		link, err := scanDownloadLink(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		snapshots = append(snapshots, link.Snapshot)
+		if link.Expires > now-shareHistorySeconds && link.Expires <= now {
+			expired = append(expired, link)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, link := range expired {
+		if err := archiveDownload(ctx, tx, link, link.Expires, ShareExpired); err != nil {
+			return nil, err
+		}
+	}
+	return snapshots, tx.Commit()
+}
+
+func (s *TransferStore) LiveDownloadSnapshots(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT snapshot FROM download_links")
 	if err != nil {
 		return nil, err

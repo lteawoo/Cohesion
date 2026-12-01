@@ -89,6 +89,9 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 	if err := runtime.restoreUploadSessions(ctx); err != nil {
 		return nil, err
 	}
+	if err := transferStore.PurgeShareHistory(ctx, time.Now().Unix()); err != nil {
+		return nil, err
+	}
 	if err := runtime.cleanUploadStages(ctx); err != nil {
 		return nil, err
 	}
@@ -122,6 +125,9 @@ func (h *Handler) RunTransferCleanup(ctx context.Context) {
 			}
 			if err := h.transferRuntime.expireUploadSessions(ctx); err != nil {
 				log.Warn().Err(err).Msg("failed to expire upload sessions")
+			}
+			if err := h.transferRuntime.store.PurgeShareHistory(ctx, time.Now().Unix()); err != nil {
+				log.Warn().Err(err).Msg("failed to purge share history")
 			}
 			if err := h.transferRuntime.cleanUploadStages(ctx); err != nil {
 				log.Warn().Err(err).Msg("failed to clean up abandoned upload stages")

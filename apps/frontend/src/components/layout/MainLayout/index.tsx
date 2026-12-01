@@ -447,6 +447,7 @@ const PageLayout = () => {
                   <Button
                     type="text"
                     icon={<MenuOutlined />}
+                    aria-label={t("mainLayout.openNavigation")}
                     onClick={() => setIsNavOpen(true)}
                   />
                 )}

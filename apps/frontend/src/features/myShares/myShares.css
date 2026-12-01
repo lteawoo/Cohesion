@@ -1,0 +1,446 @@
+.my-shares-scroll {
+  height: 100%;
+  overflow: auto;
+  background: var(--ant-color-bg-layout);
+}
+
+.my-shares {
+  --share-foreground: var(--ant-color-text);
+  --share-muted: var(--ant-color-text-secondary);
+  --share-surface: var(--ant-color-bg-container);
+  --share-line: var(--ant-color-border-secondary);
+  --share-accent: var(--ant-color-primary);
+  --share-accent-soft: var(--ant-control-item-bg-active);
+  --share-warning: #805018;
+  --share-danger: #a33a48;
+  container: my-shares / inline-size;
+  max-width: 1104px;
+  margin: auto;
+  padding: 56px 24px 24px;
+  color: var(--share-foreground);
+  color-scheme: light;
+}
+
+.app-theme-dark .my-shares {
+  --share-accent: #b7cfe4;
+  --share-warning: #efc38c;
+  --share-danger: #f2a4ad;
+  color-scheme: dark;
+}
+
+.my-shares h1 {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.my-shares-tabs {
+  display: flex;
+  gap: 24px;
+  margin: 24px 0 20px;
+  border-bottom: 1px solid var(--share-line);
+}
+
+.my-shares-tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--share-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.my-shares-tabs a:hover,
+.my-shares-tabs a[aria-current='page'] {
+  color: var(--share-foreground);
+}
+
+.my-shares-tabs a[aria-current='page'] {
+  border-bottom-color: var(--share-accent);
+}
+
+.my-shares-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.my-shares-search {
+  position: relative;
+  flex: 0 1 248px;
+  min-width: 0;
+}
+
+.my-shares-search .anticon {
+  position: absolute;
+  inset: 0 auto 0 12px;
+  color: var(--share-muted);
+  pointer-events: none;
+}
+
+.my-shares input,
+.my-shares select,
+.my-shares-button,
+.my-shares-more {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--share-line);
+  border-radius: 8px;
+  background: var(--share-surface);
+  color: var(--share-foreground);
+  font: inherit;
+}
+
+.my-shares-search input {
+  width: 100%;
+  padding-inline-start: 36px;
+}
+
+.my-shares-search input::placeholder {
+  color: var(--share-muted);
+}
+
+.my-shares select {
+  max-width: 100%;
+  padding-inline: 8px;
+  color: var(--share-muted);
+}
+
+.my-shares-tools select,
+.my-shares-button,
+.my-shares-more {
+  cursor: pointer;
+}
+
+.my-shares-count {
+  margin-inline-start: auto;
+  color: var(--share-muted);
+}
+
+.my-shares-retention {
+  margin: 0 0 12px;
+  color: var(--share-muted);
+}
+
+.my-shares-panel {
+  border: 1px solid var(--share-line);
+  border-radius: 12px;
+  background: var(--share-surface);
+}
+
+.my-shares-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-shares-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 0.35fr) minmax(144px, 0.42fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 94px;
+  padding: 16px 20px;
+}
+
+.my-shares-history .my-shares-row {
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 0.35fr) minmax(144px, 0.42fr) 44px;
+}
+
+.my-shares-row + .my-shares-row {
+  border-top: 1px solid var(--share-line);
+}
+
+.my-shares-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.my-shares-name > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.my-shares-name strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+.my-shares-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--share-accent-soft);
+  color: var(--share-accent);
+  font-size: 18px;
+}
+
+.my-shares-history .my-shares-symbol {
+  background: var(--ant-color-bg-layout);
+  color: var(--share-muted);
+}
+
+.my-shares-meta,
+.my-shares-usage span + span,
+.my-shares-expiration time {
+  display: block;
+  color: var(--share-muted);
+  font-size: 13px;
+}
+
+.my-shares-meta {
+  margin-top: 4px;
+}
+
+.my-shares-panel:not(.my-shares-history) time {
+  white-space: nowrap;
+}
+
+.my-shares-usage,
+.my-shares-expiration {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-shares-expiration > span {
+  word-break: keep-all;
+}
+
+.my-shares-soon {
+  color: var(--share-warning);
+  font-weight: 600;
+}
+
+.my-shares-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.my-shares-more {
+  min-width: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 20px;
+}
+
+.my-shares-button:not(:disabled):hover,
+.my-shares-more:hover {
+  background: var(--share-accent-soft);
+}
+
+.my-shares :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--share-accent);
+  outline-offset: 2px;
+}
+
+.my-shares-empty {
+  margin: 0;
+  padding: 40px 16px;
+  color: var(--share-muted);
+  text-align: center;
+}
+
+.my-shares-empty p {
+  margin: 0 0 8px;
+}
+
+.my-shares-notice {
+  margin: 12px 0 0;
+  color: var(--share-muted);
+}
+
+.my-shares-dialog {
+  width: min(384px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px;
+  border: 1px solid var(--share-line);
+  border-radius: 12px;
+  background: var(--share-surface);
+  color: var(--share-foreground);
+  overflow: auto;
+}
+
+.my-shares-dialog::backdrop {
+  background: #0a152480;
+}
+
+.my-shares-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.my-shares-dialog p {
+  margin: 0 0 16px;
+  color: var(--share-muted);
+  overflow-wrap: anywhere;
+}
+
+.my-shares-dialog-options,
+.my-shares-dialog-field {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.my-shares-dialog-options button {
+  text-align: start;
+}
+
+.my-shares-dialog-field input {
+  width: 100%;
+  min-width: 0;
+  border-color: var(--ant-color-border);
+}
+
+.my-shares-dialog-field small {
+  color: var(--share-muted);
+  overflow-wrap: anywhere;
+}
+
+.my-shares-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.my-shares-dialog .my-shares-danger {
+  color: var(--share-danger);
+}
+
+.my-shares .my-shares-primary {
+  border-color: var(--share-accent);
+  background: var(--share-accent);
+  color: var(--share-surface);
+}
+
+.my-shares .my-shares-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--share-accent) 86%, var(--share-surface));
+}
+
+.my-shares-dialog button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@container my-shares (max-width: 660px) {
+  .my-shares-row,
+  .my-shares-history .my-shares-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 16px;
+  }
+
+  .my-shares-name {
+    grid-column: 1 / -1;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .my-shares-symbol {
+    flex-basis: 32px;
+    height: 32px;
+    font-size: 16px;
+  }
+
+  .my-shares-meta {
+    margin-top: 2px;
+  }
+
+  .my-shares-usage,
+  .my-shares-expiration {
+    grid-column: 1;
+    padding-inline-start: 40px;
+    font-size: 13px;
+  }
+
+  .my-shares-usage span + span,
+  .my-shares-expiration time {
+    display: inline;
+  }
+
+  .my-shares-usage span + span::before,
+  .my-shares-expiration time::before {
+    content: ' · ';
+  }
+
+  .my-shares-actions {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    align-self: end;
+    gap: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .my-shares {
+    padding: 32px 16px 24px;
+  }
+
+  .my-shares h1 {
+    font-size: 30px;
+  }
+
+  .my-shares-tabs {
+    margin: 16px 0;
+  }
+
+  .my-shares-search {
+    flex: 1 0 100%;
+  }
+
+  .my-shares-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 359px) {
+  .my-shares-tools select {
+    max-width: calc(50% - 4px);
+  }
+
+  .my-shares-row,
+  .my-shares-history .my-shares-row {
+    padding-inline: 12px;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-usage {
+    grid-column: 1 / -1;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-actions {
+    grid-row: 3;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-expiration time {
+    display: block;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-expiration time::before {
+    content: none;
+  }
+}

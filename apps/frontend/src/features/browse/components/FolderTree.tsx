@@ -8,6 +8,7 @@ import { useSpaceStore } from '@/stores/spaceStore';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { TreeInvalidationTarget } from '@/stores/browseStore';
 import { DeleteOutlined } from '@ant-design/icons';
+import { MdFolder, MdFolderOpen } from 'react-icons/md';
 import { useBrowseApi } from '../hooks/useBrowseApi';
 import type { FileNode, TreeDataNode } from '../types';
 import type { Space } from '@/features/space/types';
@@ -730,17 +731,8 @@ const FolderTree: React.FC<FolderTreeProps> = ({
           if (isLeaf) {
             return <span className="folder-tree-switcher-placeholder" aria-hidden="true" />;
           }
-          return (
-            <span
-              className="material-symbols-rounded folder-tree-switcher-icon"
-              style={{
-                fontVariationSettings: '"FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20',
-              }}
-              aria-hidden="true"
-            >
-              {expanded ? 'folder_open' : 'folder'}
-            </span>
-          );
+          const Icon = expanded ? MdFolderOpen : MdFolder;
+          return <Icon className="folder-tree-switcher-icon" aria-hidden="true" />;
         }}
         expandAction={false}
       />
