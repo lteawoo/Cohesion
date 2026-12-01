@@ -103,7 +103,7 @@ Files larger than 8 MiB upload in 4 MiB chunks. If your connection drops or you 
 4. After an interruption or reload, select **Resume upload** in the same tab and choose the original file. The server retains partial uploads for 24 hours after the last accepted chunk, up to the expiry or closure of the link.
 5. Reopen **File request** in the folder to see received bytes or close the link. Open **File request** at the space root to see and close your requests across all folders. Closing stops pending submissions and keeps previously received files.
 
-Moving or renaming the destination folder makes its link unavailable. Create a new request at the new location. The destination filesystem must support hard links and stable directory IDs (for example APFS, ext4 or NTFS).
+The link accepts files only while the original folder is at its original path. Reconnecting that volume restores access. To receive files at a new location, create a new request. The destination filesystem must support hard links and stable directory IDs (for example APFS, ext4 or NTFS).
 
 ## Share files for download
 

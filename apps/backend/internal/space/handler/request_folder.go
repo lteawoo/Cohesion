@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 
 	store "taeu.kr/cohesion/internal/space/store"
 )
@@ -27,12 +26,8 @@ func (rt *TransferRuntime) bindLegacyRequestFolders(ctx context.Context) error {
 func (rt *TransferRuntime) checkRequestFolder(ctx context.Context, request *store.FileRequest) (bool, error) {
 	dir, err := openUploadDir(&store.UploadSession{Root: request.Root, Path: request.Folder})
 	if err != nil {
-		// Preserve requests while the entire space is offline.
-		if errors.Is(err, os.ErrNotExist) {
-			if _, rootErr := os.Stat(request.Root); rootErr == nil {
-				return false, rt.retireRequestFolder(ctx, request)
-			}
-		}
+		// An empty mount point looks like any other missing directory. Keep
+		// the binding so reconnecting the original folder can resume uploads.
 		return false, nil
 	}
 	defer dir.Close()
@@ -49,17 +44,5 @@ func (rt *TransferRuntime) checkRequestFolder(ctx context.Context, request *stor
 			return false, err
 		}
 	}
-	if id != request.FolderID {
-		return false, rt.retireRequestFolder(ctx, request)
-	}
-	return true, nil
-}
-
-// The janitor may already have removed a request closed by another reader.
-func (rt *TransferRuntime) retireRequestFolder(ctx context.Context, request *store.FileRequest) error {
-	err := rt.store.CloseFileRequest(ctx, request.ID, request.Owner, request.SpaceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	return err
+	return id == request.FolderID, nil
 }

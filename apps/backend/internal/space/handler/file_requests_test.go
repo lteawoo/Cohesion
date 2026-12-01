@@ -233,6 +233,7 @@ func TestFileRequestFolderMoveAndReplacement(t *testing.T) {
 			}
 			f.drop("GET", link.Token, "", "", -1, 404)
 			f.drop("PUT", link.Token, key, "", -1, 404)
+			f.manager("DELETE", "&id="+strconv.FormatInt(link.ID, 10), "", 1, 204)
 			if err := f.h.transferRuntime.expireUploadSessions(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -335,4 +336,49 @@ func TestRequestThroughMovedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.drop("GET", link.Token, "", "", -1, 404)
+}
+
+func TestRequestResumesWhenOriginalVolumeReturns(t *testing.T) {
+	f, link := newRequestFixture(t)
+	key := strings.Repeat("V", 32)
+	f.drop("POST", link.Token, key, `{"filename":"receipt","size":2}`, -1, 200)
+	f.drop("PATCH", link.Token, key, "a", 0, 200)
+
+	offline := filepath.Join(t.TempDir(), "original-volume")
+	if err := os.Rename(f.files, offline); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.files, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.drop("GET", link.Token, "", "", -1, 404)
+
+	// A folder with the same name on another volume must not receive the file.
+	replacement := filepath.Join(f.files, "inbox")
+	if err := os.Mkdir(replacement, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.drop("PATCH", link.Token, key, "b", 1, 404)
+	if err := f.h.transferRuntime.expireUploadSessions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(replacement); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.files); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(offline, f.files); err != nil {
+		t.Fatal(err)
+	}
+	f.reopen()
+	f.allowDrops()
+	f.drop("GET", link.Token, "", "", -1, 200)
+	f.drop("PATCH", link.Token, key, "b", 1, 200)
+	f.drop("PUT", link.Token, key, "", -1, 200)
+	got, err := os.ReadFile(filepath.Join(f.files, "inbox", "receipt"))
+	if err != nil || string(got) != "ab" {
+		t.Fatal("reconnected submission", string(got), err)
+	}
+	f.assertClean()
 }
