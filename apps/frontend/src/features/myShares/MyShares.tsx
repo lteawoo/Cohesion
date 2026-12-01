@@ -11,12 +11,18 @@ import { dayMs, expiringSoonMs, hourMs, minuteMs, shareDeadline } from './shareT
 import { useMyShares } from './useMyShares';
 import './myShares.css';
 
-function ShareTime({ timestamp }: { timestamp: number }) {
+function ShareTime({ timestamp, active, now }: { timestamp: number; active: boolean; now: number }) {
   const { i18n } = useTranslation();
   const date = new Date(timestamp * 1000);
+  const exact = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  const short = new Intl.DateTimeFormat(i18n.language, {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== new Date(now).getFullYear() ? 'numeric' : undefined,
+  }).format(date);
   return (
-    <time dateTime={date.toISOString()}>
-      {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(date)}
+    <time dateTime={date.toISOString()} title={active ? exact : undefined} aria-label={active ? exact : undefined}>
+      {active ? short : exact}
     </time>
   );
 }
@@ -38,9 +44,14 @@ function ShareRow({ item, now, onCopy, onAction }: ShareRowProps) {
   const amount = isDownload
     ? t('myShares.files', { count: item.itemCount })
     : 'closedAt' in item ? t('myShares.finalReceived', { count: item.itemCount }) : t('myShares.received');
-  const byteCount = formatSize(item.byteCount);
-  const bytes = 'byteLimit' in item && item.byteLimit ? `${byteCount} / ${formatSize(item.byteLimit)}` : byteCount;
-  const space = item.path && item.path !== '.' ? `${item.spaceName} / ${item.path}` : item.spaceName;
+  const byteCount = formatSize(item.byteCount).replace(' ', '\u00a0');
+  const byteLimit = 'byteLimit' in item && item.byteLimit ? formatSize(item.byteLimit).replace(' ', '\u00a0') : '';
+  const bytes = byteLimit ? `${byteCount} / ${byteLimit}` : byteCount;
+  const path = item.path ?? '';
+  const folderPath = isDownload || path.endsWith(`/${item.name}`) || path === item.name
+    ? path.slice(0, Math.max(0, path.lastIndexOf('/')))
+    : path;
+  const space = folderPath && folderPath !== '.' ? `${item.spaceName} / ${folderPath}` : item.spaceName;
   const active = 'expires' in item;
   const remaining = shareDeadline(item) - now;
   const soon = active && remaining <= expiringSoonMs;
@@ -64,7 +75,7 @@ function ShareRow({ item, now, onCopy, onAction }: ShareRowProps) {
       </div>
       <div className="my-shares-expiration">
         <span className={soon ? 'my-shares-soon' : undefined}>{active ? remainingLabel : t(`myShares.${item.reason}`)}</span>
-        <ShareTime timestamp={active ? item.expires : item.closedAt} />
+        <ShareTime timestamp={active ? item.expires : item.closedAt} active={active} now={now} />
       </div>
       <div className="my-shares-actions">
         {active && (
@@ -104,6 +115,7 @@ function MySharesView({ view }: { view: ShareView }) {
   const kind = params.get('kind') ?? '';
   const status = params.get('status') ?? '';
   const search = query.trim().toLocaleLowerCase(i18n.language);
+  const selectedItem = selection && items?.find((item) => item.id === selection.item.id && item.kind === selection.item.kind);
   const visible = (items ?? []).filter((item) => {
     if (shareDeadline(item) <= now || (kind && kind !== item.kind)) return false;
     if (status === 'soon' && shareDeadline(item) - now > expiringSoonMs) return false;
@@ -205,7 +217,7 @@ function MySharesView({ view }: { view: ShareView }) {
           : items === null
             ? <p className="my-shares-empty" role="status">{t('myShares.loading')}</p>
             : visible.length > 0
-              ? <ul aria-label={t('myShares.list')}>
+              ? <ul role="list" aria-label={t('myShares.list')}>
                   {visible.map((item) => (
                     <ShareRow
                       key={`${item.kind}:${item.id}`}
@@ -224,14 +236,21 @@ function MySharesView({ view }: { view: ShareView }) {
         {notice === 'copied' ? t('fileRequest.copied') : notice ? t(`myShares.${notice}`) : null}
       </p>
       {selection && (
-        <ShareDialog selection={selection} now={now} onDismiss={closeDialog} onComplete={complete} onUnavailable={reload} />
+        <ShareDialog
+          selection={selectedItem ? { ...selection, item: selectedItem } : selection}
+          unavailable={!selectedItem || shareDeadline(selectedItem) <= now}
+          now={now}
+          onDismiss={closeDialog}
+          onComplete={complete}
+          onUnavailable={reload}
+        />
       )}
     </>
   );
 }
 
 export default function MyShares() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params] = useSearchParams();
   const view = params.get('view') === 'history' ? 'history' : 'active';
 
@@ -245,7 +264,7 @@ export default function MyShares() {
 
   return (
     <div className="my-shares-scroll">
-      <section className="my-shares" aria-labelledby="my-shares-title">
+      <section className="my-shares" aria-labelledby="my-shares-title" lang={i18n.language}>
         <h1 id="my-shares-title">{t('myShares.title')}</h1>
         <nav className="my-shares-tabs" aria-label={t('myShares.views')}>
           {(['active', 'history'] as const).map((tab) => (

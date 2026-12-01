@@ -207,6 +207,10 @@
   margin-top: 4px;
 }
 
+.my-shares-panel:not(.my-shares-history) time {
+  white-space: nowrap;
+}
+
 .my-shares-usage,
 .my-shares-expiration {
   overflow-wrap: anywhere;
@@ -401,7 +405,12 @@
   }
 
   .my-shares-count {
-    font-size: 13px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -410,13 +419,16 @@
     max-width: calc(50% - 4px);
   }
 
-  .my-shares-count {
-    flex-basis: 100%;
-    text-align: end;
-  }
-
   .my-shares-row,
   .my-shares-history .my-shares-row {
     padding-inline: 12px;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-usage {
+    grid-column: 1 / -1;
+  }
+
+  .my-shares-panel:not(.my-shares-history) .my-shares-actions {
+    grid-row: 3;
   }
 }

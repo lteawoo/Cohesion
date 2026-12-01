@@ -179,8 +179,13 @@ it('removes a share at expiry while the view stays open and shows history within
   const page = mount();
   await act(async () => {});
   expect(page.getByRole('button', { name: 'roadmap.pdf 외 2개 링크 복사' })).toBeTruthy();
+  await act(async () => { page.getByRole('button', { name: 'roadmap.pdf 외 2개 관리' }).click(); });
+  expect(page.getByRole('button', { name: '만료일 변경' })).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(page.getByText('사용 중인 공유가 없습니다.')).toBeTruthy();
+  expect(page.getByRole('alert').textContent).toContain('이미 종료됐거나');
+  expect(page.queryByRole('button', { name: '만료일 변경' })).toBeNull();
+  await act(async () => { page.getByRole('button', { name: '닫기' }).click(); });
   await act(async () => { page.getByRole('link', { name: '내역' }).click(); });
   expect(page.getByRole('button', { name: 'roadmap.pdf 외 2개 내역 삭제' })).toBeTruthy();
   expect(page.queryByText('원본 접수')).toBeNull();

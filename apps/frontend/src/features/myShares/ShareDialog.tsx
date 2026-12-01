@@ -16,19 +16,21 @@ export interface ShareDialogSelection {
 
 interface ShareDialogProps {
   selection: ShareDialogSelection;
+  unavailable: boolean;
   now: number;
   onDismiss: (restoreOpener?: boolean) => void;
   onComplete: (item: MyShare, change: ShareChange) => void;
   onUnavailable: () => void;
 }
 
-export default function ShareDialog({ selection, now, onDismiss, onComplete, onUnavailable }: ShareDialogProps) {
+export default function ShareDialog({ selection, unavailable, now, onDismiss, onComplete, onUnavailable }: ShareDialogProps) {
   const { t } = useTranslation();
   const { item, name, address } = selection;
   const [action, setAction] = useState(selection.action);
   const [expiry, setExpiry] = useState(() => 'expires' in item ? dateTimeInputValue(new Date(item.expires * 1000)) : '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'invalidExpiry' | 'unavailable' | 'actionError' | null>(null);
+  const isUnavailable = unavailable || error === 'unavailable';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const initialFocus = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -44,12 +46,12 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
   }, []);
 
   useEffect(() => {
-    initialFocus.current?.focus();
-  }, [action]);
+    if (!pending) initialFocus.current?.focus();
+  }, [action, isUnavailable, pending]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || action === 'manage' || action === 'copy') return;
+    if (pending || isUnavailable || action === 'manage' || action === 'copy') return;
 
     const now = Date.now();
     if (shareDeadline(item) <= now) {
@@ -107,8 +109,8 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
     remove: t('myShares.removeHint', { name }),
     copy: t('fileRequest.copyHint'),
   };
-  const manageOptions = action === 'manage';
-  const onlyDismiss = manageOptions || action === 'copy';
+  const manageOptions = action === 'manage' && !isUnavailable;
+  const onlyDismiss = isUnavailable || manageOptions || action === 'copy';
 
   return (
     <dialog
@@ -123,7 +125,9 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
     >
       <form noValidate aria-busy={pending} onSubmit={(event) => void submit(event)}>
         <h2 id={titleId}>{titles[action]}</h2>
-        <p id={descriptionId}>{descriptions[action]}</p>
+        <p id={descriptionId} role={isUnavailable ? 'alert' : undefined}>
+          {isUnavailable ? t('myShares.unavailable') : descriptions[action]}
+        </p>
         {manageOptions && (
           <div className="my-shares-dialog-options">
             <button
@@ -139,7 +143,7 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
             </button>
           </div>
         )}
-        {action === 'edit' && (
+        {action === 'edit' && !isUnavailable && (
           <div className="my-shares-dialog-field">
             <label htmlFor={pickerId}>{t('myShares.expiry')}</label>
             <input
@@ -160,7 +164,7 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
             <small id={zoneId}>{t('myShares.expiryZone', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</small>
           </div>
         )}
-        {action === 'copy' && (
+        {action === 'copy' && !isUnavailable && (
           <div className="my-shares-dialog-field">
             <input
               aria-label={t(item.kind === 'download' ? 'downloadLink.address' : 'fileRequest.link')}
@@ -171,12 +175,12 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
             />
           </div>
         )}
-        {error && <p role="alert" className="my-shares-danger">{t(`myShares.${error}`)}</p>}
+        {error && !isUnavailable && <p role="alert" className="my-shares-danger">{t(`myShares.${error}`)}</p>}
         <footer>
           <button
             className="my-shares-button"
             type="button"
-            ref={action === 'end' || action === 'remove' ? (node) => { initialFocus.current = node; } : undefined}
+            ref={isUnavailable || action === 'end' || action === 'remove' ? (node) => { initialFocus.current = node; } : undefined}
             onClick={() => onDismiss()}
             disabled={pending}
           >
@@ -186,7 +190,7 @@ export default function ShareDialog({ selection, now, onDismiss, onComplete, onU
             <button
               className={`my-shares-button ${action === 'edit' ? 'my-shares-primary' : 'my-shares-danger'}`}
               type="submit"
-              disabled={pending || error === 'unavailable'}
+              disabled={pending}
             >
               {t(action === 'edit' ? 'myShares.save' : `myShares.${action}`)}
             </button>
