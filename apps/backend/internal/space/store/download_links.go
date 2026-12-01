@@ -106,15 +106,24 @@ func (s *TransferStore) DeleteDownloadLink(ctx context.Context, id, spaceID, own
 	return link.Snapshot, tx.Commit()
 }
 
-func (s *TransferStore) ExpireDownloadLinks(ctx context.Context, now int64) ([]string, error) {
+// ExpireDownloadLinks with owner=0 runs maintenance across all accounts.
+func (s *TransferStore) ExpireDownloadLinks(ctx context.Context, now, owner int64) ([]string, error) {
+	where := `expires<=? OR NOT EXISTS(SELECT 1 FROM space WHERE id=space_id) OR NOT EXISTS(SELECT 1 FROM users WHERE id=owner)`
+	args := []any{now}
+	if owner != 0 {
+		where = `owner=? AND expires<=?`
+		args = []any{owner, now}
+		var due bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM download_links WHERE `+where+`)`, args...).Scan(&due); err != nil || !due {
+			return nil, err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `DELETE FROM download_links
- WHERE expires<=? OR NOT EXISTS(SELECT 1 FROM space WHERE id=space_id) OR NOT EXISTS(SELECT 1 FROM users WHERE id=owner)
- RETURNING `+linkColumns, now)
+	rows, err := tx.QueryContext(ctx, `DELETE FROM download_links WHERE `+where+` RETURNING `+linkColumns, args...)
 	if err != nil {
 		return nil, err
 	}

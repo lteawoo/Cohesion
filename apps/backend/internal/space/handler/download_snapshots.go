@@ -72,7 +72,7 @@ func (s *downloadSnapshots) reserve(ctx context.Context, db *store.TransferStore
 func (s *downloadSnapshots) cleanup(ctx context.Context, db *store.TransferStore) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := db.ExpireDownloadLinks(ctx, time.Now().Unix()); err != nil {
+	if _, err := db.ExpireDownloadLinks(ctx, time.Now().Unix(), 0); err != nil {
 		return err
 	}
 	live, err := db.LiveDownloadSnapshots(ctx)
@@ -97,10 +97,10 @@ func (s *downloadSnapshots) cleanup(ctx context.Context, db *store.TransferStore
 	return nil
 }
 
-func (s *downloadSnapshots) expire(ctx context.Context, db *store.TransferStore, now int64) error {
+func (s *downloadSnapshots) expire(ctx context.Context, db *store.TransferStore, now, owner int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snapshots, err := db.ExpireDownloadLinks(ctx, now)
+	snapshots, err := db.ExpireDownloadLinks(ctx, now, owner)
 	if err != nil {
 		return err
 	}

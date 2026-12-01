@@ -107,19 +107,34 @@ func (s *TransferStore) CloseFileRequest(ctx context.Context, id, owner, spaceID
 const archiveFileRequestsSQL = `INSERT INTO share_history(kind,share_id,owner,space_id,space_name,name,item_count,byte_count,closed_at,reason)
  SELECT 'request',f.id,f.owner,f.space_id,s.space_name,f.title,f.received_files,f.received,`
 
-func (s *TransferStore) ExpireFileRequests(ctx context.Context, now int64) error {
+// ExpireFileRequests with owner=0 runs maintenance across all accounts.
+func (s *TransferStore) ExpireFileRequests(ctx context.Context, now, owner int64) error {
+	expired := `f.closed=0 AND f.expires<=?`
+	args := []any{now}
+	if owner != 0 {
+		expired += ` AND f.owner=?`
+		args = append(args, owner)
+		var due bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM file_requests f WHERE `+expired+`)`, args...).Scan(&due); err != nil || !due {
+			return err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	archiveArgs := append([]any{ShareExpired, now - shareHistorySeconds}, args...)
 	if _, err := tx.ExecContext(ctx, archiveFileRequestsSQL+`f.expires,? FROM file_requests f JOIN space s ON s.id=f.space_id JOIN users u ON u.id=f.owner
- WHERE f.closed=0 AND f.expires>? AND f.expires<=?`, ShareExpired, now-shareHistorySeconds, now); err != nil {
+ WHERE f.expires>? AND `+expired, archiveArgs...); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE file_requests SET closed=1,token='closed:'||id WHERE closed=0 AND (expires<=?
- OR NOT EXISTS(SELECT 1 FROM users WHERE id=file_requests.owner)
- OR NOT EXISTS(SELECT 1 FROM space WHERE id=file_requests.space_id))`, now); err != nil {
+	if owner == 0 {
+		expired = `f.closed=0 AND (f.expires<=?
+ OR NOT EXISTS(SELECT 1 FROM users WHERE id=f.owner)
+ OR NOT EXISTS(SELECT 1 FROM space WHERE id=f.space_id))`
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE file_requests AS f SET closed=1,token='closed:'||id WHERE `+expired, args...); err != nil {
 		return err
 	}
 	return tx.Commit()

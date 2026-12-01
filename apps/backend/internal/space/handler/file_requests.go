@@ -119,10 +119,10 @@ func (rt *TransferRuntime) closeFileRequest(ctx context.Context, id, owner, spac
 	return rt.store.CloseFileRequest(ctx, id, owner, spaceID)
 }
 
-func (rt *TransferRuntime) expireFileRequests(ctx context.Context, now int64) error {
+func (rt *TransferRuntime) expireFileRequests(ctx context.Context, now, owner int64) error {
 	rt.requestPublishMu.Lock()
 	defer rt.requestPublishMu.Unlock()
-	return rt.store.ExpireFileRequests(ctx, now)
+	return rt.store.ExpireFileRequests(ctx, now, owner)
 }
 
 func (h *Handler) activeFileRequest(r *http.Request) (*store.FileRequest, *web.Error) {

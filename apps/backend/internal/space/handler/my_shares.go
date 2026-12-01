@@ -65,10 +65,10 @@ func (h *Handler) listMyShares(w http.ResponseWriter, r *http.Request, owner int
 		origin = config.PublicShareOrigin()
 	case "history":
 		now := time.Now().Unix()
-		if err := rt.shared.expire(ctx, rt.store, now); err != nil {
+		if err := rt.shared.expire(ctx, rt.store, now, owner); err != nil {
 			return uploadIOError(err)
 		}
-		if err := rt.expireFileRequests(ctx, now); err != nil {
+		if err := rt.expireFileRequests(ctx, now, owner); err != nil {
 			return uploadIOError(err)
 		}
 		items, err = rt.store.ShareHistory(ctx, owner)

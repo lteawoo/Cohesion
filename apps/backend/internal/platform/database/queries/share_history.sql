@@ -13,5 +13,6 @@ CREATE TABLE share_history (
 );
 CREATE INDEX share_history_owner_closed ON share_history(owner, closed_at DESC);
 CREATE INDEX share_history_closed ON share_history(closed_at);
-CREATE INDEX download_links_owner ON download_links(owner);
+CREATE INDEX download_links_owner_expires ON download_links(owner, expires);
 CREATE INDEX file_requests_expires ON file_requests(expires) WHERE closed=0;
+CREATE INDEX file_requests_owner_expires ON file_requests(owner, expires) WHERE closed=0;
