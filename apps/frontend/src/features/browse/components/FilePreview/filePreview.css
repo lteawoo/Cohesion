@@ -131,6 +131,25 @@
   object-fit: contain;
 }
 
+.file-preview-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 56px;
+}
+
+.file-preview-media audio,
+.file-preview-media video {
+  width: 100%;
+}
+
+.file-preview-media video {
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+
 .file-preview-text {
   margin: 0;
   white-space: pre-wrap;

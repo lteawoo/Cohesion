@@ -5,15 +5,18 @@ import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
-import type { FilePreviewResult } from '@/api/filePreview';
+import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
 import type { FileNode } from '../../types';
+import MediaPreview from './MediaPreview';
+import type { PlayablePreview } from './MediaPreview';
 import './filePreview.css';
 
 const PdfPreview = lazy(() => import('./PdfPreview').catch(() => ({ default: PreviewRenderError })));
 
-type LoadedPreview = Exclude<FilePreviewResult, { kind: 'image' }>
+type LoadedPreview = Exclude<FilePreviewResult, { kind: 'image' } | MediaFilePreview>
   | { kind: 'image'; url: string }
-  | { kind: 'loading' };
+  | PlayablePreview
+  | { kind: 'loading' | 'mediaError' };
 
 interface FilePreviewProps {
   file: FileNode;
@@ -50,18 +53,39 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
     const controller = new AbortController();
     let imageUrl: string | undefined;
     const setPreview = (preview: LoadedPreview) => setLoaded({ fileKey, preview });
+    const showRequestError = () => {
+      if (!controller.signal.aborted) setPreview({ kind: 'error' });
+    };
 
     fetchFilePreview(spaceId, path, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.kind === 'image') {
         imageUrl = URL.createObjectURL(result.blob);
         setPreview({ kind: 'image', url: imageUrl });
+      } else if (result.kind === 'audio' || result.kind === 'video') {
+        const media: PlayablePreview = {
+          ...result,
+          checking: false,
+          onStatus: (status) => {
+            if (controller.signal.aborted) return;
+            if (typeof status === 'string') {
+              const checking = status === 'checking';
+              setLoaded((current) => {
+                if (current?.fileKey !== fileKey || !('checking' in current.preview) || current.preview.checking === checking) {
+                  return current;
+                }
+                return { fileKey, preview: { ...media, checking } };
+              });
+            } else {
+              setPreview(status);
+            }
+          },
+        };
+        setPreview(media);
       } else {
         setPreview(result);
       }
-    }).catch(() => {
-      if (!controller.signal.aborted) setPreview({ kind: 'error' });
-    });
+    }).catch(showRequestError);
 
     return () => {
       controller.abort();
@@ -92,6 +116,10 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Loaded
     case 'text':
       content = <pre className="file-preview-text" dir="auto">{preview.text}</pre>;
       break;
+    case 'audio':
+    case 'video':
+      content = <MediaPreview {...preview} />;
+      break;
     default:
       content = <p className="file-preview-status" role="status">{t(`filePreview.${preview.kind}`)}</p>;
   }
@@ -109,7 +137,8 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
-  const canDownload = ['image', 'pdf', 'text', 'unsupported', 'tooLarge'].includes(preview.kind);
+  const checkingMedia = 'checking' in preview && preview.checking;
+  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError'].includes(preview.kind);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -147,7 +176,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
           <h2 id={titleId}>{t('filePreview.title')}</h2>
           <div className="file-preview-actions">
             {(canDownload || preview.kind === 'loading') && (
-              <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload}>
+              <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload || checkingMedia}>
                 {t('folderContent.download')}
               </Button>
             )}

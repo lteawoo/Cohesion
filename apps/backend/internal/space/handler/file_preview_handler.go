@@ -16,16 +16,16 @@ import (
 )
 
 const (
-	previewMediaLimit = 20 << 20
-	previewTextLimit  = 1 << 20
-	previewTextMIME   = "text/plain; charset=utf-8"
+	previewImagePDFLimit = 20 << 20
+	previewTextLimit     = 1 << 20
+	previewTextMIME      = "text/plain; charset=utf-8"
 )
 
 func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spaceID int64) *web.Error {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 	}
 
@@ -72,7 +72,11 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 
 	w.Header().Set("X-Cohesion-Preview-Kind", kind)
 	w.Header().Set("Content-Type", mediaType)
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
+	disposition := "attachment"
+	if kind == "audio" || kind == "video" {
+		disposition = "inline"
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": info.Name()}))
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
 	http.ServeContent(w, r, info.Name(), time.Time{}, content)
@@ -82,30 +86,39 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker, *web.Error) {
 	tooLarge := &web.Error{Code: http.StatusRequestEntityTooLarge, Message: "File is too large to preview"}
 	unsupported := &web.Error{Code: http.StatusUnsupportedMediaType, Message: "File type is not supported for preview"}
-	if info.Size() > previewMediaLimit {
-		return "", "", nil, tooLarge
-	}
+	size := info.Size()
 	switch strings.ToLower(filepath.Ext(info.Name())) {
 	case ".svg", ".svgz", ".html", ".htm", ".xhtml":
+		if size > previewImagePDFLimit {
+			return "", "", nil, tooLarge
+		}
 		return "", "", nil, unsupported
 	}
 
-	// DetectContentType examines at most 512 bytes. Retain the checked prefix
-	// when reading text, and bound media responses to the inspected file size.
 	var probe [512]byte
-	content := io.NewSectionReader(file, 0, info.Size())
-	header := probe[:min(int64(len(probe)), info.Size())]
+	content := io.NewSectionReader(file, 0, size)
+	header := probe[:min(int64(len(probe)), size)]
 	if _, err := io.ReadFull(content, header); err != nil {
 		return "", "", nil, storageAccessWebError(err, "File not found", "Failed to read file")
 	}
+	if kind, mediaType := detectPlayback(content, size, header); kind != "" {
+		if mediaType == "" {
+			return "", "", nil, unsupported
+		}
+		return kind, mediaType, io.NewSectionReader(file, 0, size), nil
+	}
+	if size > previewImagePDFLimit {
+		return "", "", nil, tooLarge
+	}
+
 	mediaType := http.DetectContentType(header)
 	switch mediaType {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return "image", mediaType, io.NewSectionReader(file, 0, info.Size()), nil
+		return "image", mediaType, io.NewSectionReader(file, 0, size), nil
 	case "application/pdf":
-		return "pdf", mediaType, io.NewSectionReader(file, 0, info.Size()), nil
+		return "pdf", mediaType, io.NewSectionReader(file, 0, size), nil
 	case previewTextMIME:
-		if info.Size() > previewTextLimit {
+		if size > previewTextLimit {
 			return "", "", nil, tooLarge
 		}
 		data, err := io.ReadAll(io.MultiReader(bytes.NewReader(header), content))

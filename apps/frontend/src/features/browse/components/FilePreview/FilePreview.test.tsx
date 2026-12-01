@@ -1,11 +1,14 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { fetchFilePreview } from '@/api/filePreview';
+import { checkMediaPreview, fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult } from '@/api/filePreview';
 import FilePreview from './FilePreview';
 
-vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn() }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn(), checkMediaPreview: vi.fn() }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 
 const props = {
   file: { path: 'a.png', name: 'a.png', isDir: false, modTime: '', size: 2 },
@@ -18,6 +21,7 @@ const props = {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -81,3 +85,213 @@ it.each(['forbidden', 'missing'])('rechecks a same-path file after rapid space c
   expect(view.queryByText('Canceled response')).toBeNull();
   expect(view.queryByRole('button', { name: 'folderContent.download' })).toBeNull();
 });
+
+it('uses native controls without autoplay and stops old media on file navigation and close', async () => {
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  const videoUrl = '/api/spaces/1/preview?path=portrait.mp4';
+  const audioUrl = '/api/spaces/1/preview?path=recording.mp3';
+  vi.mocked(fetchFilePreview)
+    .mockResolvedValueOnce({ kind: 'video', url: videoUrl })
+    .mockResolvedValueOnce({ kind: 'audio', url: audioUrl });
+
+  const view = render(<FilePreview {...props} file={{ ...props.file, path: 'portrait.mp4', name: 'portrait.mp4' }} />);
+  const video = await view.findByLabelText('filePreview.videoPlayer') as HTMLVideoElement;
+  expect(video.tagName).toBe('VIDEO');
+  expect(video.getAttribute('src')).toBe(videoUrl);
+  expect(video.controls).toBe(true);
+  expect(video.autoplay).toBe(false);
+  expect(video.playsInline).toBe(true);
+  expect(video.preload).toBe('metadata');
+
+  view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'recording.mp3', name: 'recording.mp3' }} />);
+  const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+  expect(audio.tagName).toBe('AUDIO');
+  expect(audio.getAttribute('src')).toBe(audioUrl);
+  expect(audio.controls).toBe(true);
+  expect(audio.autoplay).toBe(false);
+  expect(video.isConnected).toBe(false);
+  expect(video.hasAttribute('src')).toBe(false);
+  expect(pause.mock.contexts).toEqual([video]);
+  expect(load.mock.contexts).toEqual([video]);
+
+  view.unmount();
+  expect(audio.hasAttribute('src')).toBe(false);
+  expect(pause.mock.contexts).toEqual([video, audio]);
+  expect(load.mock.contexts).toEqual([video, audio]);
+});
+
+it.each(['mediaError', 'forbidden', 'missing'] as const)(
+  'stops the player and shows %s on a playback failure', async (kind: 'mediaError' | 'forbidden' | 'missing') => {
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const url = '/api/spaces/1/preview?path=recording.wav';
+    vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+    vi.mocked(checkMediaPreview).mockResolvedValueOnce({ kind: kind === 'mediaError' ? 'ready' : kind });
+
+    const view = render(<FilePreview {...props} />);
+    const audio = await view.findByLabelText('filePreview.audioPlayer');
+    act(() => { audio.dispatchEvent(new Event('error')); });
+    expect((view.getByRole('button', { name: 'folderContent.download' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await view.findByText(`filePreview.${kind}`)).toBeTruthy();
+    expect(audio.hasAttribute('src')).toBe(false);
+    expect(checkMediaPreview).toHaveBeenCalledExactlyOnceWith(url, expect.any(AbortSignal), expect.any(Function));
+
+    const download = view.queryByRole('button', { name: 'folderContent.download' });
+    if (kind === 'mediaError') {
+      expect(download).toBeTruthy();
+      download?.click();
+      expect(props.onDownload).toHaveBeenCalledTimes(1);
+    } else {
+      expect(download).toBeNull();
+      expect(props.onDownload).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it('aborts an in-flight media diagnosis when navigating away', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  const url = '/api/spaces/1/preview?path=recording.wav';
+  vi.mocked(fetchFilePreview)
+    .mockResolvedValueOnce({ kind: 'audio', url })
+    .mockResolvedValueOnce({ kind: 'text', text: 'Next file' });
+  let finishDiagnosis!: (diagnosis: { kind: 'forbidden' }) => void;
+  vi.mocked(checkMediaPreview).mockReturnValueOnce(new Promise((resolve) => { finishDiagnosis = resolve; }));
+
+  const view = render(<FilePreview {...props} />);
+  const audio = await view.findByLabelText('filePreview.audioPlayer');
+  act(() => { audio.dispatchEvent(new Event('error')); });
+  const signal = vi.mocked(checkMediaPreview).mock.calls[0][1];
+  view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'next.txt', name: 'next.txt' }} />);
+
+  expect(signal.aborted).toBe(true);
+  await act(async () => finishDiagnosis({ kind: 'forbidden' }));
+  expect(await view.findByText('Next file')).toBeTruthy();
+  expect(view.queryByText('filePreview.forbidden')).toBeNull();
+});
+
+it.each(['playing', 'paused'])('restores a %s player after its Range request loses the session', async (state: string) => {
+  const { checkMediaPreview: checkAccess } = await vi.importActual<typeof import('@/api/filePreview')>('@/api/filePreview');
+  const url = '/api/spaces/1/preview?path=recording.wav';
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal('fetch', fetch);
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+  vi.mocked(checkMediaPreview).mockImplementationOnce(checkAccess);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new DOMException('Blocked', 'NotAllowedError'));
+  const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
+    this.currentTime = 0;
+  });
+
+  const view = render(<FilePreview {...props} />);
+  const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+  fetch
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockImplementationOnce(async () => {
+      expect(audio.hasAttribute('src')).toBe(false);
+      return new Response(null, { status: 204 });
+    })
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  Object.defineProperty(audio, 'duration', { value: 60 });
+  await act(async () => {
+    audio.dispatchEvent(new Event('play'));
+    if (state === 'paused') audio.dispatchEvent(new Event('pause'));
+    audio.currentTime = 35;
+    audio.dispatchEvent(new Event('seeking'));
+    if (state === 'playing') {
+      audio.dispatchEvent(new Event('error'));
+    } else {
+      // Some browsers report seeked even when the requested range remains unavailable.
+      Object.defineProperty(audio, 'buffered', { value: { length: 1, start: () => 0, end: () => 2 } });
+      audio.dispatchEvent(new Event('seeked'));
+      audio.dispatchEvent(new Event('stalled'));
+    }
+  });
+
+  expect(fetch.mock.calls.map(([path, options]: Parameters<typeof globalThis.fetch>) => [path, options?.method])).toEqual([
+    [url, 'HEAD'],
+    ['/api/auth/refresh', 'POST'],
+    [url, 'HEAD'],
+  ]);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(audio.currentTime).toBe(0);
+  expect(audio.getAttribute('src')).toBe(url);
+  await act(async () => { audio.dispatchEvent(new Event('loadedmetadata')); });
+  expect(audio.currentTime).toBe(35);
+  expect(play).toHaveBeenCalledTimes(state === 'playing' ? 1 : 0);
+  expect(view.queryByText('filePreview.mediaError')).toBeNull();
+  view.unmount();
+});
+
+it('does not reload again when recovery fails before the player becomes ready', async () => {
+  const { checkMediaPreview: checkAccess } = await vi.importActual<typeof import('@/api/filePreview')>('@/api/filePreview');
+  const url = '/api/spaces/1/preview?path=recording.wav';
+  const replies = [401, 204, 200, 401, 204, 200].map((status) => new Response(null, { status }));
+  vi.stubGlobal('fetch', vi.fn(async () => replies.shift()));
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+  vi.mocked(checkMediaPreview).mockImplementationOnce(checkAccess).mockImplementationOnce(checkAccess);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+
+  const view = render(<FilePreview {...props} />);
+  const audio = await view.findByLabelText('filePreview.audioPlayer');
+  await act(async () => { audio.dispatchEvent(new Event('error')); });
+  expect(load).toHaveBeenCalledTimes(1);
+
+  await act(async () => { audio.dispatchEvent(new Event('error')); });
+  expect(await view.findByText('filePreview.mediaError')).toBeTruthy();
+  expect(replies).toHaveLength(0);
+  expect(audio.hasAttribute('src')).toBe(false);
+  expect(load).toHaveBeenCalledTimes(3); // Stop both expired requests, then release the element.
+});
+
+it('probes each unbuffered seek once and skips seeks within the buffered range', async () => {
+  const url = '/api/spaces/1/preview?path=recording.wav';
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+  vi.mocked(checkMediaPreview).mockResolvedValue({ kind: 'ready' });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  const view = render(<FilePreview {...props} />);
+  const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+  Object.defineProperty(audio, 'buffered', { value: { length: 1, start: () => 0, end: () => 10 } });
+
+  await act(async () => {
+    audio.currentTime = 5;
+    audio.dispatchEvent(new Event('seeking'));
+  });
+  expect(checkMediaPreview).not.toHaveBeenCalled();
+
+  await act(async () => {
+    audio.currentTime = 35;
+    audio.dispatchEvent(new Event('seeking'));
+  });
+  await act(async () => {
+    audio.dispatchEvent(new Event('waiting'));
+    audio.dispatchEvent(new Event('stalled'));
+  });
+  expect(checkMediaPreview).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+it.each([['stalled', 10], ['waiting', 5.1]])(
+  'rechecks a %s stream once when its older range is still buffered', async (event: string, bufferedEnd: number) => {
+    const url = '/api/spaces/1/preview?path=recording.wav';
+    vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+    vi.mocked(checkMediaPreview).mockResolvedValue({ kind: 'ready' });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const view = render(<FilePreview {...props} />);
+    const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+    Object.defineProperty(audio, 'buffered', { value: { length: 1, start: () => 0, end: () => bufferedEnd } });
+    audio.currentTime = 5;
+    await act(async () => {
+      audio.dispatchEvent(new Event('play'));
+      audio.dispatchEvent(new Event(event));
+    });
+    expect(checkMediaPreview).toHaveBeenCalledTimes(1);
+    await act(async () => { audio.dispatchEvent(new Event('stalled')); });
+    expect(checkMediaPreview).toHaveBeenCalledTimes(1);
+    view.unmount();
+  },
+);

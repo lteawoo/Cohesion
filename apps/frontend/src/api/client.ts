@@ -1,9 +1,15 @@
 import i18n from '@/i18n';
 let refreshPromise: Promise<boolean> | null = null;
+let sessionRefreshVersion = 0;
 let redirectedToLogin = false;
+
+export function getSessionRefreshVersion(): number {
+  return sessionRefreshVersion;
+}
 
 interface ApiFetchOptions {
   skipAuthHandling?: boolean;
+  onUnauthorized?: () => void;
 }
 
 export interface ApiUploadOptions extends ApiFetchOptions {
@@ -63,6 +69,7 @@ async function attemptRefreshToken(): Promise<boolean> {
         method: 'POST',
         credentials: 'include',
       });
+      if (response.ok) sessionRefreshVersion++;
       return response.ok;
     } catch {
       return false;
@@ -93,7 +100,9 @@ export async function apiFetch(
     return refreshDeniedSpaceAccess(response, requestUrl);
   }
 
+  options.onUnauthorized?.();
   const refreshed = await attemptRefreshToken();
+  requestInit.signal?.throwIfAborted();
   if (!refreshed) {
     redirectToLogin();
     return response;
