@@ -135,10 +135,12 @@ func writeJSON(w http.ResponseWriter, status int, payload any) *web.Error {
 }
 
 func spaceRootValidationStatusCode(result space.SpaceRootValidationResult) int {
-	if result.Code == space.SpaceRootValidationCodePermissionDenied {
+	switch result.Code {
+	case space.SpaceRootValidationCodePermissionDenied, space.SpaceRootValidationCodeReservedStorageOverlap:
 		return http.StatusForbidden
+	default:
+		return http.StatusBadRequest
 	}
-	return http.StatusBadRequest
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {

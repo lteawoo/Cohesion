@@ -222,7 +222,7 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
   - `space.write` 권한 필요
 - `/api/spaces/validate-root`
   - Space 생성 직전 root 경로 검증 전용
-  - `valid`, `not_found`, `not_directory`, `permission_denied` 결과를 구조화해 반환
+  - `valid`, `not_found`, `not_directory`, `permission_denied`, `reserved_storage_overlap` 결과를 HTTP 200으로 반환
   - `space.write` 권한 필요
 - `/api/spaces/{id}/browse?path=...`
   - 선택한 스페이스 내부 탐색 전용
@@ -230,7 +230,7 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 `/api/browse`를 스페이스 내부 탐색 대체 경로로 쓰지 않는다.
 
-`POST /api/spaces`는 `ValidateSpaceRoot`와 동일한 검증을 다시 수행해 preflight를 우회한 broken Space 생성을 막는다. 이미 생성된 Space는 이후 OS 권한이 사라져도 레코드를 유지하고 browse 시점에 현재 접근 오류를 surface한다.
+`POST /api/spaces`는 같은 검증을 다시 수행한다. 읽기 권한 거부와 내부 저장 영역 중첩은 각각 `permission_denied`, `reserved_storage_overlap` 코드가 포함된 HTTP 403을 반환한다. 중첩은 내부 저장 영역과 같은 폴더, 상위 폴더, 하위 폴더에 적용되며 읽을 수 있는 폴더는 시스템 디렉터리 탐색에서 계속 열 수 있다. 이미 생성된 Space는 이후 OS 권한이 사라져도 레코드를 유지하고 browse 시점에 현재 접근 오류를 표시한다.
 
 ## 운영 로그
 
