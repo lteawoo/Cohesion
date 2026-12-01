@@ -1,4 +1,4 @@
-package ftp
+package protocolfs
 
 import (
 	"errors"
@@ -25,9 +25,9 @@ func TestNormalizeVirtualPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := normalizeVirtualPath(tt.input)
+			got := NormalizePath(tt.input)
 			if got != tt.want {
-				t.Fatalf("normalizeVirtualPath(%q) = %q, want %q", tt.input, got, tt.want)
+				t.Fatalf("NormalizePath(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -53,47 +53,37 @@ func TestSplitVirtualPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			spaceName, relPath, err := splitVirtualPath(tt.input)
+			spaceName, relPath, err := SplitPath(tt.input)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("splitVirtualPath(%q) error = %v, want %v", tt.input, err, tt.wantErr)
+					t.Fatalf("SplitPath(%q) error = %v, want %v", tt.input, err, tt.wantErr)
 				}
 				return
 			}
 
 			if err != nil {
-				t.Fatalf("splitVirtualPath(%q) unexpected error: %v", tt.input, err)
+				t.Fatalf("SplitPath(%q) unexpected error: %v", tt.input, err)
 			}
 			if spaceName != tt.wantSpace || relPath != tt.wantRelPath {
-				t.Fatalf("splitVirtualPath(%q) = (%q, %q), want (%q, %q)", tt.input, spaceName, relPath, tt.wantSpace, tt.wantRelPath)
+				t.Fatalf("SplitPath(%q) = (%q, %q), want (%q, %q)", tt.input, spaceName, relPath, tt.wantSpace, tt.wantRelPath)
 			}
 		})
 	}
 }
 
-func TestIsPathWithinSpace(t *testing.T) {
-	t.Parallel()
-
-	spacePath := "/tmp/cohesion-space"
-	tests := []struct {
+func TestResolveSpacePath(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
 		name  string
-		path  string
-		allow bool
-	}{
-		{name: "space root", path: "/tmp/cohesion-space", allow: true},
-		{name: "space child", path: "/tmp/cohesion-space/folder/file.txt", allow: true},
-		{name: "sibling path", path: "/tmp/cohesion-space-other/file.txt", allow: false},
-		{name: "escape path", path: "/tmp/cohesion-space/../outside.txt", allow: false},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := isPathWithinSpace(tt.path, spacePath)
-			if got != tt.allow {
-				t.Fatalf("isPathWithinSpace(%q, %q) = %v, want %v", tt.path, spacePath, got, tt.allow)
+		valid bool
+	}{{".", true}, {"ordinary.txt", true}, {"..notes", true}, {"../outside", false}, {".cohesion_trash", false}, {".cohesion-upload-tmp", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Resolve(dir, tc.name)
+			if (err == nil) != tc.valid {
+				t.Fatalf("Resolve(%q) returned %v", tc.name, err)
+			}
+			if p != nil {
+				p.Dir.Close()
 			}
 		})
 	}

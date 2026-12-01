@@ -9,12 +9,20 @@ import (
 
 // RenameNoReplace atomically renames a single entry between open directory handles.
 func RenameNoReplace(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string) error {
+	return rename(sourceDir, sourceName, destinationDir, destinationName, false)
+}
+
+func RenameReplace(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string) error {
+	return rename(sourceDir, sourceName, destinationDir, destinationName, true)
+}
+
+func rename(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string, replace bool) error {
 	for _, name := range []string{sourceName, destinationName} {
 		if name == "." || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsRune(name, 0) {
 			return os.ErrInvalid
 		}
 	}
-	err := renameNoReplace(sourceDir.Fd(), sourceName, destinationDir.Fd(), destinationName)
+	err := renameEntry(sourceDir.Fd(), sourceName, destinationDir.Fd(), destinationName, replace)
 	runtime.KeepAlive(sourceDir)
 	runtime.KeepAlive(destinationDir)
 	return err

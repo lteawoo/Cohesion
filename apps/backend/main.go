@@ -275,9 +275,12 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 		return ""
 	})
 	webDavService := webdav.NewService(spaceService, accountService)
+	webDavService.SetIndex(searchIndexManager)
 	webDavHandler := webdavHandler.NewHandler(webDavService, accountService)
 	ftpService := ftp.NewService(spaceService, accountService, config.Conf.Server.FtpEnabled, config.Conf.Server.FtpPort)
 	sftpService := sftpserver.NewService(spaceService, accountService, config.Conf.Server.SftpEnabled, config.Conf.Server.SftpPort)
+	ftpService.Index = searchIndexManager
+	sftpService.Index = searchIndexManager
 	statusHandler := status.NewHandler(db, spaceService, config.Conf.Server.Port)
 	configHandler := config.NewHandler()
 	systemHandler := system.NewHandler(restartChan, shutdownChan, system.Meta{

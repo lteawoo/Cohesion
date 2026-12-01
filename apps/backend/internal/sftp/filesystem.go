@@ -4,294 +4,203 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
-	pathpkg "path"
-	"path/filepath"
-	"strings"
 	"time"
 
 	pkgsftp "github.com/pkg/sftp"
 	"taeu.kr/cohesion/internal/account"
-	"taeu.kr/cohesion/internal/space"
+	"taeu.kr/cohesion/internal/protocolfs"
 )
 
 type spaceHandlers struct {
-	spaceService   *space.Service
-	accountService *account.Service
-	username       string
-}
-
-func newSpaceHandlers(spaceService *space.Service, accountService *account.Service, username string) *spaceHandlers {
-	return &spaceHandlers{
-		spaceService:   spaceService,
-		accountService: accountService,
-		username:       username,
-	}
+	protocolfs.Spaces
+	username string
 }
 
 func (h *spaceHandlers) Fileread(req *pkgsftp.Request) (io.ReaderAt, error) {
-	cleanPath := normalizeVirtualPath(req.Filepath)
-	_, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionRead)
+	e, err := h.Entry(req.Context(), h.username, req.Filepath, account.PermissionRead)
 	if err != nil {
 		return nil, err
 	}
-	if relPath == "" {
+	defer e.Close()
+	if e.Name == "." {
 		return nil, os.ErrPermission
 	}
-
-	file, err := os.Open(absPath)
+	f, err := e.Open(os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}
-
-	info, err := file.Stat()
+	info, err := f.Stat()
+	if err == nil && info.IsDir() {
+		err = errors.New("not a file")
+	}
 	if err != nil {
-		_ = file.Close()
+		f.Close()
 		return nil, err
 	}
-	if info.IsDir() {
-		_ = file.Close()
-		return nil, errors.New("not a file")
-	}
+	return f, nil
+}
 
-	return file, nil
+type writableFile struct {
+	*protocolfs.File
+	appendMode bool
+}
+
+func (f *writableFile) WriteAt(data []byte, offset int64) (int, error) {
+	if f.appendMode {
+		return f.Write(data)
+	}
+	return f.File.WriteAt(data, offset)
 }
 
 func (h *spaceHandlers) Filewrite(req *pkgsftp.Request) (io.WriterAt, error) {
-	cleanPath := normalizeVirtualPath(req.Filepath)
-	spaceObj, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionWrite)
+	return h.openWritable(req)
+}
+func (h *spaceHandlers) OpenFile(req *pkgsftp.Request) (pkgsftp.WriterAtReaderAt, error) {
+	return h.openWritable(req)
+}
+func (h *spaceHandlers) openWritable(req *pkgsftp.Request) (*writableFile, error) {
+	e, err := h.Entry(req.Context(), h.username, req.Filepath, account.PermissionWrite)
 	if err != nil {
 		return nil, err
 	}
-	if relPath == "" {
+	defer e.Close()
+	if e.Name == "." {
 		return nil, os.ErrPermission
 	}
-
-	parent := filepath.Dir(absPath)
-	if !isPathWithinSpace(parent, spaceObj.SpacePath) {
-		return nil, os.ErrPermission
-	}
-	info, err := os.Stat(parent)
-	if err != nil {
-		return nil, os.ErrNotExist
-	}
-	if !info.IsDir() {
-		return nil, os.ErrInvalid
-	}
-
-	openFlags := req.Pflags()
+	pf := req.Pflags()
 	flags := os.O_WRONLY
-	if openFlags.Read && openFlags.Write {
+	if pf.Read {
+		allowed, err := protocolfs.Allowed(req.Context(), h.Accounts, h.username, e.Space.ID, account.PermissionRead)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, os.ErrPermission
+		}
 		flags = os.O_RDWR
 	}
-	if openFlags.Creat {
+	if pf.Creat {
 		flags |= os.O_CREATE
 	}
-	if openFlags.Trunc {
+	if pf.Trunc {
 		flags |= os.O_TRUNC
 	}
-	if openFlags.Excl {
+	if pf.Excl {
 		flags |= os.O_EXCL
 	}
-
-	file, err := os.OpenFile(absPath, flags, 0644)
+	if pf.Append {
+		flags |= os.O_APPEND
+	}
+	file, err := e.Open(flags, 0644)
 	if err != nil {
 		return nil, err
 	}
-
-	return file, nil
+	return &writableFile{&protocolfs.File{File: file, AfterClose: e.Changed}, pf.Append}, nil
 }
 
+func (h *spaceHandlers) PosixRename(req *pkgsftp.Request) error {
+	return h.Rename(req.Context(), h.username, req.Filepath, req.Target, true)
+}
 func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
+	if req.Method == "Rename" {
+		return h.Rename(req.Context(), h.username, req.Filepath, req.Target, false)
+	}
+	e, err := h.Entry(req.Context(), h.username, req.Filepath, account.PermissionWrite)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
 	switch req.Method {
-	case "Setstat":
-		// Ignore chmod/chown/timestamp changes for now.
-		return nil
-	case "Rename":
-		return h.rename(req.Filepath, req.Target)
-	case "Rmdir":
-		return h.deleteDir(req.Filepath)
 	case "Mkdir":
-		return h.makeDir(req.Filepath)
-	case "Remove":
-		return h.deleteFile(req.Filepath)
+		return e.Mkdir(0755)
+	case "Remove", "Rmdir":
+		return e.Delete(req.Method == "Rmdir", false)
+	case "Setstat":
+		return setAttributes(e, req)
 	case "Link", "Symlink":
 		return os.ErrPermission
 	default:
+		return pkgsftp.ErrSSHFxOpUnsupported
+	}
+}
+
+func setAttributes(e *protocolfs.Entry, req *pkgsftp.Request) error {
+	if e.Name == "." {
+		return os.ErrPermission
+	}
+	flags := req.AttrFlags()
+	// Ownership and access modes are managed by the host.
+	if flags.UidGid || flags.Permissions || flags.Acmodtime || !flags.Size {
+		return pkgsftp.ErrSSHFxOpUnsupported
+	}
+	attrs := req.Attributes()
+	if attrs == nil || attrs.Size > math.MaxInt64 {
 		return os.ErrInvalid
 	}
+	file, err := e.Open(os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	err = file.Truncate(int64(attrs.Size))
+	closeErr := file.Close()
+	if err == nil {
+		e.Changed()
+	}
+	return errors.Join(err, closeErr)
 }
 
 func (h *spaceHandlers) Filelist(req *pkgsftp.Request) (pkgsftp.ListerAt, error) {
-	cleanPath := normalizeVirtualPath(req.Filepath)
-
+	clean := protocolfs.NormalizePath(req.Filepath)
+	if clean == "/" {
+		switch req.Method {
+		case "List":
+			entries, err := h.listAccessibleSpaces()
+			return &fileInfoLister{entries}, err
+		case "Stat":
+			return &fileInfoLister{[]os.FileInfo{newVirtualDirInfo("/", time.Now())}}, nil
+		default:
+			return nil, pkgsftp.ErrSSHFxOpUnsupported
+		}
+	}
+	e, err := h.Entry(req.Context(), h.username, clean, account.PermissionRead)
+	if err != nil {
+		return nil, err
+	}
+	defer e.Close()
 	switch req.Method {
 	case "List":
-		if cleanPath == "/" {
-			entries, err := h.listAccessibleSpaces()
-			if err != nil {
-				return nil, err
-			}
-			return &fileInfoLister{entries: entries}, nil
-		}
-
-		_, absPath, _, err := h.resolvePath(cleanPath, account.PermissionRead)
+		entries, err := e.List()
 		if err != nil {
 			return nil, err
 		}
-
-		info, err := os.Stat(absPath)
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() {
-			return nil, errors.New("not a directory")
-		}
-
-		dirEntries, err := os.ReadDir(absPath)
-		if err != nil {
-			return nil, err
-		}
-
-		fileInfos := make([]os.FileInfo, 0, len(dirEntries))
-		for _, dirEntry := range dirEntries {
-			entryInfo, err := dirEntry.Info()
-			if err != nil {
-				return nil, err
-			}
-			fileInfos = append(fileInfos, entryInfo)
-		}
-		return &fileInfoLister{entries: fileInfos}, nil
-
+		return &fileInfoLister{entries}, nil
 	case "Stat":
-		if cleanPath == "/" {
-			return &fileInfoLister{entries: []os.FileInfo{newVirtualDirInfo("/", time.Now())}}, nil
-		}
-
-		spaceObj, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionRead)
+		info, err := e.Stat()
 		if err != nil {
 			return nil, err
 		}
-
-		info, err := os.Stat(absPath)
-		if err != nil {
-			return nil, err
+		if e.Name == "." {
+			info = &namedFileInfo{info, e.Space.SpaceName}
 		}
-
-		name := info.Name()
-		if relPath == "" {
-			name = spaceObj.SpaceName
-		}
-
-		return &fileInfoLister{entries: []os.FileInfo{&namedFileInfo{
-			FileInfo: info,
-			name:     name,
-		}}}, nil
-
+		return &fileInfoLister{[]os.FileInfo{info}}, nil
 	case "Readlink":
 		return nil, os.ErrPermission
 	default:
-		return nil, os.ErrInvalid
+		return nil, pkgsftp.ErrSSHFxOpUnsupported
 	}
-}
-
-func (h *spaceHandlers) rename(fromPath, toPath string) error {
-	fromClean := normalizeVirtualPath(fromPath)
-	toClean := normalizeVirtualPath(toPath)
-
-	fromSpace, fromRel, err := splitVirtualPath(fromClean)
-	if err != nil {
-		return err
-	}
-	toSpace, toRel, err := splitVirtualPath(toClean)
-	if err != nil {
-		return err
-	}
-	if fromSpace != toSpace || fromRel == "" || toRel == "" {
-		return os.ErrPermission
-	}
-
-	spaceObj, err := h.resolveSpaceByName(fromSpace, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-
-	absFrom := filepath.Join(spaceObj.SpacePath, filepath.FromSlash(fromRel))
-	absTo := filepath.Join(spaceObj.SpacePath, filepath.FromSlash(toRel))
-	if !isPathWithinSpace(absFrom, spaceObj.SpacePath) || !isPathWithinSpace(absTo, spaceObj.SpacePath) {
-		return os.ErrPermission
-	}
-
-	return os.Rename(absFrom, absTo)
-}
-
-func (h *spaceHandlers) deleteDir(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	if cleanPath == "/" {
-		return os.ErrPermission
-	}
-
-	_, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" {
-		return os.ErrPermission
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errors.New("not a directory")
-	}
-
-	return os.Remove(absPath)
-}
-
-func (h *spaceHandlers) deleteFile(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	_, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" {
-		return os.ErrPermission
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return errors.New("not a file")
-	}
-
-	return os.Remove(absPath)
-}
-
-func (h *spaceHandlers) makeDir(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	spaceObj, absPath, relPath, err := h.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" || !isPathWithinSpace(absPath, spaceObj.SpacePath) {
-		return os.ErrPermission
-	}
-	return os.MkdirAll(absPath, 0755)
 }
 
 func (h *spaceHandlers) listAccessibleSpaces() ([]os.FileInfo, error) {
-	spaces, err := h.spaceService.GetAllSpaces(context.Background())
+	spaces, err := h.Spaces.Service.GetAllSpaces(context.Background())
 	if err != nil {
 		return nil, err
 	}
 
 	entries := make([]os.FileInfo, 0, len(spaces))
 	for _, sp := range spaces {
-		allowed, err := h.accountService.CanAccessSpaceByID(context.Background(), h.username, sp.ID, account.PermissionRead)
+		allowed, err := protocolfs.Allowed(context.Background(), h.Accounts, h.username, sp.ID, account.PermissionRead)
 		if err != nil {
 			return nil, err
 		}
@@ -307,87 +216,6 @@ func (h *spaceHandlers) listAccessibleSpaces() ([]os.FileInfo, error) {
 	}
 
 	return entries, nil
-}
-
-func (h *spaceHandlers) resolvePath(cleanPath string, required account.Permission) (*space.Space, string, string, error) {
-	spaceName, relPath, err := splitVirtualPath(cleanPath)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	spaceObj, err := h.resolveSpaceByName(spaceName, required)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	absPath := spaceObj.SpacePath
-	if relPath != "" {
-		absPath = filepath.Join(spaceObj.SpacePath, filepath.FromSlash(relPath))
-	}
-	if !isPathWithinSpace(absPath, spaceObj.SpacePath) {
-		return nil, "", "", os.ErrPermission
-	}
-
-	return spaceObj, absPath, relPath, nil
-}
-
-func (h *spaceHandlers) resolveSpaceByName(spaceName string, required account.Permission) (*space.Space, error) {
-	spaceObj, err := h.spaceService.GetSpaceByName(context.Background(), spaceName)
-	if err != nil {
-		return nil, os.ErrNotExist
-	}
-
-	allowed, err := h.accountService.CanAccessSpaceByID(context.Background(), h.username, spaceObj.ID, required)
-	if err != nil {
-		return nil, err
-	}
-	if !allowed {
-		return nil, os.ErrPermission
-	}
-
-	return spaceObj, nil
-}
-
-func normalizeVirtualPath(pathValue string) string {
-	pathValue = strings.ReplaceAll(pathValue, "\\", "/")
-	cleaned := pathpkg.Clean("/" + strings.TrimPrefix(pathValue, "/"))
-	if cleaned == "." {
-		return "/"
-	}
-	return cleaned
-}
-
-func splitVirtualPath(cleanPath string) (spaceName string, relativePath string, err error) {
-	if cleanPath == "/" {
-		return "", "", os.ErrPermission
-	}
-
-	trimmed := strings.TrimPrefix(cleanPath, "/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) == 0 || parts[0] == "" {
-		return "", "", os.ErrInvalid
-	}
-
-	spaceName = parts[0]
-	if len(parts) > 1 {
-		relativePath = pathpkg.Clean(pathpkg.Join(parts[1:]...))
-		if relativePath == "." {
-			relativePath = ""
-		}
-	}
-	return spaceName, relativePath, nil
-}
-
-func isPathWithinSpace(pathValue, spacePath string) bool {
-	cleanPath := filepath.Clean(pathValue)
-	cleanSpace := filepath.Clean(spacePath)
-
-	rel, err := filepath.Rel(cleanSpace, cleanPath)
-	if err != nil {
-		return false
-	}
-
-	return rel == "." || !strings.HasPrefix(rel, "..")
 }
 
 type fileInfoLister struct {

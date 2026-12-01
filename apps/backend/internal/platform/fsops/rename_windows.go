@@ -9,7 +9,6 @@ import (
 )
 
 // fileRenameInformation matches the variable-length NT FILE_RENAME_INFORMATION.
-// ReplaceIfExists is zero so an existing destination is preserved by the kernel.
 type fileRenameInformation struct {
 	ReplaceIfExists byte
 	RootDirectory   windows.Handle
@@ -17,7 +16,7 @@ type fileRenameInformation struct {
 	FileName        [1]uint16
 }
 
-func renameNoReplace(src uintptr, from string, dst uintptr, to string) error {
+func renameEntry(src uintptr, from string, dst uintptr, to string, replace bool) error {
 	fromName, err := windows.NewNTUnicodeString(from)
 	if err != nil {
 		return err
@@ -40,6 +39,9 @@ func renameNoReplace(src uintptr, from string, dst uintptr, to string) error {
 	size := int(offset) + len(toName)*2
 	buffer := make([]byte, max(size, int(unsafe.Sizeof(fileRenameInformation{}))))
 	info := (*fileRenameInformation)(unsafe.Pointer(&buffer[0]))
+	if replace {
+		info.ReplaceIfExists = 1
+	}
 	info.RootDirectory = windows.Handle(dst)
 	info.FileNameLength = uint32(len(toName) * 2)
 	copy(unsafe.Slice(&info.FileName[0], len(toName)), toName)

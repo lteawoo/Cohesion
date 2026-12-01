@@ -3,29 +3,27 @@ package ftp
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strconv"
 	"sync"
-	"time"
 
-	goftp "github.com/goftp/server"
+	ftpserver "github.com/fclairamb/ftpserverlib"
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
 
-const (
-	defaultFTPPort       = 2121
-	ftpStartTimeout      = 3 * time.Second
-	ftpStartProbeTimeout = 150 * time.Millisecond
-	ftpStartProbeBackoff = 50 * time.Millisecond
-	ftpStartSettleWait   = 120 * time.Millisecond
-)
+const defaultFTPPort = 2121
 
 type Service struct {
 	spaceService   *space.Service
 	accountService *account.Service
-	server         *goftp.Server
+	server         *ftpserver.FtpServer
+	driver         *listenerDriver
+	done           chan struct{}
+	Index          protocolfs.Index
 	enabled        bool
 	port           int
 	running        bool
@@ -57,57 +55,34 @@ func (s *Service) Start() error {
 		return nil
 	}
 
-	opts := &goftp.ServerOpts{
-		Factory:        &driverFactory{spaceService: s.spaceService, accountService: s.accountService},
-		Port:           s.port,
-		Hostname:       "0.0.0.0",
-		Name:           "Cohesion FTP",
-		WelcomeMessage: "Cohesion FTP",
-		Auth:           &accountAuth{accountService: s.accountService},
-		Logger:         &ftpLogger{},
+	raw, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(s.port)))
+	if err != nil {
+		return fmt.Errorf("failed to start ftp server on port %d: %w", s.port, err)
 	}
-
-	ftpServer := goftp.NewServer(opts)
-	errCh := make(chan error, 1)
-
+	driver := &listenerDriver{
+		listener: legacyPortListener{raw},
+		spaces:   protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index},
+		clients:  make(map[uint32]ftpserver.ClientContext),
+	}
+	server := ftpserver.NewFtpServer(driver)
+	server.Logger = slog.Default()
+	if err := server.Listen(); err != nil {
+		_ = raw.Close()
+		return fmt.Errorf("failed to start ftp server on port %d: %w", s.port, err)
+	}
+	s.driver = driver
+	s.server = server
+	s.running = true
+	done := make(chan struct{})
+	s.done = done
 	go func() {
-		if err := ftpServer.ListenAndServe(); err != nil && !errors.Is(err, goftp.ErrServerClosed) {
-			errCh <- err
+		defer close(done)
+		if err := server.Serve(); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Error().Err(err).Msg("[FTP] listener stopped")
 		}
 	}()
-
-	listenAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port))
-	deadline := time.Now().Add(ftpStartTimeout)
-	for {
-		select {
-		case err := <-errCh:
-			return fmt.Errorf("failed to start ftp server on port %d: %w", s.port, err)
-		default:
-		}
-
-		conn, err := net.DialTimeout("tcp", listenAddr, ftpStartProbeTimeout)
-		if err == nil {
-			_ = conn.Close()
-
-			select {
-			case startErr := <-errCh:
-				return fmt.Errorf("failed to start ftp server on port %d: %w", s.port, startErr)
-			case <-time.After(ftpStartSettleWait):
-			}
-
-			s.server = ftpServer
-			s.running = true
-			log.Info().Msgf("[FTP] server started on port %d", s.port)
-			return nil
-		}
-
-		if time.Now().After(deadline) {
-			_ = ftpServer.Shutdown()
-			return fmt.Errorf("timed out waiting for ftp server startup on port %d", s.port)
-		}
-
-		time.Sleep(ftpStartProbeBackoff)
-	}
+	log.Info().Msgf("[FTP] server started on port %d", s.port)
+	return nil
 }
 
 func (s *Service) Stop() error {
@@ -119,10 +94,11 @@ func (s *Service) Stop() error {
 		return nil
 	}
 
-	if err := s.server.Shutdown(); err != nil {
+	if err := s.server.Stop(); err != nil {
 		return err
 	}
-
+	<-s.done
+	s.driver.closeClients()
 	s.server = nil
 	s.running = false
 	log.Info().Msg("[FTP] server stopped")

@@ -23,6 +23,7 @@ import (
 	xssh "golang.org/x/crypto/ssh"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/config"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -36,13 +37,16 @@ const (
 )
 
 type Service struct {
-	spaceService   *space.Service
-	accountService *account.Service
-	server         *gliderssh.Server
-	enabled        bool
-	port           int
-	running        bool
-	mu             sync.RWMutex
+	Index             protocolfs.Index
+	spaceService      *space.Service
+	accountService    *account.Service
+	server            *gliderssh.Server
+	listener          net.Listener
+	cancelConnections context.CancelFunc
+	enabled           bool
+	port              int
+	running           bool
+	mu                sync.RWMutex
 }
 
 type HostKeyPrewarmResult struct {
@@ -80,7 +84,13 @@ func (s *Service) Start() error {
 		return err
 	}
 
+	generation, cancel := context.WithCancel(context.Background())
 	sftpServer := &gliderssh.Server{
+		ConnCallback: func(client gliderssh.Context, conn net.Conn) net.Conn {
+			stop := context.AfterFunc(generation, func() { _ = conn.Close() })
+			context.AfterFunc(client, func() { stop() })
+			return conn
+		},
 		Addr: fmt.Sprintf("0.0.0.0:%d", s.port),
 		Handler: func(session gliderssh.Session) {
 			_, _ = io.WriteString(session, "This endpoint supports SFTP subsystem only.\n")
@@ -94,26 +104,22 @@ func (s *Service) Start() error {
 	}
 	sftpServer.AddHostKey(hostSigner)
 
-	errCh := make(chan error, 1)
+	listener, err := net.Listen("tcp", sftpServer.Addr)
+	if err != nil {
+		cancel()
+		return fmt.Errorf("failed to start sftp server on port %d: %w", s.port, err)
+	}
+	s.cancelConnections = cancel
+	s.listener = listener
+	s.server = sftpServer
+	s.running = true
 	go func() {
-		if err := sftpServer.ListenAndServe(); err != nil && !errors.Is(err, net.ErrClosed) {
-			errCh <- err
+		if err := sftpServer.Serve(listener); err != nil && !errors.Is(err, gliderssh.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+			log.Error().Err(err).Msg("[SFTP] listener stopped")
 		}
 	}()
-
-	select {
-	case err := <-errCh:
-		return fmt.Errorf("failed to start sftp server on port %d: %w", s.port, err)
-	case <-time.After(200 * time.Millisecond):
-		s.server = sftpServer
-		s.running = true
-		log.Info().
-			Int("port", s.port).
-			Str("host_key_path", hostKeyPath).
-			Bool("host_key_generated", hostKeyCreated).
-			Msg("[SFTP] server started")
-		return nil
-	}
+	log.Info().Int("port", s.port).Str("host_key_path", hostKeyPath).Bool("host_key_generated", hostKeyCreated).Msg("[SFTP] server started")
+	return nil
 }
 
 func (s *Service) Stop() error {
@@ -125,10 +131,14 @@ func (s *Service) Stop() error {
 		return nil
 	}
 
+	defer s.cancelConnections()
+	_ = s.listener.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), sftpServerShutdownTimout)
 	defer cancel()
 	if err := s.server.Shutdown(ctx); err != nil && !errors.Is(err, net.ErrClosed) {
-		return err
+		if closeErr := s.server.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			return errors.Join(err, closeErr)
+		}
 	}
 
 	s.server = nil
@@ -158,7 +168,7 @@ func (s *Service) passwordHandler(ctx gliderssh.Context, password string) bool {
 }
 
 func (s *Service) handleSFTPSubsystem(session gliderssh.Session) {
-	handlers := newSpaceHandlers(s.spaceService, s.accountService, session.User())
+	handlers := &spaceHandlers{Spaces: protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index}, username: session.User()}
 	requestServer := pkgsftp.NewRequestServer(session, pkgsftp.Handlers{
 		FileGet:  handlers,
 		FilePut:  handlers,
