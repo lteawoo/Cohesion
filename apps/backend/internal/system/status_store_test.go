@@ -2,7 +2,9 @@ package system
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func setupStatusStore(t *testing.T) *StatusStore {
@@ -105,4 +107,95 @@ type assertionError string
 
 func (e assertionError) Error() string {
 	return string(e)
+}
+
+func TestIndependentStatusStoresSerializeUpdates(t *testing.T) {
+	store := setupStatusStore(t)
+	const writers = 16
+	done := make(chan error, writers)
+	readerDone := make(chan error, 1)
+	stop := make(chan struct{})
+	go func() {
+		reader := NewStatusStore()
+		for {
+			select {
+			case <-stop:
+				readerDone <- nil
+				return
+			default:
+				if _, err := reader.Load(); err != nil {
+					readerDone <- err
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		close(stop)
+		if err := <-readerDone; err != nil {
+			t.Error(err)
+		}
+	}()
+
+	for range writers {
+		go func() {
+			_, err := NewStatusStore().Update(func(s *persistedLifecycleStatus) error {
+				s.Status.Message += "x"
+				return nil
+			})
+			done <- err
+		}()
+	}
+	for range writers {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := store.Load()
+	if err != nil || result.Message != strings.Repeat("x", writers) {
+		t.Fatalf("updates lost: %q %v", result.Message, err)
+	}
+}
+
+func TestIndependentReaderWaitsForPublication(t *testing.T) {
+	writer := setupStatusStore(t)
+	reader := NewStatusStore()
+	if err := writer.Save(SelfUpdateStatus{Message: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	entered, publish := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := writer.Update(func(s *persistedLifecycleStatus) error {
+			close(entered)
+			<-publish
+			s.Status.Message = "published"
+			return nil
+		})
+		done <- err
+	}()
+	<-entered
+	result := make(chan string, 1)
+	go func() {
+		v, err := reader.Load()
+		if err != nil {
+			result <- err.Error()
+			return
+		}
+		result <- v.Message
+	}()
+	select {
+	case early := <-result:
+		close(publish)
+		<-done
+		t.Fatalf("reader escaped publication lock: %q", early)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(publish)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; got != "published" {
+		t.Fatalf("reader got %q", got)
+	}
 }

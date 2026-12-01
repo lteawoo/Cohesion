@@ -12,7 +12,7 @@
 
     "@cohesion/backend#build": {
       "dependsOn": ["^build", "@cohesion/web#build"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/web/**", "dist/main.exe"]
     },
 
     "dev": {

@@ -13,6 +13,9 @@ var schemaDDL string
 //go:embed queries/file_requests.sql
 var fileRequestsDDL string
 
+//go:embed queries/search_index.sql
+var searchIndexDDL string
+
 //go:embed queries/download_links.sql
 var downloadLinksDDL string
 
@@ -23,13 +26,16 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schemaDDL); err != nil {
 		return err
 	}
-	if err := migrateSearchFoldedName(ctx, db); err != nil {
-		return err
-	}
 	if err := migrateSpaceQuotaColumn(ctx, db); err != nil {
 		return err
 	}
 	if err := migrateSpaceDescriptionColumn(ctx, db); err != nil {
+		return err
+	}
+	if err := installSearchIndex(ctx, db); err != nil {
+		return err
+	}
+	if err := migrateSearchFoldedName(ctx, db); err != nil {
 		return err
 	}
 	// Install the foreign keys after legacy migrations that replace the space table.
@@ -51,6 +57,34 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	}
 	_, err = db.ExecContext(ctx, "ALTER TABLE download_links ADD COLUMN manifest TEXT NOT NULL DEFAULT ''")
 	return err
+}
+
+// Old space migrations rewrote the derived indexes' foreign keys to a
+// temporary table. Drop only those disposable indexes and let Bootstrap rebuild.
+func installSearchIndex(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var stale bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM pragma_foreign_key_list('file_search_index') WHERE "table" = 'space_legacy'
+		UNION ALL
+		SELECT 1 FROM pragma_foreign_key_list('file_search_index_state') WHERE "table" = 'space_legacy'
+	)`).Scan(&stale)
+	if err != nil {
+		return err
+	}
+	if stale {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS file_search_index; DROP TABLE IF EXISTS file_search_index_state"); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, searchIndexDDL); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func migrateSearchFoldedName(ctx context.Context, db *sql.DB) error {

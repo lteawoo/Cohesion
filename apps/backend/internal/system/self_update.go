@@ -177,7 +177,13 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 		return nil
 	}
 
-	tmpDir, err := os.MkdirTemp("", "cohesion-update-*")
+	executablePath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	executablePath = filepath.Clean(executablePath)
+
+	tmpDir, err := os.MkdirTemp(filepath.Dir(executablePath), ".cohesion-update-*")
 	if err != nil {
 		return err
 	}
@@ -217,25 +223,19 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 	}
 
 	m.setStatus("staging", "새 바이너리를 준비하고 있습니다", targetVersion, release.HTMLURL)
-	executablePath, err := os.Executable()
-	if err != nil {
-		return err
+	appName := appBinaryName(runtime.GOOS)
+	updaterName := updaterBinaryName(runtime.GOOS)
+	for _, name := range []string{appName, updaterName} {
+		staged := filepath.Join(tmpDir, name)
+		if err := extractBinaryFromArchive(archivePath, name, staged); err != nil {
+			return err
+		}
+		if err := os.Chmod(staged, 0755); err != nil {
+			return err
+		}
 	}
-	executablePath = filepath.Clean(executablePath)
-
-	updaterPath := filepath.Join(filepath.Dir(executablePath), updaterBinaryName(runtime.GOOS))
-	if _, err := os.Stat(updaterPath); err != nil {
-		return fmt.Errorf("업데이터 바이너리를 찾을 수 없습니다: %s", updaterPath)
-	}
-
-	replacementPath := filepath.Join(tmpDir, appBinaryName(runtime.GOOS))
-	if err := extractBinaryFromArchive(archivePath, appBinaryName(runtime.GOOS), replacementPath); err != nil {
-		return err
-	}
-	if err := os.Chmod(replacementPath, 0o755); err != nil {
-		return err
-	}
-
+	replacementPath := filepath.Join(tmpDir, appName)
+	updaterPath := filepath.Join(filepath.Dir(executablePath), updaterName)
 	workDir, err := os.Getwd()
 	if err != nil {
 		workDir = filepath.Dir(executablePath)
@@ -249,15 +249,21 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 	if err := os.WriteFile(argsPath, argsPayload, 0o600); err != nil {
 		return err
 	}
-	healthURL, err := buildLocalHealthURL(config.Conf.Server.Port)
+	port := config.Snapshot().Server.Port
+	healthURL, err := buildLocalHealthURL(port)
 	if err != nil {
 		return err
 	}
-	versionURL, err := buildLocalVersionURL(config.Conf.Server.Port)
+	versionURL, err := buildLocalVersionURL(port)
 	if err != nil {
 		return err
 	}
 	launchMode := DetectLaunchMode()
+	// Older releases only replaced the server binary. Publish the verified
+	// updater on this volume before handing off, including on those installations.
+	if err := os.Rename(filepath.Join(tmpDir, updaterName), updaterPath); err != nil {
+		return fmt.Errorf("install verified updater: %w", err)
+	}
 
 	m.setStatus("switching", "업데이터를 실행했습니다. 서버를 종료합니다", targetVersion, release.HTMLURL)
 	cmd := exec.Command(

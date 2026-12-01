@@ -3,6 +3,7 @@ package database
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"taeu.kr/cohesion/internal/config"
@@ -36,5 +37,22 @@ func TestResolveSQLiteDBPath_ExpandsHomeShortcut(t *testing.T) {
 	expected := filepath.Join(homeDir, "db", "cohesion.db")
 	if actual != expected {
 		t.Fatalf("expected %q, got %q", expected, actual)
+	}
+}
+
+func TestDatabaseCreationPreservesExistingParentMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory mode")
+	}
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureDatabasePath(filepath.Join(parent, "app.db")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(parent)
+	if err != nil || info.Mode().Perm() != 0750 {
+		t.Fatalf("parent mode changed: %v, %v", info, err)
 	}
 }

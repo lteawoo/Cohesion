@@ -40,7 +40,13 @@ class Cohesion < Formula
 
   service do
     run [opt_bin/"cohesion"]
-    environment_variables COHESION_RUNTIME_ROOT: (var/"cohesion/runtime").to_s
+    service_env = { COHESION_RUNTIME_ROOT: (var/"cohesion/runtime").to_s }
+    if OS.linux?
+      # Keep using state prepared for an existing service account.
+      legacy_config = Pathname.new("/var/lib/cohesion/config/config.prod.yaml")
+      service_env[:COHESION_STATE_ROOT] = (legacy_config.readable? ? "/var/lib/cohesion" : (var/"cohesion").to_s)
+    end
+    environment_variables service_env
     working_dir (var/"cohesion").to_s
     keep_alive true
     log_path var/"log/cohesion.log"
@@ -49,14 +55,10 @@ class Cohesion < Formula
 
   def caveats
     <<~EOS
-      Cohesion config path:
-        ~/.cohesion/config/config.prod.yaml
-
-      Cohesion data path:
-        ~/.cohesion/data/cohesion.db
-
-      Cohesion secrets path:
-        ~/.cohesion/secrets/
+      Cohesion stores config/, data/ and secrets/ under its state directory.
+      macOS: ~/.cohesion
+      Linux services: #{var}/cohesion, or /var/lib/cohesion for an existing readable installation.
+      Set COHESION_STATE_ROOT to the same directory when running password recovery on Linux.
 
       Start the service:
         brew services start cohesion
