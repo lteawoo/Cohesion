@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import { useFileOperations } from './useFileOperations';
 
@@ -51,7 +52,8 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({
     t: (key: string, values?: Record<string, string | number>) => {
       if (values?.name) {
@@ -939,6 +941,25 @@ describe('useFileOperations transfer states', () => {
     });
 
     expect(archiveCallIndex).toBe(2);
+  });
+
+  it.each([
+    ['ko', '이 파일 작업을 수행할 권한이 없습니다.', '서버에 이 파일 작업에 필요한 파일시스템 권한이 없습니다.'],
+    ['en', 'You do not have permission to perform this file operation.', 'The server lacks the filesystem permissions needed for this operation.'],
+  ])('shows a denied rename in %s and keeps detailed server errors', async (language: string, expected: string, storageDenied: string) => {
+    await i18n.changeLanguage(language);
+    const { result } = renderHook(() => useFileOperations('/', { id: 1, name: 'Workspace' } as never));
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ error: 'Forbidden' }, 403));
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ error: 'Permission denied' }, 403));
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ message: 'Access denied: invalid path' }, 403));
+
+    await act(async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await result.current.handleRename('/report.pdf', 'renamed.pdf');
+      }
+    });
+
+    expect(h.message.error.mock.calls).toEqual([[expected], [storageDenied], ['Access denied: invalid path']]);
   });
 
   it('falls back to the rename error message when the server returns a non-JSON error body', async () => {

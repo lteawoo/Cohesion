@@ -1,3 +1,4 @@
+import { readFileOperationError } from '../fileOperationError';
 import { apiFetch } from '@/api/client';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import type { UploadTransferItem } from '@/stores/transferCenterStore';
@@ -24,8 +25,8 @@ interface SessionResponse {
 
 async function sessionResponse(response: Response): Promise<SessionResponse> {
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(error.message || error.error || response.statusText), { status: response.status });
+    const message = await readFileOperationError(response, response.statusText);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   return response.json();
 }

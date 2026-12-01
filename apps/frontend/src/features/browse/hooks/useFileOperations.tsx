@@ -37,6 +37,7 @@ import {
 import { useTransferHydration } from './useTransferHydration';
 import { useUploadTransfers } from './useUploadTransfers';
 
+import { readFileOperationError } from '../fileOperationError';
 import { findUpload } from './resumableUpload';
 
 interface UseFileOperationsReturn {
@@ -67,21 +68,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
   const transfers = useTransferCenterStore((state) => state.transfers);
   const upsertTransfer = useTransferCenterStore((state) => state.upsertTransfer);
   const dismissTransferFromStore = useTransferCenterStore((state) => state.dismissTransfer);
-  const readErrorMessage = useCallback(async (response: Response, fallback: string): Promise<string> => {
-    try {
-      const error = await response.json();
-      if (error?.message && typeof error.message === 'string') {
-        return error.message;
-      }
-      if (error?.error && typeof error.error === 'string') {
-        return error.error;
-      }
-    } catch {
-      // ignore parse errors and fallback to default message
-    }
-    return fallback;
-  }, []);
-
   const refreshContents = useCallback(async () => {
     if (!selectedSpace) return;
     await fetchSpaceContents(selectedSpace.id, normalizeRelativePath(selectedPath));
@@ -217,7 +203,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     message,
     refreshContents,
     promptConflictPolicy,
-    readErrorMessage,
+    readErrorMessage: readFileOperationError,
     setUploadTransferStatus,
   });
 
@@ -228,7 +214,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
   } = useDirectDownloadTransfers({
     selectedSpace,
     t,
-    readErrorMessage,
+    readErrorMessage: readFileOperationError,
     setDownloadTransferStatus,
   });
 
@@ -242,7 +228,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     selectedSpace,
     t,
     message,
-    readErrorMessage,
+    readErrorMessage: readFileOperationError,
     setArchiveTransferStatus,
   });
 
@@ -356,7 +342,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
       });
 
       if (!response.ok) {
-        const errorMessage = await readErrorMessage(
+        const errorMessage = await readFileOperationError(
           response,
           mode === 'move' ? t('fileOperations.moveFailed') : t('fileOperations.copyFailed')
         );
@@ -365,7 +351,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
 
       return (await response.json()) as TransferResponsePayload;
     },
-    [selectedSpace, readErrorMessage, t]
+    [selectedSpace, t]
   );
 
   const promptTransferConflictSelection = useCallback((
@@ -507,12 +493,12 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     });
 
     if (!response.ok) {
-      const errorMessage = await readErrorMessage(response, t('fileOperations.trashRestoreFailed'));
+      const errorMessage = await readFileOperationError(response, t('fileOperations.trashRestoreFailed'));
       throw new Error(errorMessage);
     }
 
     return (await response.json()) as TrashRestoreResponsePayload;
-  }, [readErrorMessage, selectedSpace, t]);
+  }, [selectedSpace, t]);
 
   const summarizeTrashRestoreFailure = useCallback((item: TrashRestoreFailurePayload): string => {
     const targetPath = item.originalPath ?? `#${item.id ?? 'unknown'}`;
@@ -657,7 +643,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         });
 
         if (!response.ok) {
-          const errorMessage = await readErrorMessage(response, t('fileOperations.renameFailed'));
+          const errorMessage = await readFileOperationError(response, t('fileOperations.renameFailed'));
           throw new Error(errorMessage);
         }
 
@@ -668,7 +654,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         message.error(error instanceof Error ? error.message : t('fileOperations.renameFailed'));
       }
     },
-    [selectedSpace, refreshContents, message, invalidateTree, readErrorMessage, t]
+    [selectedSpace, refreshContents, message, invalidateTree, t]
   );
 
   // 새 폴더 만들기 처리
@@ -694,7 +680,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         });
 
         if (!response.ok) {
-          const errorMessage = await readErrorMessage(response, t('fileOperations.createFolderFailed'));
+          const errorMessage = await readFileOperationError(response, t('fileOperations.createFolderFailed'));
           throw new Error(errorMessage);
         }
 
@@ -705,7 +691,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         message.error(error instanceof Error ? error.message : t('fileOperations.createFolderFailed'));
       }
     },
-    [selectedSpace, refreshContents, message, invalidateTree, readErrorMessage, t]
+    [selectedSpace, refreshContents, message, invalidateTree, t]
   );
 
   // 다중 휴지통 이동 처리
@@ -733,7 +719,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
             });
 
             if (!response.ok) {
-              const errorMessage = await readErrorMessage(response, t('fileOperations.moveToTrashFailed'));
+              const errorMessage = await readFileOperationError(response, t('fileOperations.moveToTrashFailed'));
               throw new Error(errorMessage);
             }
 
@@ -755,7 +741,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         },
       });
     },
-    [selectedSpace, refreshContents, message, modal, invalidateTree, readErrorMessage, t]
+    [selectedSpace, refreshContents, message, modal, invalidateTree, t]
   );
 
   const fetchTrashItems = useCallback(async (): Promise<TrashItem[]> => {
@@ -767,13 +753,13 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
       method: 'GET',
     });
     if (!response.ok) {
-      const errorMessage = await readErrorMessage(response, t('fileOperations.trashListLoadFailed'));
+      const errorMessage = await readFileOperationError(response, t('fileOperations.trashListLoadFailed'));
       throw new Error(errorMessage);
     }
 
     const payload = (await response.json()) as TrashListResponsePayload;
     return Array.isArray(payload.items) ? payload.items : [];
-  }, [readErrorMessage, selectedSpace, t]);
+  }, [selectedSpace, t]);
 
   const handleTrashRestore = useCallback(async (ids: number[]) => {
     if (ids.length === 0) {
@@ -867,7 +853,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         body: JSON.stringify({ ids }),
       });
       if (!response.ok) {
-        const errorMessage = await readErrorMessage(response, t('fileOperations.trashDeleteFailed'));
+        const errorMessage = await readFileOperationError(response, t('fileOperations.trashDeleteFailed'));
         throw new Error(errorMessage);
       }
 
@@ -887,7 +873,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('fileOperations.trashDeleteFailed'));
     }
-  }, [message, readErrorMessage, selectedSpace, t]);
+  }, [message, selectedSpace, t]);
 
   const handleTrashEmpty = useCallback(async () => {
     if (!selectedSpace) {
@@ -901,7 +887,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         headers: { 'Content-Type': 'application/json' },
       });
       if (!response.ok) {
-        const errorMessage = await readErrorMessage(response, t('fileOperations.trashEmptyFailed'));
+        const errorMessage = await readFileOperationError(response, t('fileOperations.trashEmptyFailed'));
         throw new Error(errorMessage);
       }
 
@@ -920,7 +906,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('fileOperations.trashEmptyFailed'));
     }
-  }, [message, readErrorMessage, selectedSpace, t]);
+  }, [message, selectedSpace, t]);
 
   // 이동 처리 (cross-Space 지원)
   const handleMove = useCallback(
@@ -1046,7 +1032,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
             });
 
             if (!response.ok) {
-              const errorMessage = await readErrorMessage(response, t('fileOperations.moveToTrashFailed'));
+              const errorMessage = await readFileOperationError(response, t('fileOperations.moveToTrashFailed'));
               throw new Error(errorMessage);
             }
 
@@ -1059,7 +1045,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         },
       });
     },
-    [selectedSpace, refreshContents, message, modal, invalidateTree, readErrorMessage, t]
+    [selectedSpace, refreshContents, message, modal, invalidateTree, t]
   );
 
   return {
