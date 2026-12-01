@@ -302,8 +302,27 @@ func setWindowsSecurity(dir uintptr, name string, old, next *windows.SECURITY_DE
 		return fmt.Errorf("open staged file to apply security descriptor: %w", err)
 	}
 	defer windows.CloseHandle(staged)
-	if err := windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, security, setOwner, setGroup, dacl, nil); err != nil {
+	err = windows.SetSecurityInfo(staged, windows.SE_FILE_OBJECT, protectDACL(security), setOwner, setGroup, dacl, nil)
+	if err != nil {
 		return fmt.Errorf("apply staged file security descriptor: %w", err)
+	}
+	return restoreDACLInheritanceFlag(staged, old, security)
+}
+
+func protectDACL(security windows.SECURITY_INFORMATION) windows.SECURITY_INFORMATION {
+	return security&^windows.UNPROTECTED_DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+}
+
+func restoreDACLInheritanceFlag(handle windows.Handle, expected *windows.SECURITY_DESCRIPTOR, security windows.SECURITY_INFORMATION) error {
+	if security&windows.UNPROTECTED_DACL_SECURITY_INFORMATION == 0 {
+		return nil
+	}
+	// SetSecurityInfo's automatic inheritance uses the private staging
+	// parent. After applying the intended ACEs, use the handle-level
+	// operation to retain them while restoring the original inheritance flag.
+	if err := windows.SetKernelObjectSecurity(handle,
+		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, expected); err != nil {
+		return fmt.Errorf("restore DACL inheritance flag: %w", err)
 	}
 	return nil
 }

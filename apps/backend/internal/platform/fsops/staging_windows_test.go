@@ -65,7 +65,7 @@ func TestRenameThroughDirectoriesKeepsWindowsStagedCollectionPrivate(t *testing.
 		}
 	}
 	if err := RestoreCollectionInheritance(parent, "direct", stage, "payload"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v: expected %s, staged %s", err, testWindowsSecurity(t, direct), testWindowsSecurity(t, payload))
 	}
 	if err := RenameNoReplace(stage, "payload", parent, "published"); err != nil {
 		t.Fatal(err)
@@ -76,6 +76,30 @@ func TestRenameThroughDirectoriesKeepsWindowsStagedCollectionPrivate(t *testing.
 		if expected == "" || actual != expected {
 			t.Fatalf("published %s security = %s, want %s", name, actual, expected)
 		}
+	}
+}
+
+func TestRenameThroughDirectoriesRestoresWindowsInheritedFileAccess(t *testing.T) {
+	parent, _ := metadataTestDirectories(t)
+	template := writeMetadataTestFile(t, parent.Name(), "direct", "")
+	if err := MakePrivateStagingDir(parent, "stage"); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := os.Open(filepath.Join(parent.Name(), "stage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	payload := writeMetadataTestFile(t, stage.Name(), "payload", "new")
+	if err := CopyNewFileMetadata(parent, "direct", stage, "payload"); err != nil {
+		t.Fatalf("%v: expected %s, staged %s", err, testWindowsSecurity(t, template), testWindowsSecurity(t, payload))
+	}
+	if err := RenameNoReplace(stage, "payload", parent, "published"); err != nil {
+		t.Fatal(err)
+	}
+	want := testWindowsSecurity(t, template).String()
+	if actual := testWindowsSecurity(t, filepath.Join(parent.Name(), "published")).String(); actual != want {
+		t.Fatalf("published security = %s, want %s", actual, want)
 	}
 }
 

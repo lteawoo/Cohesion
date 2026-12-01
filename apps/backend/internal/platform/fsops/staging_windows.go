@@ -63,8 +63,11 @@ func restoreCollectionInheritance(parent uintptr, templateName string, stagedDir
 	// Updating the directory's DACL propagates its inheritable ACEs through
 	// unprotected children. All staged children were created without any
 	// explicit DACL and their data handles are already closed.
-	if err := windows.SetSecurityInfo(target, windows.SE_FILE_OBJECT, info, nil, nil, dacl, nil); err != nil {
+	if err := windows.SetSecurityInfo(target, windows.SE_FILE_OBJECT, protectDACL(info), nil, nil, dacl, nil); err != nil {
 		return fmt.Errorf("apply collection access descriptor: %w", err)
+	}
+	if err := restoreDACLInheritanceFlag(target, expected, info); err != nil {
+		return err
 	}
 	actual, err := windows.GetSecurityInfo(target, windows.SE_FILE_OBJECT, accessSecurity)
 	if err != nil {
