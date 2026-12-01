@@ -2,6 +2,7 @@ package space
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -15,6 +16,8 @@ import (
 
 const defaultQuotaUsageCacheTTL = 10 * time.Second
 const UploadStagePrefix = ".cohesion-upload-"
+
+var ErrCheckWriteQuota = errors.New("failed to evaluate space quota")
 
 type cachedSpaceUsage struct {
 	mu        sync.Mutex
@@ -71,6 +74,7 @@ type QuotaService struct {
 
 	mu               sync.RWMutex
 	cache            sync.Map // space ID -> *cachedSpaceUsage
+	publicationLocks sync.Map // space ID -> *sync.RWMutex
 	reservations     map[string]quotaReservation
 	reservedBySpace  map[int64]int64
 	reservationStore UploadReservationStore
@@ -153,6 +157,13 @@ func NewQuotaService(spaceService *Service) *QuotaService {
 }
 
 func (s *QuotaService) GetSpaceUsage(ctx context.Context, spaceID int64) (*SpaceUsage, error) {
+	lock := s.publicationLock(spaceID)
+	lock.RLock()
+	defer lock.RUnlock()
+	return s.getSpaceUsage(ctx, spaceID)
+}
+
+func (s *QuotaService) getSpaceUsage(ctx context.Context, spaceID int64) (*SpaceUsage, error) {
 	spaceData, err := s.spaceService.GetSpaceByID(ctx, spaceID)
 	if err != nil {
 		return nil, err
@@ -176,6 +187,13 @@ func (s *QuotaService) GetSpaceUsage(ctx context.Context, spaceID int64) (*Space
 }
 
 func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) error {
+	lock := s.publicationLock(spaceID)
+	lock.RLock()
+	defer lock.RUnlock()
+	return s.ensureCanWrite(ctx, spaceID, deltaBytes, reservationID)
+}
+
+func (s *QuotaService) ensureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) error {
 	spaceData, err := s.spaceService.GetSpaceByID(ctx, spaceID)
 	if err != nil {
 		return err
@@ -184,15 +202,15 @@ func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaB
 		return nil
 	}
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	committed, _, err := s.getCommittedUsage(ctx, spaceID, spaceData.SpacePath)
 	if err != nil {
 		return err
 	}
 	usedBytes := committed.total()
 	quota := *spaceData.QuotaBytes
+	s.mu.RLock()
 	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
+	s.mu.RUnlock()
 	if deltaBytes <= quota-usedBytes-reservedBytes {
 		return nil
 	}
@@ -215,20 +233,19 @@ func (s *QuotaService) otherReservedBytesLocked(spaceID int64, reservationID str
 }
 
 func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) (*SpaceUsage, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if deltaBytes <= 0 {
-		return s.GetSpaceUsage(ctx, spaceID)
-	}
-
-	usage, err := s.GetSpaceUsage(ctx, spaceID)
+	lock := s.publicationLock(spaceID)
+	lock.RLock()
+	defer lock.RUnlock()
+	usage, err := s.getSpaceUsage(ctx, spaceID)
 	if err != nil {
 		return nil, err
 	}
-	if usage.QuotaBytes == nil {
+	if deltaBytes <= 0 || usage.QuotaBytes == nil {
 		return usage, nil
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.reserveLocked(ctx, usage, reservationID, deltaBytes, true); err != nil {
 		return nil, err
 	}
@@ -246,9 +263,12 @@ func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, 
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := s.publicationLock(spaceID)
+	lock.RLock()
+	defer lock.RUnlock()
 	if deltaBytes <= 0 || sp.QuotaBytes == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		if existing, ok := s.reservations[reservationID]; ok {
 			s.releaseReservationLocked(reservationID, existing)
 		}
@@ -259,6 +279,8 @@ func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, 
 		return err
 	}
 	usage := &SpaceUsage{SpaceID: sp.ID, SpaceName: sp.SpaceName, QuotaBytes: sp.QuotaBytes, UsedBytes: committed.total()}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.reserveLocked(ctx, usage, reservationID, deltaBytes, false)
 }
 
@@ -298,6 +320,37 @@ func (s *QuotaService) reserveLocked(ctx context.Context, usage *SpaceUsage, res
 	}
 	s.reservedBySpace[spaceID] = reservedBytes + deltaBytes
 
+	return nil
+}
+
+func (s *QuotaService) publicationLock(spaceID int64) *sync.RWMutex {
+	lock, _ := s.publicationLocks.LoadOrStore(spaceID, new(sync.RWMutex))
+	return lock.(*sync.RWMutex)
+}
+
+// PublishWrite checks final growth and moves a reservation into committed usage
+// while admissions for the same space are paused. Prepare the staged contents
+// first and hold the space's write lock across destination validation and publication.
+func (s *QuotaService) PublishWrite(ctx context.Context, spaceID, deltaBytes int64, reservationID string, publish func() error) error {
+	if s == nil {
+		return publish()
+	}
+	lock := s.publicationLock(spaceID)
+	lock.Lock()
+	defer lock.Unlock()
+	if err := s.ensureCanWrite(ctx, spaceID, deltaBytes, reservationID); err != nil {
+		return fmt.Errorf("%w: %w", ErrCheckWriteQuota, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer s.Invalidate(spaceID)
+	if err := publish(); err != nil {
+		return err
+	}
+	if reservationID != "" {
+		s.ReleaseWriteReservation(reservationID)
+	}
 	return nil
 }
 

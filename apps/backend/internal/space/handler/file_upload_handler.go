@@ -12,6 +12,7 @@ import (
 
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/space"
 )
 
 // handleFileUpload: POST /api/spaces/{id}/files/upload
@@ -198,7 +199,10 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		return webErr
 	}
 
-	if err := h.finalizeUploadedFile(r.Context(), spaceTree(spaceData.SpacePath), stagePath, plan.destPath, plan.conflictPolicy == uploadConflictPolicyOverwrite); err != nil {
+	if err := h.finalizeUploadedFile(r.Context(), spaceData, plan, stagePath, fileSize, uploadReservationID); err != nil {
+		if errors.Is(err, space.ErrCheckWriteQuota) {
+			return writeQuotaWebError(err)
+		}
 		if errors.Is(err, os.ErrExist) {
 			return &web.Error{Code: 409, Message: "File already exists"}
 		}
@@ -206,11 +210,7 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 	}
 	h.discardUploadStage(stagePath)
 	stagePath = ""
-	h.invalidateQuotaForSpaces(spaceID)
-	if uploadReservationID != "" {
-		h.quotaService.ReleaseWriteReservation(uploadReservationID)
-		uploadReservationID = ""
-	}
+	uploadReservationID = ""
 	resultFileName = plan.resultFileName
 
 	w.Header().Set("Content-Type", "application/json")
