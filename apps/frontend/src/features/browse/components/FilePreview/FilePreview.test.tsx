@@ -273,3 +273,25 @@ it('probes each unbuffered seek once and skips seeks within the buffered range',
   expect(checkMediaPreview).toHaveBeenCalledTimes(1);
   view.unmount();
 });
+
+it.each([['stalled', 10], ['waiting', 5.1]])(
+  'rechecks a %s stream once when its older range is still buffered', async (event: string, bufferedEnd: number) => {
+    const url = '/api/spaces/1/preview?path=recording.wav';
+    vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'audio', url });
+    vi.mocked(checkMediaPreview).mockResolvedValue({ kind: 'ready' });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const view = render(<FilePreview {...props} />);
+    const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+    Object.defineProperty(audio, 'buffered', { value: { length: 1, start: () => 0, end: () => bufferedEnd } });
+    audio.currentTime = 5;
+    await act(async () => {
+      audio.dispatchEvent(new Event('play'));
+      audio.dispatchEvent(new Event(event));
+    });
+    expect(checkMediaPreview).toHaveBeenCalledTimes(1);
+    await act(async () => { audio.dispatchEvent(new Event('stalled')); });
+    expect(checkMediaPreview).toHaveBeenCalledTimes(1);
+    view.unmount();
+  },
+);

@@ -4,10 +4,12 @@ import { getSessionRefreshVersion } from '@/api/client';
 import { checkMediaPreview } from '@/api/filePreview';
 import type { MediaFilePreview, MediaPreviewFailure } from '@/api/filePreview';
 
-function isPositionBuffered(media: HTMLMediaElement): boolean {
+const playbackBufferSeconds = 0.25;
+
+function isPositionBuffered(media: HTMLMediaElement, secondsAhead = 0): boolean {
   const { buffered, currentTime } = media;
   for (let index = 0; index < buffered.length; index++) {
-    if (buffered.start(index) <= currentTime && currentTime <= buffered.end(index)) return true;
+    if (buffered.start(index) <= currentTime && currentTime + secondsAhead < buffered.end(index)) return true;
   }
   return false;
 }
@@ -37,7 +39,8 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
 
     const onReady = () => {
       // A browser can report a seek complete before the new range is buffered.
-      if (mediaFailed || media.seeking || restorePosition !== undefined || !isPositionBuffered(media)) return;
+      const secondsAhead = wantsPlayback ? playbackBufferSeconds : 0;
+      if (mediaFailed || media.seeking || restorePosition !== undefined || !isPositionBuffered(media, secondsAhead)) return;
       position = media.currentTime;
       waitingAt = undefined;
       retrying = false;
@@ -106,13 +109,18 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
       void diagnose();
     };
     const onStall = () => {
-      if (suspended || mediaFailed || waitingAt === media.currentTime || isPositionBuffered(media)) return;
+      if (suspended || mediaFailed || waitingAt !== undefined) return;
       waitingAt = media.currentTime;
       void diagnose();
     };
+    const onWaiting = () => {
+      const secondsAhead = wantsPlayback ? playbackBufferSeconds : 0;
+      if (!isPositionBuffered(media, secondsAhead)) onStall();
+    };
     const onSeeking = () => {
       rememberPosition();
-      onStall();
+      if (waitingAt !== position) waitingAt = undefined;
+      if (!isPositionBuffered(media)) onStall();
     };
 
     const listeners = {
@@ -123,7 +131,7 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
       ended: onPause,
       timeupdate: rememberPosition,
       seeking: onSeeking,
-      waiting: onStall,
+      waiting: onWaiting,
       stalled: onStall,
       seeked: onReady,
       playing: onReady,
