@@ -48,7 +48,8 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 	}
 }
 
-func (s *Service) SetIndex(index protocolfs.Index) { s.fs.Index = index }
+func (s *Service) SetIndex(index protocolfs.Index)    { s.fs.Index = index }
+func (s *Service) SetTrash(trash *space.TrashService) { s.fs.Trash = trash }
 
 func (s *Service) SetWrites(writes *protocolfs.Writes) { s.fs.Writes = writes }
 
@@ -88,7 +89,9 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 			serveStagedWrite(w, r, handler, fs)
 			return
 		}
-		if r.Method == "MOVE" && r.Header.Get("Overwrite") == "T" {
+		if r.Method == http.MethodDelete {
+			r = r.WithContext(context.WithValue(r.Context(), trashDeleteKey, true))
+		} else if r.Method == "MOVE" && r.Header.Get("Overwrite") == "T" {
 			r = r.WithContext(context.WithValue(r.Context(), overwriteMoveKey, true))
 		}
 		handler.ServeHTTP(w, r)

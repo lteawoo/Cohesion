@@ -139,16 +139,16 @@ func (d *spaceDriver) MkdirAll(name string, perm os.FileMode) error {
 	}
 	return d.Mkdir(name, perm)
 }
-func (d *spaceDriver) remove(name string, isDir bool) error {
+func (d *spaceDriver) remove(name string, mode space.TrashMode) error {
 	e, err := d.entry(name, account.PermissionWrite)
 	if err != nil {
 		return err
 	}
 	defer e.Close()
-	return e.Delete(isDir, false)
+	return e.MoveToTrash(context.Background(), mode)
 }
-func (d *spaceDriver) Remove(name string) error                   { return d.remove(name, false) }
-func (d *spaceDriver) RemoveDir(name string) error                { return d.remove(name, true) }
+func (d *spaceDriver) Remove(name string) error                   { return d.remove(name, space.TrashFile) }
+func (d *spaceDriver) RemoveDir(name string) error                { return d.remove(name, space.TrashEmptyDirectory) }
 func (d *spaceDriver) Name() string                               { return "Cohesion" }
 func (d *spaceDriver) RemoveAll(string) error                     { return errors.ErrUnsupported }
 func (d *spaceDriver) Chmod(string, os.FileMode) error            { return errors.ErrUnsupported }

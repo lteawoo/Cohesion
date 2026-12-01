@@ -282,6 +282,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	webDavService.SetIndex(searchIndexManager)
 	protocolWrites := transfers.ProtocolWrites()
 	webDavService.SetWrites(protocolWrites)
+	webDavService.SetTrash(trashService)
 	webDavHandler := webdavHandler.NewHandler(webDavService, accountService)
 	serverConfig := config.Snapshot().Server
 	ftpService := ftp.NewService(spaceService, accountService, serverConfig.FtpEnabled, serverConfig.FtpPort)
@@ -290,6 +291,8 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	sftpService.Index = searchIndexManager
 	ftpService.Writes = protocolWrites
 	sftpService.Writes = protocolWrites
+	ftpService.Trash = trashService
+	sftpService.Trash = trashService
 	statusHandler := status.NewHandler(db, spaceService, serverConfig)
 	configHandler := config.NewHandler()
 	systemHandler := system.NewHandler(restartChan, shutdownChan, system.Meta{

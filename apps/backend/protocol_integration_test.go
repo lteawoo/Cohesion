@@ -200,6 +200,9 @@ func TestProtocolClients(t *testing.T) {
 				res.Close()
 			}
 			expect(t, c.Stor("/Visible/ftp.txt", strings.NewReader("ftp")), write)
+			if !write {
+				expect(t, c.Delete("/Visible/seed.txt"), false)
+			}
 			if write {
 				if err := c.Rename("/Visible/ftp.txt", "/Visible/seed.txt"); err == nil {
 					t.Fatal("FTP rename replaced an existing file")
@@ -210,6 +213,9 @@ func TestProtocolClients(t *testing.T) {
 				}
 				expect(t, c.MakeDir("/Visible/ftpdir"), true)
 				expect(t, c.Rename("/Visible/ftp.txt", "/Visible/ftpdir/moved.txt"), true)
+				expect(t, c.Delete("/Visible/ftpdir"), false)
+				expect(t, c.RemoveDir("/Visible/ftpdir"), false)
+				expect(t, c.RemoveDir("/Visible/ftpdir/moved.txt"), false)
 				expect(t, c.Delete("/Visible/ftpdir/moved.txt"), true)
 				expect(t, c.RemoveDir("/Visible/ftpdir"), true)
 			}
@@ -260,6 +266,9 @@ func TestProtocolClients(t *testing.T) {
 				expect(t, err, true)
 				expect(t, out.Close(), true)
 			}
+			if !write {
+				expect(t, c.Remove("/Visible/seed.txt"), false)
+			}
 			if write {
 				if err := c.Rename("/Visible/sftp.txt", "/Visible/seed.txt"); err == nil {
 					t.Fatal("regular SFTP rename replaced an existing file")
@@ -286,6 +295,9 @@ func TestProtocolClients(t *testing.T) {
 				}
 				expect(t, c.Mkdir("/Visible/sftpdir"), true)
 				expect(t, c.Rename("/Visible/sftp.txt", "/Visible/sftpdir/moved.txt"), true)
+				expect(t, c.Remove("/Visible/sftpdir"), false)
+				expect(t, c.RemoveDirectory("/Visible/sftpdir"), false)
+				expect(t, c.RemoveDirectory("/Visible/sftpdir/moved.txt"), false)
 				expect(t, c.Remove("/Visible/sftpdir/moved.txt"), true)
 				expect(t, c.RemoveDirectory("/Visible/sftpdir"), true)
 				if _, err = c.Stat("/Visible/seed.txt"); err != nil {
@@ -309,6 +321,11 @@ func TestProtocolClients(t *testing.T) {
 			code, _, _ = req(t, "PUT", "/dav/Visible/dav.txt", name, password, "dav", nil)
 			if write && code != 201 || !write && code != 403 {
 				t.Errorf("PUT %d", code)
+			}
+			if !write {
+				if code, _, _ := req(t, "DELETE", "/dav/Visible/seed.txt", name, password, "", nil); code != 403 {
+					t.Errorf("DELETE without write access returned %d", code)
+				}
 			}
 			if write {
 				sample("dav.txt")
@@ -398,16 +415,23 @@ func TestProtocolClients(t *testing.T) {
 			t.Fatalf("previous child status %d", code)
 		}
 	})
-	var trashCount int
-	check(db.QueryRow("SELECT COUNT(*) FROM trash_items WHERE space_id=?", visible.ID).Scan(&trashCount))
-	if trashCount != 0 {
-		t.Errorf("protocol deletes added %d trash entries", trashCount)
-	}
 	for _, name := range []string{"ftp.txt", "sftp.txt", "dav.txt", "moved.txt"} {
 		if n := search(name); n != 0 {
 			t.Fatalf("deleted %q is still indexed (%d)", name, n)
 		}
 	}
+	t.Run("trash", func(t *testing.T) {
+		testProtocolTrash(t, db, visible, password, ftpDial, sshDial, req, h.URL, browser, func() *httptest.Server {
+			fresh, _, _, freshAudit, err := createServer(db, nil, nil, nil, spaces, transfers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = freshAudit.Close(ctx) })
+			restarted := httptest.NewServer(fresh.Handler)
+			t.Cleanup(restarted.Close)
+			return restarted
+		})
+	})
 	t.Run("authentication_and_discovery", func(t *testing.T) {
 		c, err := ftpDial()
 		if err != nil {

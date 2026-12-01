@@ -271,11 +271,15 @@ func (h *Handler) handleTrashList(w http.ResponseWriter, r *http.Request, spaceI
 			continue
 		}
 
-		if _, statErr := spaceTree(spaceData.SpacePath).stat(absStoragePath); statErr != nil {
-			if os.IsNotExist(statErr) {
-				continue
-			}
+		info, statErr := spaceTree(spaceData.SpacePath).lstat(absStoragePath)
+		if os.IsNotExist(statErr) {
+			continue
+		}
+		if statErr != nil {
 			return storageAccessWebError(statErr, "", "Failed to inspect trash item")
+		}
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			continue
 		}
 
 		response = append(response, trashItemResponse{

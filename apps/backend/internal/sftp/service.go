@@ -39,6 +39,7 @@ const (
 type Service struct {
 	Index             protocolfs.Index
 	Writes            *protocolfs.Writes
+	Trash             *space.TrashService
 	spaceService      *space.Service
 	accountService    *account.Service
 	server            *gliderssh.Server
@@ -170,7 +171,7 @@ func (s *Service) passwordHandler(ctx gliderssh.Context, password string) bool {
 }
 
 func (s *Service) handleSFTPSubsystem(session gliderssh.Session) {
-	handlers := &spaceHandlers{Spaces: protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes}, username: session.User()}
+	handlers := &spaceHandlers{Spaces: protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes, Trash: s.Trash}, username: session.User()}
 	requestServer := pkgsftp.NewRequestServer(session, pkgsftp.Handlers{
 		FileGet:  handlers,
 		FilePut:  handlers,

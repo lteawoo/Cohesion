@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"fmt"
+	"sync"
 )
 
 type TrashStorer interface {
@@ -15,6 +16,7 @@ type TrashStorer interface {
 
 type TrashService struct {
 	store TrashStorer
+	mu    sync.RWMutex
 }
 
 func NewTrashService(store TrashStorer) *TrashService {
@@ -23,7 +25,7 @@ func NewTrashService(store TrashStorer) *TrashService {
 	}
 }
 
-func (s *TrashService) CreateTrashItem(ctx context.Context, req *CreateTrashItemRequest) (*TrashItem, error) {
+func (s *TrashService) createTrashItem(ctx context.Context, req *CreateTrashItemRequest) (*TrashItem, error) {
 	if req == nil {
 		return nil, fmt.Errorf("trash create request is required")
 	}
@@ -49,6 +51,8 @@ func (s *TrashService) ListTrashItems(ctx context.Context, spaceID int64) ([]*Tr
 	if spaceID <= 0 {
 		return nil, fmt.Errorf("invalid space id: %d", spaceID)
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.store.ListTrashItemsBySpace(ctx, spaceID)
 }
 
@@ -56,6 +60,8 @@ func (s *TrashService) GetTrashItem(ctx context.Context, id int64) (*TrashItem, 
 	if id <= 0 {
 		return nil, fmt.Errorf("invalid trash item id: %d", id)
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.store.GetTrashItemByID(ctx, id)
 }
 

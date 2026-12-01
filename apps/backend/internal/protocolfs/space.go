@@ -7,7 +7,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/space"
 )
@@ -19,6 +21,7 @@ type Spaces struct {
 	Accounts *account.Service
 	Index    Index
 	Writes   *Writes
+	Trash    *space.TrashService
 }
 
 type Entry struct {
@@ -27,7 +30,9 @@ type Entry struct {
 	index    Index
 	service  *space.Service
 	writes   *Writes
+	trash    *space.TrashService
 	relative string
+	username string
 }
 
 func (e *Entry) Changed() {
@@ -62,7 +67,7 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if err != nil {
 		return nil, err
 	}
-	return &Entry{Path: p, Space: sp, index: s.Index, service: s.Service, writes: s.Writes, relative: rel}, nil
+	return &Entry{Path: p, Space: sp, index: s.Index, service: s.Service, writes: s.Writes, trash: s.Trash, relative: rel, username: user}, nil
 }
 
 func (e *Entry) Mkdir(perm os.FileMode) error {
@@ -77,31 +82,54 @@ func (e *Entry) Mkdir(perm os.FileMode) error {
 	e.Changed()
 	return nil
 }
-func (e *Entry) Delete(directory, recursive bool) error {
+func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) error {
 	if e.Name == "." {
 		return os.ErrPermission
 	}
 	unlock := e.service.LockWrites(e.Space.ID, e.Space.ID)
 	defer unlock()
-	info, err := e.Stat()
-	if err != nil {
-		return err
-	}
-	if !recursive && info.IsDir() != directory {
-		return errors.New("unexpected file type")
-	}
-	if info.IsDir() && e.HasActiveWrite() {
+	if e.HasActiveWrite() {
 		return os.ErrExist
 	}
-	if recursive {
-		err = e.Dir.RemoveAll(e.Name)
-	} else {
-		err = e.Dir.Remove(e.Name)
+	if e.trash == nil {
+		return errors.New("trash service is unavailable")
 	}
-	if err == nil {
+	item, err := e.trash.MoveToTrash(ctx, e.Space, e.Dir, e.relative, e.username, mode)
+	if item != nil {
 		e.Changed()
 	}
-	return err
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, os.ErrNotExist):
+		return os.ErrNotExist
+	case errors.Is(err, os.ErrPermission):
+		return os.ErrPermission
+	case errors.Is(err, syscall.ENOTEMPTY):
+		return syscall.ENOTEMPTY
+	default:
+		log.Warn().Err(err).Int64("space_id", e.Space.ID).Msg("could not move item to trash")
+		return errors.New("could not move item to trash")
+	}
+}
+
+func (e *Entry) RemoveAll() error {
+	if e.Name == "." {
+		return os.ErrPermission
+	}
+	unlock := e.service.LockWrites(e.Space.ID, e.Space.ID)
+	defer unlock()
+	if e.HasActiveWrite() {
+		return os.ErrExist
+	}
+	if _, err := e.Stat(); err != nil {
+		return err
+	}
+	if err := e.Dir.RemoveAll(e.Name); err != nil {
+		return err
+	}
+	e.Changed()
+	return nil
 }
 
 type RenamePolicy int

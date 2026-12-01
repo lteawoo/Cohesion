@@ -29,6 +29,14 @@ func (tree spaceTree) parent(path string) (*os.Root, string, error) {
 }
 
 func (tree spaceTree) stat(path string) (os.FileInfo, error) {
+	info, err := tree.lstat(path)
+	if err == nil && !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, os.ErrPermission
+	}
+	return info, err
+}
+
+func (tree spaceTree) lstat(path string) (os.FileInfo, error) {
 	if filepath.Clean(path) == filepath.Clean(string(tree)) {
 		return os.Stat(string(tree))
 	}
@@ -37,11 +45,7 @@ func (tree spaceTree) stat(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	info, err := dir.Lstat(name)
-	if err == nil && !info.IsDir() && !info.Mode().IsRegular() {
-		return nil, os.ErrPermission
-	}
-	return info, err
+	return dir.Lstat(name)
 }
 
 func (tree spaceTree) openFile(path string) (*os.File, error) {
@@ -88,17 +92,7 @@ func (tree spaceTree) removeAll(path string) error {
 }
 
 func renameChild(from *os.Root, src string, to *os.Root, dst string) error {
-	a, err := from.Open(".")
-	if err != nil {
-		return err
-	}
-	defer a.Close()
-	b, err := to.Open(".")
-	if err != nil {
-		return err
-	}
-	defer b.Close()
-	return fsops.RenameNoReplace(a, src, b, dst)
+	return fsops.RenameRootNoReplace(from, src, to, dst)
 }
 
 func renameBetween(from spaceTree, src string, to spaceTree, dst string, overwrite bool) error {
