@@ -358,17 +358,13 @@ const PageLayout = () => {
     };
   }, []);
 
-  const handlePathSelect = useCallback((path: string, space?: Space) => {
-    if (space) {
-      setPath(path, space);
-    } else if (selectedSpace) {
-      setPath(path, selectedSpace);
-    }
+  const handlePathSelect = useCallback((path: string, space: Space) => {
+    setPath(path, space);
 
     if (location.pathname !== "/") {
       navigate("/");
     }
-  }, [location.pathname, navigate, setPath, selectedSpace]);
+  }, [location.pathname, navigate, setPath]);
 
   useEffect(() => {
     if (!selectedSpace) {
@@ -495,24 +491,24 @@ const PageLayout = () => {
           />
           )}
 
-          <Drawer
-            rootClassName="app-drawer app-drawer--no-header app-drawer--nav"
+          {isMobile && <Drawer
+            rootClassName="app-drawer app-drawer--no-header app-drawer--nav app-drawer--spaces"
+            aria-label={t("mainSider.spacesTitle")}
             title={null}
             placement="left"
             open={isNavOpen}
             onClose={closeNavDrawer}
-            size={isMobile ? "default" : "large"}
+            size={360}
             closeIcon={null}
-            mask={isMobile}
+            mask
             maskClosable
           >
             <MainSider
               onPathSelect={handlePathSelect}
-              onAfterSelect={closeNavDrawer}
               onClosePanel={closeNavDrawer}
               containerType="panel"
             />
-          </Drawer>
+          </Drawer>}
 
           <Content className="layout-content">
               <main className="layout-content-scroll layout-content-scroll-hidden">

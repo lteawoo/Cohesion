@@ -5,25 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MainSider from './MainSider';
 
 const h = vi.hoisted(() => {
-  const navigate = vi.fn();
   const deleteSpace = vi.fn();
   const permissionsState = {
     permissions: [] as string[],
   };
-  const browseState = {
-    selectedPath: '/',
-    selectedSpace: null as { id: number } | null,
-  };
   const spaceState = {
-    spaces: [{ id: 1, can_write_files: false }],
+    spaces: [{ id: 1, space_name: 'Alpha', can_write_files: false }],
     deleteSpace,
   };
 
   return {
-    navigate,
     deleteSpace,
     permissionsState,
-    browseState,
     spaceState,
   };
 });
@@ -36,8 +29,12 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/' }),
-  useNavigate: () => h.navigate,
-  NavLink: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
+  NavLink: ({ to, onClick, children }: { to: string; onClick?: () => void; children: ReactNode }) => (
+    <a href={to} onClick={(event) => {
+      event.preventDefault();
+      onClick?.();
+    }}>{children}</a>
+  ),
 }));
 
 vi.mock('@/features/auth/useAuth', () => ({
@@ -50,18 +47,16 @@ vi.mock('@/stores/spaceStore', () => ({
   useSpaceStore: (selector: (state: typeof h.spaceState) => unknown) => selector(h.spaceState),
 }));
 
-vi.mock('@/stores/browseStore', () => ({
-  useBrowseStore: (selector: (state: typeof h.browseState) => unknown) => selector(h.browseState),
-}));
-
 vi.mock('@/features/space/components/DirectorySetupModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (
     <div data-testid="directory-setup-modal" data-open={isOpen ? 'true' : 'false'} />
   ),
 }));
 
-vi.mock('@/features/browse/components/FolderTree', () => ({
-  default: () => <div data-testid="folder-tree" />,
+vi.mock('./SpaceNavigation', () => ({
+  default: ({ onSelect }: { onSelect: (path: string, space: typeof h.spaceState.spaces[number]) => void }) => (
+    <button type="button" onClick={() => onSelect('docs', h.spaceState.spaces[0])}>docs</button>
+  ),
 }));
 
 vi.mock('@/components/common/SidePanelShell', () => ({
@@ -119,13 +114,6 @@ vi.mock('antd', () => ({
       },
     }),
   },
-  Tree: {
-    DirectoryTree: ({ onSelect }: { onSelect?: (keys: string[]) => void }) => (
-      <button type="button" data-testid="trash-entry" onClick={() => onSelect?.(['trash-action'])}>
-        trash
-      </button>
-    ),
-  },
 }));
 
 describe('MainSider space write policy', () => {
@@ -133,8 +121,6 @@ describe('MainSider space write policy', () => {
     vi.clearAllMocks();
     h.permissionsState.permissions = [];
     h.spaceState.spaces[0].can_write_files = false;
-    h.browseState.selectedPath = '/';
-    h.browseState.selectedSpace = null;
   });
 
   it('shows add-space action and opens modal for users with space.write', async () => {
@@ -160,10 +146,25 @@ describe('MainSider space write policy', () => {
     expect(view.queryByRole('button', { name: 'mainSider.addSpace' })).toBeNull();
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
 
-    expect(view.queryByTestId('trash-entry')).toBeNull();
+    expect(view.queryByRole('link', { name: 'mainSider.trash' })).toBeNull();
     expect(view.getByRole('link', { name: 'myShares.title' }).getAttribute('href')).toBe('/my-shares');
     h.spaceState.spaces[0].can_write_files = true;
     view.rerender(<MainSider />);
-    expect(view.getByTestId('trash-entry')).toBeTruthy();
+    expect(view.getByRole('link', { name: 'mainSider.trash' }).getAttribute('href')).toBe('/trash');
+  });
+
+  it('keeps the mobile drawer open during folder navigation and closes it from utility links', async () => {
+    const user = userEvent.setup();
+    const onPathSelect = vi.fn();
+    const onClosePanel = vi.fn();
+    h.spaceState.spaces[0].can_write_files = true;
+    const view = render(<MainSider containerType="panel" onPathSelect={onPathSelect} onClosePanel={onClosePanel} />);
+
+    await user.click(view.getByRole('button', { name: 'docs' }));
+    expect(onPathSelect).toHaveBeenCalledWith('docs', h.spaceState.spaces[0]);
+    expect(onClosePanel).not.toHaveBeenCalled();
+    await user.click(view.getByRole('link', { name: 'mainSider.trash' }));
+    await user.click(view.getByRole('link', { name: 'myShares.title' }));
+    expect(onClosePanel).toHaveBeenCalledTimes(2);
   });
 });

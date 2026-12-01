@@ -31,6 +31,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('useBrowseStore.reconcileSelectedSpace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useSpaceStore.setState({ spaces: [{ id: 1, space_name: 'Alpha' }, { id: 2, space_name: 'Beta' }] });
     useBrowseStore.setState({
       selectedPath: 'docs',
       selectedSpace: { id: 1, space_name: 'Alpha' },
@@ -62,6 +63,46 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     await oldRequest;
     expect(useBrowseStore.getState().selectedSpace?.id).toBe(2);
     expect(useBrowseStore.getState().content).toEqual([]);
+  });
+
+  it('keeps the new folder listing after a previous request returns late', async () => {
+    const state = useBrowseStore.getState();
+    let finishOld!: (response: Response) => void;
+    vi.mocked(apiFetch).mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }));
+    const oldRequest = state.fetchSpaceContents(1, 'docs');
+    state.setPath('reports');
+    const newContent = [{ ...sampleContent[0], path: 'reports/report.txt' }];
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(newContent));
+    await state.fetchSpaceContents(1, 'reports');
+    finishOld(jsonResponse(sampleContent));
+    await oldRequest;
+
+    expect(useBrowseStore.getState().selectedPath).toBe('reports');
+    expect(useBrowseStore.getState().content).toEqual(newContent);
+  });
+
+  it('ignores an outstanding listing and future refreshes after access is revoked', async () => {
+    const state = useBrowseStore.getState();
+    let finish!: (response: Response) => void;
+    vi.mocked(apiFetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = state.fetchSpaceContents(1, 'docs');
+    state.reconcileSelectedSpace([]);
+    finish(jsonResponse(sampleContent));
+    await pending;
+    await state.fetchSpaceContents(1, 'docs');
+
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(useBrowseStore.getState().selectedSpace).toBeUndefined();
+    expect(useBrowseStore.getState().content).toEqual([]);
+  });
+
+  it('clears formerly listed contents when the selected folder becomes inaccessible', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse({ message: 'Permission denied' }, 403));
+    await useBrowseStore.getState().fetchSpaceContents(1, 'docs');
+
+    expect(useBrowseStore.getState().selectedPath).toBe('docs');
+    expect(useBrowseStore.getState().content).toEqual([]);
+    expect(useBrowseStore.getState().error).toBeTruthy();
   });
 
   it('clears browse state when the selected space disappears from the shared list', () => {
@@ -105,6 +146,7 @@ describe('useBrowseStore browse error normalization', () => {
   });
 
   it('normalizes space browse permission failures for content loading', async () => {
+    useBrowseStore.getState().setPath('secret', { id: 7, space_name: 'Workspace' });
     vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse({ message: 'Permission denied' }, 403));
 
     await useBrowseStore.getState().fetchSpaceContents(7, 'secret');
