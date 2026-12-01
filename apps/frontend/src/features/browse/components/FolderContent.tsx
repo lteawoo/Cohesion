@@ -13,6 +13,7 @@ import { useBoxSelection } from '../hooks/useBoxSelection';
 import { useModalManager } from '../hooks/useModalManager';
 import { useSortedContent } from '../hooks/useSortedContent';
 import { useBrowseHistoryNavigation } from '../hooks/useBrowseHistoryNavigation';
+import { useFolderPreview } from '../hooks/useFolderPreview';
 import { useSearchModeContent } from '../hooks/useSearchModeContent';
 import { useTrashModalManager } from '../hooks/useTrashModalManager';
 import DestinationPickerModal from './DestinationPickerModal';
@@ -22,6 +23,7 @@ import FileRequestManager from '@/features/fileRequests/FileRequestManager';
 import FolderContentToolbar from './FolderContent/FolderContentToolbar';
 import FolderContentTable from './FolderContent/FolderContentTable';
 import FolderContentGrid from './FolderContent/FolderContentGrid';
+import FilePreview from './FilePreview/FilePreview';
 import TransferPanel from './FolderContent/TransferPanel';
 import RenameModal from './FolderContent/RenameModal';
 import CreateFolderModal from './FolderContent/CreateFolderModal';
@@ -226,6 +228,9 @@ const FolderContent: React.FC = () => {
 
   // 정렬된 콘텐츠 (폴더 우선 + sortConfig)
   const sortedContent = useSortedContent(sourceContent, sortConfig);
+  const previewSpaceId = isSearchMode || browseError ? undefined : selectedSpace?.id;
+  const { file: previewFile, previous: previousPreviewFile, next: nextPreviewFile, open: openPreview, close: closePreview } =
+    useFolderPreview(previewSpaceId, selectedPath, sortedContent, selectionContainerRef);
 
   const contentByPath = useMemo(() => {
     const next = new Map<string, FileNode>();
@@ -569,7 +574,7 @@ const FolderContent: React.FC = () => {
 
   const handleItemActivate = useCallback((path: string) => {
     const record = contentByPath.get(path);
-    if (!record) {
+    if (!record || isAnyModalOpen || (isTouchInteraction && isMobileSelectionMode)) {
       return;
     }
 
@@ -578,8 +583,8 @@ const FolderContent: React.FC = () => {
       return;
     }
 
-    void handleBulkDownload([record.path]);
-  }, [contentByPath, handleBulkDownload, handleNavigate]);
+    openPreview(path);
+  }, [contentByPath, handleNavigate, isAnyModalOpen, isMobileSelectionMode, isTouchInteraction, openPreview]);
 
   const handleItemDoubleClick = useCallback((path: string) => {
     const guard = desktopTouchDoubleClickGuardRef.current;
@@ -672,7 +677,7 @@ const FolderContent: React.FC = () => {
     }
 
     clearDesktopTouchTapState();
-    setSelection(new Set([record.path]), index);
+    openPreview(record.path);
     setIsMobileActionsOpen(false);
   }, [
     clearDesktopTouchTapState,
@@ -685,8 +690,8 @@ const FolderContent: React.FC = () => {
     handleClearSelection,
     handleItemClick,
     handleNavigate,
+    openPreview,
     openSearchResultByRecordPath,
-    setSelection,
     sortedContent,
     toggleMobileSelection,
   ]);
@@ -844,6 +849,12 @@ const FolderContent: React.FC = () => {
       onDrop={canWriteFiles ? handleDrop : undefined}
       onContextMenu={handleContainerContextMenu}
       onClick={handleContainerClick}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && previewFile && !isMobileLayout && !isAnyModalOpen) {
+          event.stopPropagation();
+          closePreview();
+        }
+      }}
     >
       {transferPanel}
       {canManageLinks && downloadLinks && downloadLinks.spaceId === selectedSpace?.id && (
@@ -1048,161 +1059,178 @@ const FolderContent: React.FC = () => {
         )}
       </div>
 
-      <div
-        ref={selectionContainerRef}
-        onScroll={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleTouchInteractionEnd : undefined}
-        onTouchStartCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchStartCapture : undefined}
-        onTouchMoveCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchMoveCapture : undefined}
-        onTouchEndCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchEndCapture : undefined}
-        onTouchCancelCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchEndCapture : undefined}
-        style={{
-          position: 'relative',
-          flex: 1,
-          minWidth: 0,
-          minHeight: 0,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          touchAction: isTouchInteraction ? 'pan-y' : undefined,
-          WebkitOverflowScrolling: 'touch',
-          paddingBottom: PATH_BAR_CONTENT_OVERLAY_HEIGHT + 6,
-        }}
-      >
-        {shouldShowCenteredLoading ? (
-          <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Spin size="large" />
-          </div>
-        ) : shouldShowFullError ? (
-          <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Empty description={activeErrorMessage ?? (isSearchMode ? t('folderContent.loadSearchFailed') : t('folderContent.loadFolderFailed'))}>
-              {!isSearchMode && (
-                <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retry')}</Button>
-              )}
-            </Empty>
-          </div>
-        ) : shouldShowEmpty ? (
-          <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Empty
-              description={
-                isSearchMode
-                  ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText)
-                  : t('folderContent.folderEmpty')
-              }
-            />
-          </div>
-        ) : (
-          <div style={{ position: 'relative', minHeight: '100%' }}>
-            {shouldShowInlineError && (
-              <div style={{ marginBottom: 12 }}>
-                <Alert
-                  type="warning"
-                  showIcon
-                  title={isSearchMode ? t('folderContent.partialSearchFailed') : t('folderContent.latestFolderLoadFailed')}
-                  description={activeErrorMessage ?? undefined}
-                  action={
-                    !isSearchMode
-                      ? <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retryShort')}</Button>
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-            {showSearchSummary && (
-              <div
-                style={{
-                  marginBottom: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>
-                  {t('folderContent.searchSummary', {
-                    count: searchSource.resultCount,
-                  })}
-                </span>
-                {showSearchLoadMore && (
-                  <Button size="small" onClick={searchSource.loadMore}>
-                    {t('folderContent.searchLoadMore')}
-                  </Button>
+      <div style={{ display: 'flex', gap: 16, flex: 1, minWidth: 0, minHeight: 0 }}>
+        <div
+          ref={selectionContainerRef}
+          tabIndex={-1}
+          data-testid="folder-content-scroll"
+          onScroll={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleTouchInteractionEnd : undefined}
+          onTouchStartCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchStartCapture : undefined}
+          onTouchMoveCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchMoveCapture : undefined}
+          onTouchEndCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchEndCapture : undefined}
+          onTouchCancelCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchEndCapture : undefined}
+          style={{
+            position: 'relative',
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            touchAction: isTouchInteraction ? 'pan-y' : undefined,
+            WebkitOverflowScrolling: 'touch',
+            paddingBottom: PATH_BAR_CONTENT_OVERLAY_HEIGHT + 6,
+          }}
+        >
+          {shouldShowCenteredLoading ? (
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Spin size="large" />
+            </div>
+          ) : shouldShowFullError ? (
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Empty description={activeErrorMessage ?? (isSearchMode ? t('folderContent.loadSearchFailed') : t('folderContent.loadFolderFailed'))}>
+                {!isSearchMode && (
+                  <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retry')}</Button>
                 )}
-              </div>
-            )}
-            {effectiveViewMode === 'table' ? (
-              <FolderContentTable
-                dataSource={sortedContent}
-                loading={false}
-                selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
-                dragOverFolder={isSearchMode ? null : dragOverFolder}
-                onItemClick={handleItemTap}
-                onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
-                onItemTouchStart={(record) => handleMobileLongPressStart(record)}
-                onItemTouchEnd={handleTouchInteractionEnd}
-                onItemTouchCancel={handleTouchInteractionEnd}
-                onContextMenu={handleItemContextMenu}
-                onItemDragStart={handleItemDragStart}
-                onItemDragEnd={handleItemDragEnd}
-                onFolderDragOver={handleFolderDragOver}
-                onFolderDragLeave={handleFolderDragLeave}
-                onFolderDrop={handleFolderDrop}
-                disableDrag
-                canWriteFiles={canWriteFiles}
-                onItemShare={openFileLinks}
-                onItemDownload={isSearchMode ? undefined : (record) => handleBulkDownload([record.path])}
-                onItemCopy={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'copy', sources: [record.path] })}
-                onItemMove={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'move', sources: [record.path] })}
-                onItemRename={isSearchMode ? undefined : (record) => openModal('rename', { record, newName: record.name })}
-                onItemDelete={isSearchMode ? undefined : handleDelete}
-                showActions={!isSearchMode}
-                rowKeyResolver={isSearchMode ? ((record) => record.path) : undefined}
-                renderName={isSearchMode ? renderSearchName : undefined}
-                renderMeta={isSearchMode ? renderSearchMeta : undefined}
-                emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+              </Empty>
+            </div>
+          ) : shouldShowEmpty ? (
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Empty
+                description={
+                  isSearchMode
+                    ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText)
+                    : t('folderContent.folderEmpty')
+                }
               />
-            ) : (
-              <FolderContentGrid
-                dataSource={sortedContent}
-                loading={false}
-                selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
-                dragOverFolder={isSearchMode ? null : dragOverFolder}
-                onItemClick={handleItemTap}
-                onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
-                onItemTouchStart={(record) => handleMobileLongPressStart(record)}
-                onItemTouchEnd={handleTouchInteractionEnd}
-                onItemTouchCancel={handleTouchInteractionEnd}
-                onContextMenu={handleItemContextMenu}
-                onItemDragStart={handleItemDragStart}
-                onItemDragEnd={handleItemDragEnd}
-                onFolderDragOver={handleFolderDragOver}
-                onFolderDragLeave={handleFolderDragLeave}
-                onFolderDrop={handleFolderDrop}
-                itemsRef={itemsRef}
-                disableDrop={!canWriteFiles}
-                disableDraggable={isSearchMode || isSelecting || isTouchInteraction || !canWriteFiles}
-                renderName={isSearchMode ? renderSearchName : undefined}
-                renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
-                emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
-                spaceId={isSearchMode ? undefined : selectedSpace?.id}
-              />
-            )}
-            {shouldShowLoadingOverlay && (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--ant-color-bg-container, rgba(255, 255, 255, 0.52))',
-                  pointerEvents: 'none',
-                  zIndex: 3,
-                }}
-              >
-                <Spin size="small" />
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div style={{ position: 'relative', minHeight: '100%' }}>
+              {shouldShowInlineError && (
+                <div style={{ marginBottom: 12 }}>
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title={isSearchMode ? t('folderContent.partialSearchFailed') : t('folderContent.latestFolderLoadFailed')}
+                    description={activeErrorMessage ?? undefined}
+                    action={
+                      !isSearchMode
+                        ? <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retryShort')}</Button>
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              {showSearchSummary && (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>
+                    {t('folderContent.searchSummary', {
+                      count: searchSource.resultCount,
+                    })}
+                  </span>
+                  {showSearchLoadMore && (
+                    <Button size="small" onClick={searchSource.loadMore}>
+                      {t('folderContent.searchLoadMore')}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {effectiveViewMode === 'table' ? (
+                <FolderContentTable
+                  dataSource={sortedContent}
+                  loading={false}
+                  selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
+                  dragOverFolder={isSearchMode ? null : dragOverFolder}
+                  onItemClick={handleItemTap}
+                  onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
+                  onItemTouchStart={(record) => handleMobileLongPressStart(record)}
+                  onItemTouchEnd={handleTouchInteractionEnd}
+                  onItemTouchCancel={handleTouchInteractionEnd}
+                  onContextMenu={handleItemContextMenu}
+                  onItemDragStart={handleItemDragStart}
+                  onItemDragEnd={handleItemDragEnd}
+                  onFolderDragOver={handleFolderDragOver}
+                  onFolderDragLeave={handleFolderDragLeave}
+                  onFolderDrop={handleFolderDrop}
+                  disableDrag
+                  canWriteFiles={canWriteFiles}
+                  onItemShare={openFileLinks}
+                  onItemDownload={isSearchMode ? undefined : (record) => handleBulkDownload([record.path])}
+                  onItemCopy={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'copy', sources: [record.path] })}
+                  onItemMove={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'move', sources: [record.path] })}
+                  onItemRename={isSearchMode ? undefined : (record) => openModal('rename', { record, newName: record.name })}
+                  onItemDelete={isSearchMode ? undefined : handleDelete}
+                  showActions={!isSearchMode}
+                  keyboardActivation={!isSearchMode}
+                  rowKeyResolver={isSearchMode ? ((record) => record.path) : undefined}
+                  renderName={isSearchMode ? renderSearchName : undefined}
+                  renderMeta={isSearchMode ? renderSearchMeta : undefined}
+                  emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+                />
+              ) : (
+                <FolderContentGrid
+                  dataSource={sortedContent}
+                  loading={false}
+                  selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
+                  dragOverFolder={isSearchMode ? null : dragOverFolder}
+                  onItemClick={handleItemTap}
+                  onItemDoubleClick={isSearchMode ? openSearchResultByRecordPath : handleItemDoubleClick}
+                  onItemTouchStart={(record) => handleMobileLongPressStart(record)}
+                  onItemTouchEnd={handleTouchInteractionEnd}
+                  onItemTouchCancel={handleTouchInteractionEnd}
+                  onContextMenu={handleItemContextMenu}
+                  onItemDragStart={handleItemDragStart}
+                  onItemDragEnd={handleItemDragEnd}
+                  onFolderDragOver={handleFolderDragOver}
+                  onFolderDragLeave={handleFolderDragLeave}
+                  onFolderDrop={handleFolderDrop}
+                  itemsRef={itemsRef}
+                  disableDrop={!canWriteFiles}
+                  disableDraggable={isSearchMode || isSelecting || isTouchInteraction || !canWriteFiles}
+                  renderName={isSearchMode ? renderSearchName : undefined}
+                  renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
+                  emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+                  spaceId={isSearchMode ? undefined : selectedSpace?.id}
+                />
+              )}
+              {shouldShowLoadingOverlay && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'var(--ant-color-bg-container, rgba(255, 255, 255, 0.52))',
+                    pointerEvents: 'none',
+                    zIndex: 3,
+                  }}
+                >
+                  <Spin size="small" />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {previewFile && previewSpaceId !== undefined && (
+          <FilePreview
+            file={previewFile}
+            spaceId={previewSpaceId}
+            mobile={isMobileLayout}
+            previous={previousPreviewFile}
+            next={nextPreviewFile}
+            onNavigate={openPreview}
+            onClose={closePreview}
+            onDownload={() => { void handleBulkDownload([previewFile.path]); }}
+          />
         )}
       </div>
 

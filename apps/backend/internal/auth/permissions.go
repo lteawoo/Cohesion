@@ -123,6 +123,8 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 			case http.MethodPut:
 				return PermissionAccountWrite, true
 			}
+		case "preview":
+			return PermissionFileRead, true
 		case "files":
 			return fileRolePermission(route.FileAction), true
 		}
@@ -182,7 +184,7 @@ func requiredSpacePermissionForRequest(r *http.Request) (*spacePermissionRequire
 	}
 	var required account.Permission
 	switch route.Resource {
-	case "browse":
+	case "browse", "preview":
 		required = account.PermissionRead
 	case "":
 		if r.Method != http.MethodPatch && r.Method != http.MethodDelete {

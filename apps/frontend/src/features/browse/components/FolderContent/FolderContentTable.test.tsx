@@ -26,7 +26,8 @@ function buildRecord(overrides: Partial<FileNode>): FileNode {
 function renderTable(
   dataSource: FileNode[],
   onItemDoubleClick: (path: string) => void,
-  showActions = false
+  showActions = false,
+  keyboardActivation = false,
 ) {
   return render(
     <FolderContentTable
@@ -44,6 +45,7 @@ function renderTable(
       onFolderDrop={noop}
       canWriteFiles={true}
       showActions={showActions}
+      keyboardActivation={keyboardActivation}
     />
   );
 }
@@ -80,5 +82,21 @@ describe('FolderContentTable', () => {
     await user.dblClick(getByLabelText('browseMenu.more'));
 
     expect(onItemDoubleClick).not.toHaveBeenCalled();
+  });
+
+  it('activates a focused row with Enter and leaves Enter on its action button to the menu', async () => {
+    const user = userEvent.setup();
+    const onItemDoubleClick = vi.fn();
+    const file = buildRecord({ name: 'notes.txt', path: '/notes.txt' });
+    const { getByRole } = renderTable([file], onItemDoubleClick, true, true);
+
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('row', { name: /notes.txt/ }));
+    await user.keyboard('{Enter}');
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('button', { name: 'browseMenu.more' }));
+    await user.keyboard('{Enter}');
+
+    expect(onItemDoubleClick).toHaveBeenCalledExactlyOnceWith('/notes.txt');
   });
 });

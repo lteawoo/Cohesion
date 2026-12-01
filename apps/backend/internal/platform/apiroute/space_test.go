@@ -10,6 +10,7 @@ func TestSpaceRouteGrammar(t *testing.T) {
 	}{
 		{"/api/spaces/10", Space{ID: 10}, true},
 		{"/api/spaces/10/browse", Space{ID: 10, Resource: "browse"}, true},
+		{"/api/spaces/10/preview", Space{ID: 10, Resource: "preview"}, true},
 		{"/api/spaces/10/members", Space{ID: 10, Resource: "members"}, true},
 		{"/api/spaces/10/files/archive-downloads", Space{ID: 10, Resource: "files", FileAction: "archive-downloads"}, true},
 		{"/api/spaces/10/unknown", Space{}, false},

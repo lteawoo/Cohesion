@@ -92,6 +92,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 tabIndex={0}
                 aria-label={item.name}
                 aria-pressed={isSelected}
+                data-explorer-item={item.path}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
