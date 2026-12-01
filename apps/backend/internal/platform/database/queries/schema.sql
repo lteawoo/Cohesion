@@ -153,10 +153,6 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     FOREIGN KEY (permission_key) REFERENCES permissions(key) ON DELETE CASCADE
 );
 
-INSERT OR IGNORE INTO roles(name, description, is_system) VALUES
-('admin', '관리자', 1),
-('user', '일반 사용자', 1);
-
 INSERT OR IGNORE INTO permissions(key, description) VALUES
 ('account.read', '계정 목록/조회'),
 ('account.write', '계정 생성/수정/삭제'),
@@ -169,19 +165,32 @@ INSERT OR IGNORE INTO permissions(key, description) VALUES
 ('file.read', '파일 조회/다운로드'),
 ('file.write', '파일 업로드/수정/이동/삭제');
 
-INSERT OR IGNORE INTO role_permissions(role_name, permission_key) VALUES
-('admin', 'account.read'),
-('admin', 'account.write'),
-('admin', 'profile.read'),
-('admin', 'profile.write'),
-('admin', 'server.config.read'),
-('admin', 'server.config.write'),
-('admin', 'space.read'),
-('admin', 'space.write'),
-('admin', 'file.read'),
-('admin', 'file.write'),
-('user', 'profile.read'),
-('user', 'profile.write'),
-('user', 'space.read'),
-('user', 'file.read'),
-('user', 'file.write');
+-- Seed grants when a built-in role is first created. Reopening the database
+-- must preserve the permissions an operator selected for an existing role.
+CREATE TRIGGER IF NOT EXISTS seed_builtin_role_permissions
+AFTER INSERT ON roles WHEN NEW.name IN ('admin', 'user') AND NEW.is_system = 1
+BEGIN
+    INSERT INTO role_permissions(role_name, permission_key)
+    SELECT NEW.name, key FROM permissions
+    WHERE (NEW.name = 'admin' AND key IN ('account.read', 'account.write', 'profile.read', 'profile.write',
+           'server.config.read', 'server.config.write', 'space.read', 'space.write', 'file.read', 'file.write'))
+       OR (NEW.name = 'user' AND key IN ('profile.read', 'profile.write', 'space.read', 'file.read', 'file.write'));
+END;
+
+INSERT OR IGNORE INTO roles(name, description, is_system) VALUES
+('admin', '관리자', 1),
+('user', '일반 사용자', 1);
+
+-- Older installations have no foreign key on users.role. Enforce both sides
+-- without rebuilding the users table and all of its dependents.
+CREATE TRIGGER IF NOT EXISTS users_require_role_insert BEFORE INSERT ON users
+WHEN NOT EXISTS (SELECT 1 FROM roles WHERE name = NEW.role)
+BEGIN SELECT RAISE(ABORT, 'Role does not exist'); END;
+
+CREATE TRIGGER IF NOT EXISTS users_require_role_update BEFORE UPDATE OF role ON users
+WHEN NOT EXISTS (SELECT 1 FROM roles WHERE name = NEW.role)
+BEGIN SELECT RAISE(ABORT, 'Role does not exist'); END;
+
+CREATE TRIGGER IF NOT EXISTS roles_keep_assigned BEFORE DELETE ON roles
+WHEN EXISTS (SELECT 1 FROM users WHERE role = OLD.name)
+BEGIN SELECT RAISE(ABORT, 'Role is assigned to users and cannot be deleted'); END;

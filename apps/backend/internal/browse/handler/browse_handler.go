@@ -31,8 +31,8 @@ func NewHandler(browseService BrowseService, spaceService *space.Service) *Handl
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Space 생성용 시스템 탐색 API
-	mux.Handle("/api/browse", web.Handler(h.handleBrowse))
-	mux.Handle("/api/browse/base-directories", web.Handler(h.handleBaseDirectories))
+	mux.Handle("GET /api/browse", web.Handler(h.handleBrowse))
+	mux.Handle("GET /api/browse/base-directories", web.Handler(h.handleBaseDirectories))
 }
 
 func (h *Handler) handleBaseDirectories(w http.ResponseWriter, r *http.Request) *web.Error {

@@ -2,11 +2,13 @@ package auth_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 
+	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 )
@@ -411,5 +413,51 @@ func TestMiddleware_AllowsAndInjectsClaims_WhenAuthorized(t *testing.T) {
 	}
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("expected status %d, got %d", http.StatusNoContent, rec.Code)
+	}
+}
+
+func TestAPIPreflightCompletesWithoutInvokingHandler(t *testing.T) {
+	svc, _, db := setupAuthTestService(t)
+	defer db.Close()
+	req := httptest.NewRequest(http.MethodOptions, "/api/health", nil)
+	rec := executeMiddlewareRequest(t, svc, req, func(http.ResponseWriter, *http.Request) {
+		t.Fatal("application handler received preflight")
+	})
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("preflight status %d, body %q", rec.Code, rec.Body.String())
+	}
+	// WebDAV handles its own capability negotiation.
+	dav := executeMiddlewareRequest(t, svc, httptest.NewRequest(http.MethodOptions, "/dav/", nil), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("DAV", "1, 2")
+	})
+	if dav.Header().Get("DAV") == "" {
+		t.Fatal("WebDAV negotiation was intercepted")
+	}
+}
+
+func TestReaderCanUseArchiveControls(t *testing.T) {
+	svc, accounts, db := setupAuthTestService(t)
+	defer db.Close()
+	_, user := seedAuthUsers(t, accounts)
+	result, err := db.Exec("INSERT INTO space(space_name, space_path) VALUES (?, ?)", "archive", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = accounts.ReplaceUserPermissions(t.Context(), user.ID, []*account.UserSpacePermission{{UserID: user.ID, SpaceID: id, Permission: account.PermissionRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: auth.AccessCookieName, Value: issueAccessTokenForTestUser(t, svc, user.Username)}
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		req := httptest.NewRequest(method, fmt.Sprintf("/api/spaces/%d/files/archive-downloads", id), nil)
+		req.AddCookie(cookie)
+		rec := executeMiddlewareRequest(t, svc, req, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("%s returned %d", method, rec.Code)
+		}
 	}
 }

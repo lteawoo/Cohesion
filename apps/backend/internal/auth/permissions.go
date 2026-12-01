@@ -3,10 +3,10 @@ package auth
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/platform/apiroute"
 )
 
 const (
@@ -106,37 +106,25 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 		}
 	}
 
-	if action, ok := extractSpaceFileAction(path); ok && action == "download-links" {
-		return PermissionFileRead, true
-	}
-	if action, ok := extractSpaceFileAction(path); ok && (action == "upload-sessions" || action == "file-requests") {
-		return PermissionFileWrite, true
-	}
-	if strings.HasPrefix(path, "/api/spaces/") && method == http.MethodDelete {
-		return PermissionSpaceWrite, true
-	}
-	if isDirectSpaceRoute(path) && method == http.MethodPatch {
-		return PermissionSpaceWrite, true
-	}
-	if strings.HasPrefix(path, "/api/spaces/") && strings.HasSuffix(path, "/quota") && method == http.MethodPatch {
-		return PermissionSpaceWrite, true
-	}
-	if strings.HasPrefix(path, "/api/spaces/") && strings.HasSuffix(path, "/members") {
-		if method == http.MethodGet {
-			return PermissionAccountRead, true
-		}
-		if method == http.MethodPut {
-			return PermissionAccountWrite, true
-		}
-	}
-
-	if strings.HasPrefix(path, "/api/spaces/") {
-		action, ok := extractSpaceFileAction(path)
-		if ok {
-			if action == "download" || action == "download-ticket" || action == "download-multiple" || action == "download-multiple-ticket" || action == "archive-downloads" || action == "archive-download-ticket" {
-				return PermissionFileRead, true
+	if route, ok := apiroute.ParseSpace(path); ok {
+		switch route.Resource {
+		case "":
+			if method == http.MethodDelete || method == http.MethodPatch {
+				return PermissionSpaceWrite, true
 			}
-			return PermissionFileWrite, true
+		case "quota":
+			if method == http.MethodPatch {
+				return PermissionSpaceWrite, true
+			}
+		case "members":
+			switch method {
+			case http.MethodGet:
+				return PermissionAccountRead, true
+			case http.MethodPut:
+				return PermissionAccountWrite, true
+			}
+		case "files":
+			return fileRolePermission(route.FileAction), true
 		}
 	}
 	if strings.HasPrefix(path, "/api/downloads/") {
@@ -188,93 +176,44 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 }
 
 func requiredSpacePermissionForRequest(r *http.Request) (*spacePermissionRequirement, bool) {
-	path := r.URL.Path
-	if !strings.HasPrefix(path, "/api/spaces/") {
-		return nil, false
-	}
-
-	spaceID, ok := extractSpaceID(path)
+	route, ok := apiroute.ParseSpace(r.URL.Path)
 	if !ok {
 		return nil, false
 	}
-
-	if strings.Contains(path, "/browse") {
-		return &spacePermissionRequirement{
-			spaceID:  spaceID,
-			required: account.PermissionRead,
-		}, true
-	}
-	if isDirectSpaceRoute(path) && r.Method == http.MethodPatch {
-		return &spacePermissionRequirement{
-			spaceID:  spaceID,
-			required: account.PermissionWrite,
-		}, true
-	}
-	if strings.HasSuffix(path, "/quota") && r.Method == http.MethodPatch {
-		return &spacePermissionRequirement{
-			spaceID:  spaceID,
-			required: account.PermissionWrite,
-		}, true
-	}
-	if strings.HasSuffix(path, "/members") {
-		required := account.PermissionRead
+	var required account.Permission
+	switch route.Resource {
+	case "browse":
+		required = account.PermissionRead
+	case "", "quota":
+		if r.Method != http.MethodPatch {
+			return nil, false
+		}
+		required = account.PermissionWrite
+	case "members":
+		required = account.PermissionRead
 		if r.Method == http.MethodPut {
 			required = account.PermissionWrite
 		}
-		return &spacePermissionRequirement{
-			spaceID:  spaceID,
-			required: required,
-		}, true
-	}
-
-	action, hasAction := extractSpaceFileAction(path)
-	if hasAction {
-		if action == "download-links" {
-			return &spacePermissionRequirement{spaceID: spaceID, required: account.PermissionManage}, true
-		}
-		required := account.PermissionWrite
-		if action == "download" || action == "download-ticket" || action == "download-multiple" || action == "download-multiple-ticket" || action == "archive-downloads" || action == "archive-download-ticket" {
+	case "files":
+		switch {
+		case route.FileAction == "download-links":
+			required = account.PermissionManage
+		case fileRolePermission(route.FileAction) == PermissionFileRead:
 			required = account.PermissionRead
+		default:
+			required = account.PermissionWrite
 		}
-		return &spacePermissionRequirement{
-			spaceID:  spaceID,
-			required: required,
-		}, true
 	}
-
-	return nil, false
+	return &spacePermissionRequirement{spaceID: route.ID, required: required}, true
 }
 
-func extractSpaceID(path string) (int64, bool) {
-	trimmed := strings.TrimPrefix(path, "/api/spaces/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) == 0 || parts[0] == "" {
-		return 0, false
+func fileRolePermission(action string) string {
+	switch action {
+	case "download-links", "download", "download-ticket", "download-multiple", "download-multiple-ticket", "archive-downloads", "archive-download-ticket":
+		return PermissionFileRead
+	default:
+		return PermissionFileWrite
 	}
-
-	spaceID, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return spaceID, true
-}
-
-func extractSpaceFileAction(path string) (string, bool) {
-	trimmed := strings.TrimPrefix(path, "/api/spaces/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) < 3 {
-		return "", false
-	}
-	if parts[1] != "files" || parts[2] == "" {
-		return "", false
-	}
-	return parts[2], true
-}
-
-func isDirectSpaceRoute(path string) bool {
-	trimmed := strings.TrimPrefix(path, "/api/spaces/")
-	parts := strings.Split(trimmed, "/")
-	return len(parts) == 1 && parts[0] != ""
 }
 
 func deniedAuditRuleForRequest(r *http.Request) (deniedAuditRule, bool) {
@@ -363,33 +302,22 @@ func deniedAuditRuleForRequest(r *http.Request) (deniedAuditRule, bool) {
 	if path == "/api/spaces" && method == http.MethodPost {
 		return deniedAuditRule{Action: "space.create", AllowUnauthorized: true}, true
 	}
-	if strings.HasPrefix(path, "/api/spaces/") && method == http.MethodDelete {
-		if _, ok := extractSpaceID(path); ok {
-			return deniedAuditRule{Action: "space.delete", AllowUnauthorized: true}, true
+	if route, ok := apiroute.ParseSpace(path); ok {
+		var action string
+		switch {
+		case route.Resource == "" && method == http.MethodDelete:
+			action = "space.delete"
+		case route.Resource == "" && method == http.MethodPatch:
+			action = "space.update"
+		case route.Resource == "quota" && method == http.MethodPatch:
+			action = "space.quota.update"
+		case route.Resource == "members" && method == http.MethodPut:
+			action = "space.members.replace"
+		case route.Resource == "files":
+			action, _ = DeniedAuditActionForSpaceFileAction(route.FileAction)
 		}
-	}
-	if isDirectSpaceRoute(path) && method == http.MethodPatch {
-		if _, ok := extractSpaceID(path); ok {
-			return deniedAuditRule{Action: "space.update", AllowUnauthorized: true}, true
-		}
-	}
-	if strings.HasPrefix(path, "/api/spaces/") && strings.HasSuffix(path, "/quota") && method == http.MethodPatch {
-		if _, ok := extractSpaceID(path); ok {
-			return deniedAuditRule{Action: "space.quota.update", AllowUnauthorized: true}, true
-		}
-	}
-	if strings.HasPrefix(path, "/api/spaces/") && strings.HasSuffix(path, "/members") && method == http.MethodPut {
-		if _, ok := extractSpaceID(path); ok {
-			return deniedAuditRule{Action: "space.members.replace", AllowUnauthorized: true}, true
-		}
-	}
-	if strings.HasPrefix(path, "/api/spaces/") {
-		spaceAction, ok := extractSpaceFileAction(path)
-		if ok {
-			action, mapped := DeniedAuditActionForSpaceFileAction(spaceAction)
-			if mapped {
-				return deniedAuditRule{Action: action, AllowUnauthorized: true}, true
-			}
+		if action != "" {
+			return deniedAuditRule{Action: action, AllowUnauthorized: true}, true
 		}
 	}
 	if strings.HasPrefix(path, "/api/downloads/") && method == http.MethodGet {

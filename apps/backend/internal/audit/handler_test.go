@@ -200,3 +200,64 @@ func TestHandleCleanupLogs_RejectsDisabledRetentionPolicy(t *testing.T) {
 		t.Fatalf("expected status %d, got %d with body %s", http.StatusBadRequest, rec.Code, rec.Body.String())
 	}
 }
+
+type exportFixture struct {
+	failingStore
+	rows []*audit.Log
+	err  error
+}
+
+func (f *exportFixture) StreamAll(_ context.Context, _ audit.ListFilter, yield func(*audit.Log) error) error {
+	for _, row := range f.rows {
+		if err := yield(row); err != nil {
+			return err
+		}
+	}
+	return f.err
+}
+
+func exportFixtureMux(t *testing.T, data *exportFixture) *http.ServeMux {
+	t.Helper()
+	svc := audit.NewService(data, audit.Config{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	mux := http.NewServeMux()
+	audit.NewHandler(svc).RegisterRoutes(mux)
+	return mux
+}
+
+func TestExportPreservesSpreadsheetText(t *testing.T) {
+	data := &exportFixture{rows: []*audit.Log{{Actor: "@team", Action: "read", Target: "+budget.csv", RequestID: "req_a"}}}
+	rec := httptest.NewRecorder()
+	exportFixtureMux(t, data).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/audit/logs/export", nil))
+	rows, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows %v, error %v", rows, err)
+	}
+	if rows[1][2] != "'@team" || rows[1][5] != "'+budget.csv" || rows[1][6] != "req_a" {
+		t.Errorf("unexpected export text: %v", rows[1])
+	}
+}
+
+func TestExportStoreFailureHasNoAttachment(t *testing.T) {
+	data := &exportFixture{err: context.DeadlineExceeded}
+	rec := httptest.NewRecorder()
+	exportFixtureMux(t, data).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/audit/logs/export", nil))
+	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" || !json.Valid(rec.Body.Bytes()) {
+		t.Fatalf("unexpected HTTP error: %d, %v, %s", rec.Code, rec.Header(), rec.Body)
+	}
+}
+
+func TestExportStopsPartialResponseOnStoreError(t *testing.T) {
+	data := &exportFixture{rows: []*audit.Log{{Target: strings.Repeat("a", 8192)}}, err: context.DeadlineExceeded}
+	mux := exportFixtureMux(t, data)
+	rec := httptest.NewRecorder()
+	defer func() {
+		if recovered := recover(); recovered != http.ErrAbortHandler {
+			t.Errorf("export stopped with %v", recovered)
+		}
+		if rec.Body.Len() == 0 || strings.Contains(rec.Body.String(), `{"error":`) {
+			t.Errorf("unexpected partial download")
+		}
+	}()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/audit/logs/export", nil))
+}

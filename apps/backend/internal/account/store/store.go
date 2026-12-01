@@ -124,6 +124,24 @@ func (s *Store) CreateUser(ctx context.Context, req *account.CreateUserRequest, 
 	return s.GetUserByID(ctx, id)
 }
 
+// CreateInitialAdmin makes the first-run check part of the write itself.
+func (s *Store) CreateInitialAdmin(ctx context.Context, req *account.CreateUserRequest, passwordHash string) (*account.User, error) {
+	now := time.Now()
+	var id int64
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO users(username, password_hash, nickname, role, created_at, updated_at)
+		SELECT ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = ?)
+		RETURNING id`, req.Username, passwordHash, req.Nickname, account.RoleAdmin, now, now, account.RoleAdmin).Scan(&id)
+	if err == sql.ErrNoRows {
+		return nil, account.ErrInitialSetupCompleted
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUserByID(ctx, id)
+}
+
 func (s *Store) UpdateUser(ctx context.Context, id int64, req *account.UpdateUserRequest, passwordHash *string) (*account.User, error) {
 	builder := s.qb.Update("users").Set("updated_at", time.Now()).Where(sq.Eq{"id": id})
 	if req.Nickname != nil {
