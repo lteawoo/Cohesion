@@ -17,19 +17,23 @@ func TestRenameThroughDirectoriesKeepsWindowsStagedCollectionPrivate(t *testing.
 	}
 	// The current user can create files. Other local users normally inherit
 	// read rights, including data reads on files under this parent.
-	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" +
-		user.User.Sid.String() + ")(A;OICI;GR;;;WD)")
-	if err != nil {
-		t.Fatal(err)
+	setParentACL := func(readers string) {
+		t.Helper()
+		descriptor, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" +
+			user.User.Sid.String() + ")(A;OICI;GR;;;" + readers + ")")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dacl, _, err := descriptor.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(parent.Name(), windows.SE_FILE_OBJECT,
+			windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
-	dacl, _, err := descriptor.DACL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := windows.SetNamedSecurityInfo(parent.Name(), windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-		t.Fatal(err)
-	}
+	setParentACL("WD") // Everyone.
 	mkTree := func(base string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(base, "nested"), 0700); err != nil {
@@ -70,13 +74,23 @@ func TestRenameThroughDirectoriesKeepsWindowsStagedCollectionPrivate(t *testing.
 	if err := RenameNoReplace(stage, "payload", parent, "published"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".", "nested", filepath.Join("nested", "file")} {
-		expected := testWindowsSecurity(t, filepath.Join(direct, name)).String()
-		actual := testWindowsSecurity(t, filepath.Join(parent.Name(), "published", name)).String()
-		if expected == "" || actual != expected {
-			t.Fatalf("published %s security = %s, want %s", name, actual, expected)
+	checkInheritance := func() {
+		t.Helper()
+		for _, name := range []string{".", "nested", filepath.Join("nested", "file")} {
+			expected := testWindowsSecurity(t, filepath.Join(direct, name)).String()
+			actual := testWindowsSecurity(t, filepath.Join(parent.Name(), "published", name)).String()
+			if expected == "" || actual != expected {
+				t.Fatalf("published %s security = %s, want %s", name, actual, expected)
+			}
 		}
 	}
+	checkInheritance()
+	previous := testWindowsSecurity(t, direct).String()
+	setParentACL("AU") // Authenticated Users.
+	if actual := testWindowsSecurity(t, direct).String(); actual == previous {
+		t.Fatal("changing the parent ACL did not update the direct-created fixture")
+	}
+	checkInheritance()
 }
 
 func TestRenameThroughDirectoriesRestoresWindowsInheritedFileAccess(t *testing.T) {
