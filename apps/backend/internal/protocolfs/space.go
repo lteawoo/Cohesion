@@ -83,7 +83,15 @@ func (e *Entry) Delete(directory, recursive bool) error {
 	return err
 }
 
-func (s Spaces) Rename(ctx context.Context, user, from, to string, replace bool) error {
+type RenamePolicy int
+
+const (
+	KeepDestination RenamePolicy = iota
+	ReplaceDestination
+	ReplaceCollection
+)
+
+func (s Spaces) Rename(ctx context.Context, user, from, to string, policy RenamePolicy) error {
 	src, err := s.Entry(ctx, user, from, account.PermissionWrite)
 	if err != nil {
 		return err
@@ -97,10 +105,22 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, replace bool)
 	if src.Space.ID != dst.Space.ID || src.Name == "." || dst.Name == "." {
 		return os.ErrPermission
 	}
-	if _, err = src.Stat(); err != nil {
+	srcInfo, err := src.Stat()
+	if err != nil {
 		return err
 	}
-	err = src.Path.rename(dst.Path, replace)
+	if policy == ReplaceCollection {
+		fromName, toName := strings.ToLower(NormalizePath(from)), strings.ToLower(NormalizePath(to))
+		if fromName == toName || strings.HasPrefix(fromName, toName+"/") || strings.HasPrefix(toName, fromName+"/") {
+			return os.ErrInvalid
+		}
+	}
+	err = src.Path.rename(dst.Path, policy != KeepDestination)
+	if err != nil && policy == ReplaceCollection {
+		if destInfo, statErr := dst.Stat(); statErr == nil && (srcInfo.IsDir() || destInfo.IsDir()) && !os.SameFile(srcInfo, destInfo) {
+			err = replaceCollection(src.Path, dst.Path)
+		}
+	}
 	if err == nil {
 		src.Changed()
 	}

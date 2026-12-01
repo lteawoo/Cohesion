@@ -351,6 +351,30 @@ func TestProtocolClients(t *testing.T) {
 			t.Fatalf("destination after retry: %d %q", code, body)
 		}
 	})
+	t.Run("WebDAV_replace_nonempty_collection", func(t *testing.T) {
+		for name, child := range map[string]string{"collection-src": "new", "collection-dst": "old"} {
+			base := "/dav/Visible/" + name
+			if code, _, _ := req(t, "MKCOL", base, "writer", password, "", nil); code != 201 {
+				t.Fatalf("MKCOL %s returned %d", name, code)
+			}
+			if code, _, _ := req(t, "PUT", base+"/"+child, "writer", password, child, nil); code != 201 {
+				t.Fatalf("PUT %s returned %d", name, code)
+			}
+		}
+		headers := map[string]string{"Destination": h.URL + "/dav/Visible/collection-dst", "Overwrite": "T"}
+		code, _, _ := req(t, "MOVE", "/dav/Visible/collection-src", "writer", password, "", headers)
+		if code != 204 {
+			t.Fatalf("collection overwrite status %d", code)
+		}
+		code, body, _ := req(t, "GET", "/dav/Visible/collection-dst/new", "writer", password, "", nil)
+		if code != 200 || body != "new" {
+			t.Fatalf("new collection child: %d %q", code, body)
+		}
+		code, _, _ = req(t, "GET", "/dav/Visible/collection-dst/old", "writer", password, "", nil)
+		if code != 404 {
+			t.Fatalf("previous child status %d", code)
+		}
+	})
 	var trashCount int
 	check(db.QueryRow("SELECT COUNT(*) FROM trash_items WHERE space_id=?", visible.ID).Scan(&trashCount))
 	if trashCount != 0 {

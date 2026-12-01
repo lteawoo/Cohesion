@@ -109,7 +109,11 @@ func (sfs *SpaceFS) Rename(ctx context.Context, from, to string) error {
 		return os.ErrPermission
 	}
 	overwrite, _ := ctx.Value(overwriteMoveKey).(bool)
-	return sfs.Spaces.Rename(ctx, user, from, to, overwrite)
+	policy := protocolfs.KeepDestination
+	if overwrite {
+		policy = protocolfs.ReplaceCollection
+	}
+	return sfs.Spaces.Rename(ctx, user, from, to, policy)
 }
 func (sfs *SpaceFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 	sp, _, _ := protocolfs.SplitPath(name)

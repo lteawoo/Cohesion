@@ -101,11 +101,11 @@ func (h *spaceHandlers) openWritable(req *pkgsftp.Request) (*writableFile, error
 }
 
 func (h *spaceHandlers) PosixRename(req *pkgsftp.Request) error {
-	return h.Rename(req.Context(), h.username, req.Filepath, req.Target, true)
+	return h.Rename(req.Context(), h.username, req.Filepath, req.Target, protocolfs.ReplaceDestination)
 }
 func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 	if req.Method == "Rename" {
-		return h.Rename(req.Context(), h.username, req.Filepath, req.Target, false)
+		return h.Rename(req.Context(), h.username, req.Filepath, req.Target, protocolfs.KeepDestination)
 	}
 	e, err := h.Entry(req.Context(), h.username, req.Filepath, account.PermissionWrite)
 	if err != nil {

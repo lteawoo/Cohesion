@@ -95,7 +95,7 @@ func (d *spaceDriver) Create(name string) (afero.File, error) {
 }
 
 func (d *spaceDriver) Rename(from, to string) error {
-	return d.spaces.Rename(context.Background(), d.username, from, to, false)
+	return d.spaces.Rename(context.Background(), d.username, from, to, protocolfs.KeepDestination)
 }
 func (d *spaceDriver) Mkdir(name string, perm os.FileMode) error {
 	e, err := d.entry(name, account.PermissionWrite)
