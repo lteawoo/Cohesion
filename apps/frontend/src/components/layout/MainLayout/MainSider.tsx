@@ -1,6 +1,7 @@
 import DirectorySetupModal from "@/features/space/components/DirectorySetupModal";
 import FolderTree from "@/features/browse/components/FolderTree";
 import { PlusOutlined, CloseOutlined, ShareAltOutlined } from "@ant-design/icons";
+import { MdDelete } from "react-icons/md";
 import { Button, Layout, theme, App, Tree } from "antd";
 import type { Space } from "@/features/space/types";
 import { useMemo, useState } from "react";
@@ -138,13 +139,7 @@ export default function MainSider({ onPathSelect, onAfterSelect, onClosePanel, c
               key: "trash-action",
               title: (
                 <span className="layout-sider-tree-action-title">
-                  <span
-                    className="material-symbols-rounded layout-sider-tree-action-icon"
-                    style={{ fontVariationSettings: '"FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20' }}
-                    aria-hidden="true"
-                  >
-                    delete
-                  </span>
+                  <MdDelete className="layout-sider-tree-action-icon" aria-hidden="true" />
                   <span>{t("mainSider.trash")}</span>
                 </span>
               ),
