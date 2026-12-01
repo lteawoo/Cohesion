@@ -24,7 +24,10 @@ type TransferRuntime struct {
 	store            *spaceStore.TransferStore
 	archive          *archiveDownloadManager
 	quota            *space.QuotaService
+	spaces           *space.Service
 	uploads          string
+	tickets          string
+	ticketStore      *downloadTicketStore
 	sessionLocks     [64]sync.Mutex
 	publishMu        sync.Mutex
 	requestPublishMu sync.Mutex
@@ -37,18 +40,31 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 	}
 	archivePath := filepath.Join(root, "archives")
 	uploadPath := filepath.Join(root, "uploads")
-	for _, path := range []string{archivePath, uploadPath} {
+	ticketPath := filepath.Join(root, "ticket-zips")
+	for _, path := range []string{archivePath, uploadPath, ticketPath} {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return nil, err
 		}
 	}
 
+	// Tickets are process-local. ZIPs from a previous run cannot be redeemed.
+	entries, err := os.ReadDir(ticketPath)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "cohesion-download-") && strings.HasSuffix(entry.Name(), ".zip") {
+			if err := os.Remove(filepath.Join(ticketPath, entry.Name())); err != nil {
+				return nil, err
+			}
+		}
+	}
 	snapshots, err := newDownloadSnapshots(filepath.Join(root, "download-links"))
 	if err != nil {
 		return nil, err
 	}
 	if spaceService != nil {
-		spaceService.SetDownloadStorage(snapshots.dir)
+		spaceService.SetDownloadStorage(filepath.Dir(snapshots.dir))
 	}
 	transferStore := spaceStore.NewTransferStore(db)
 	if err := transferStore.RecoverUploadTransfers(ctx); err != nil {
@@ -62,7 +78,7 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 	}
 	quota := space.NewQuotaService(spaceService)
 	quota.SetUploadReservationStore(transferStore)
-	runtime := &TransferRuntime{shared: snapshots, store: transferStore, archive: archive, quota: quota, uploads: uploadPath}
+	runtime := &TransferRuntime{shared: snapshots, store: transferStore, archive: archive, quota: quota, spaces: spaceService, uploads: uploadPath, tickets: ticketPath, ticketStore: newDownloadTicketStore()}
 	if err := snapshots.cleanup(ctx, transferStore); err != nil {
 		return nil, err
 	}
@@ -80,6 +96,7 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 
 func (h *Handler) SetTransferRuntime(runtime *TransferRuntime) {
 	h.transferRuntime = runtime
+	h.ticketStore = runtime.ticketStore
 	h.archiveDownloads = runtime.archive
 	h.quotaService = runtime.quota
 }
@@ -93,6 +110,7 @@ func (h *Handler) RunTransferCleanup(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			h.ticketStore.cleanup(time.Now())
 			h.cleanupArchiveDownloadJobs()
 			if err := h.transferRuntime.shared.cleanup(ctx, h.transferRuntime.store); err != nil {
 				log.Warn().Err(err).Msg("failed to clean download link snapshots")
@@ -163,7 +181,7 @@ func (r *TransferRuntime) cleanUploadStages(ctx context.Context) error {
 		return err
 	}
 	for _, path := range paths {
-		if err := removeUploadStage(path); err != nil {
+		if err := r.removeRecoveredStage(ctx, path); err != nil {
 			r.quota.TrackUploadStage(path)
 			log.Warn().Err(err).Msg("failed to remove abandoned upload stage")
 			continue
@@ -171,6 +189,50 @@ func (r *TransferRuntime) cleanUploadStages(ctx context.Context) error {
 		r.forgetUploadStage(path)
 	}
 	return nil
+}
+
+func (r *TransferRuntime) removeRecoveredStage(ctx context.Context, path string) error {
+	if filepath.Dir(path) == r.uploads {
+		return removeUploadStage(path)
+	}
+	if r.spaces == nil {
+		return removeUploadStage(path)
+	}
+	spaces, err := r.spaces.GetAllSpaces(ctx)
+	if err != nil {
+		return err
+	}
+	for _, space := range spaces {
+		root, err := filepath.Abs(space.SpacePath)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		dir, name, err := spaceTree(root).parent(path)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		id, ok := strings.CutPrefix(name, uploadStagePrefix)
+		if !ok || !validTransferID(id) {
+			return os.ErrInvalid
+		}
+		info, err := dir.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return os.ErrInvalid
+		}
+		return dir.Remove(name)
+	}
+	return fmt.Errorf("upload stage no longer belongs to a registered space")
 }
 
 func removeUploadStage(path string) error {

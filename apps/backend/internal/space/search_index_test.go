@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +71,7 @@ func TestSearchIndexManager_BootstrapAndSearch(t *testing.T) {
 		t.Fatalf("bootstrap index: %v", err)
 	}
 
-	results, err := manager.Search(context.Background(), []int64{spaceID}, "report")
+	results, err := manager.Search(context.Background(), []int64{spaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("search index: %v", err)
 	}
@@ -94,7 +96,7 @@ func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
 		t.Fatalf("bootstrap index: %v", err)
 	}
 
-	initialResults, err := manager.Search(context.Background(), []int64{spaceID}, "report")
+	initialResults, err := manager.Search(context.Background(), []int64{spaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("initial search: %v", err)
 	}
@@ -106,7 +108,7 @@ func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
 		t.Fatalf("create indexed file: %v", err)
 	}
 
-	staleResults, err := manager.Search(context.Background(), []int64{spaceID}, "report")
+	staleResults, err := manager.Search(context.Background(), []int64{spaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("stale search: %v", err)
 	}
@@ -118,7 +120,7 @@ func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
 		t.Fatalf("mark space dirty: %v", err)
 	}
 
-	reindexedResults, err := manager.Search(context.Background(), []int64{spaceID}, "report")
+	reindexedResults, err := manager.Search(context.Background(), []int64{spaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("reindexed search: %v", err)
 	}
@@ -157,7 +159,7 @@ func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
 		t.Fatalf("mark bad space dirty: %v", err)
 	}
 
-	results, err := manager.Search(context.Background(), []int64{goodSpaceID, badSpaceID}, "report")
+	results, err := manager.Search(context.Background(), []int64{goodSpaceID, badSpaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("search with broken dirty space: %v", err)
 	}
@@ -182,5 +184,49 @@ func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
 	}
 	if !lastError.Valid || strings.TrimSpace(lastError.String) == "" {
 		t.Fatal("expected last_error to be recorded for broken dirty space")
+	}
+}
+
+func TestSearchLiteralRankAndQuotaAtLinkedRoot(t *testing.T) {
+	manager, service, db := setupSearchIndexManager(t)
+	defer db.Close()
+	target := t.TempDir()
+	root := target
+	if runtime.GOOS != "windows" {
+		root = filepath.Join(t.TempDir(), "registered")
+		if err := os.Symlink(target, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"Report_A", "ReportXA", "ÉCOLE", "100%", "school-report_a", "report_a-long"} {
+		if err := os.WriteFile(filepath.Join(target, name), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := insertSearchSpace(t, db, "Reports", root)
+	for _, tc := range []struct {
+		query string
+		limit int
+		names []string
+	}{
+		{"report_a", 2, []string{"Report_A", "report_a-long"}},
+		{"école", 1, []string{"ÉCOLE"}},
+		{"%", 2, []string{"100%"}},
+	} {
+		rows, err := manager.Search(t.Context(), []int64{id}, tc.query, tc.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, item := range rows {
+			names = append(names, item.Name)
+		}
+		if !slices.Equal(names, tc.names) {
+			t.Errorf("search %q: %v, want %v", tc.query, names, tc.names)
+		}
+	}
+	usage, err := space.NewQuotaService(service).GetSpaceUsage(t.Context(), id)
+	if err != nil || usage.UsedBytes != 24 {
+		t.Fatalf("usage: %v %v", usage, err)
 	}
 }
