@@ -104,15 +104,14 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		}
 
 		if pathProvided {
+			unlock := h.lockTransferSpaces(spaceID, spaceID)
 			plan, webErr = h.buildUploadPlan(r.Context(), spaceID, spaceData.SpacePath, targetRelPath, fileName, declaredUploadSize, rawConflictPolicy, overwriteLegacy)
+			if webErr == nil {
+				uploadReservationID, webErr = h.acquireUploadReservation(r.Context(), spaceID, plan)
+			}
+			unlock()
 			if webErr != nil {
 				return webErr
-			}
-			if uploadReservationID == "" {
-				uploadReservationID, webErr = h.acquireUploadReservation(r.Context(), spaceID, plan)
-				if webErr != nil {
-					return webErr
-				}
 			}
 		}
 
@@ -151,7 +150,17 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		return &web.Error{Code: http.StatusBadRequest, Message: "Failed to get uploaded file"}
 	}
 
-	if plan == nil {
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
+	h.invalidateQuotaForSpaces(spaceID)
+	// Re-read the destination under the same lock as copy/move. An
+	// overwrite target can change while the multipart body is streaming.
+	if plan == nil || !plan.skip {
+		if plan != nil {
+			targetRelPath = plan.targetRelPath
+			rawConflictPolicy = string(plan.conflictPolicy)
+			overwriteLegacy = false
+		}
 		plan, webErr = h.buildUploadPlan(r.Context(), spaceID, spaceData.SpacePath, targetRelPath, fileName, fileSize, rawConflictPolicy, overwriteLegacy)
 		if webErr != nil {
 			return webErr
@@ -189,12 +198,7 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 	}
 	stageFile = nil
 
-	projectedDelta := fileSize - plan.existingBytes
-	if projectedDelta < 0 {
-		projectedDelta = 0
-	}
-	h.invalidateQuotaForSpaces(spaceID)
-	if webErr := h.ensureSpaceQuotaForWrite(r.Context(), spaceID, projectedDelta); webErr != nil {
+	if webErr := h.ensureSpaceQuotaForWrite(r.Context(), spaceID, fileSize-plan.existingBytes, uploadReservationID); webErr != nil {
 		return webErr
 	}
 
@@ -203,6 +207,11 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 	}
 	h.discardUploadStage(stagePath)
 	stagePath = ""
+	h.invalidateQuotaForSpaces(spaceID)
+	if uploadReservationID != "" {
+		h.quotaService.ReleaseWriteReservation(uploadReservationID)
+		uploadReservationID = ""
+	}
 	resultFileName = plan.resultFileName
 
 	w.Header().Set("Content-Type", "application/json")
@@ -225,6 +234,5 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 			"conflictPolicy": string(plan.conflictPolicy),
 		},
 	}, spaceID)
-	h.invalidateQuotaForSpaces(spaceID)
 	return nil
 }

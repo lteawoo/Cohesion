@@ -663,7 +663,7 @@ func (h *Handler) handleFileCreateFolder(w http.ResponseWriter, r *http.Request,
 		return &web.Error{Code: http.StatusConflict, Message: "Folder already exists"}
 	}
 
-	if webErr := h.ensureSpaceQuotaForWrite(r.Context(), spaceID, 0); webErr != nil {
+	if webErr := h.ensureSpaceQuotaForWrite(r.Context(), spaceID, 0, ""); webErr != nil {
 		return webErr
 	}
 
@@ -757,7 +757,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 	succeeded := []string{}
 	skipped := []string{}
 	failed := []moveResult{}
-	quotaInvalidationTargets := map[int64]struct{}{}
+	unlock := h.lockTransferSpaces(spaceID, dstSpaceID)
 
 	for _, relSrc := range req.Sources {
 		if err := ensurePathOutsideTrash(relSrc); err != nil {
@@ -834,7 +834,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					continue
 				}
 				projectedDelta -= existingSize
-				if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta); webErr != nil {
+				if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta, ""); webErr != nil {
 					failed = append(failed, moveResult{
 						Path:   relSrc,
 						Reason: quotaFailureReason(webErr.Err),
@@ -842,13 +842,13 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				if overwriteErr := moveWithDestinationSwap(absSrc, destPath); overwriteErr != nil {
+				overwriteErr := moveWithDestinationSwap(absSrc, destPath)
+				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
+				if overwriteErr != nil {
 					failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
 					continue
 				}
 				succeeded = append(succeeded, relSrc)
-				quotaInvalidationTargets[dstSpaceID] = struct{}{}
-				quotaInvalidationTargets[spaceID] = struct{}{}
 				continue
 			case uploadConflictPolicyRename:
 				renamedPath, _, renameErr := resolveUploadRenamePath(destPath)
@@ -866,7 +866,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta); webErr != nil {
+		if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta, ""); webErr != nil {
 			failed = append(failed, moveResult{
 				Path:   relSrc,
 				Reason: quotaFailureReason(webErr.Err),
@@ -879,17 +879,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to move", err)})
 		} else {
 			succeeded = append(succeeded, relSrc)
-			quotaInvalidationTargets[dstSpaceID] = struct{}{}
-			quotaInvalidationTargets[spaceID] = struct{}{}
+			h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 		}
 	}
-	if len(quotaInvalidationTargets) > 0 {
-		spaceIDs := make([]int64, 0, len(quotaInvalidationTargets))
-		for targetID := range quotaInvalidationTargets {
-			spaceIDs = append(spaceIDs, targetID)
-		}
-		h.invalidateQuotaForSpaces(spaceIDs...)
-	}
+	unlock()
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -987,7 +980,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 	succeeded := []string{}
 	skipped := []string{}
 	failed := []copyResult{}
-	quotaInvalidationTargets := map[int64]struct{}{}
+	unlock := h.lockTransferSpaces(spaceID, dstSpaceID)
 
 	for _, relSrc := range req.Sources {
 		if err := ensurePathOutsideTrash(relSrc); err != nil {
@@ -1060,7 +1053,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 					continue
 				}
 				projectedDelta -= existingSize
-				if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta); webErr != nil {
+				if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta, ""); webErr != nil {
 					failed = append(failed, copyResult{
 						Path:   relSrc,
 						Reason: quotaFailureReason(webErr.Err),
@@ -1068,12 +1061,13 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				if overwriteErr := copyWithDestinationSwap(absSrc, destPath, sourceInfo.IsDir()); overwriteErr != nil {
+				overwriteErr := copyWithDestinationSwap(absSrc, destPath, sourceInfo.IsDir())
+				h.invalidateQuotaForSpaces(dstSpaceID)
+				if overwriteErr != nil {
 					failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
 					continue
 				}
 				succeeded = append(succeeded, relSrc)
-				quotaInvalidationTargets[dstSpaceID] = struct{}{}
 				continue
 			case uploadConflictPolicyRename:
 				renamedPath, _, renameErr := resolveUploadRenamePath(destPath)
@@ -1091,7 +1085,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta); webErr != nil {
+		if webErr := h.ensureSpaceQuotaForWrite(r.Context(), dstSpaceID, projectedDelta, ""); webErr != nil {
 			failed = append(failed, copyResult{
 				Path:   relSrc,
 				Reason: quotaFailureReason(webErr.Err),
@@ -1106,20 +1100,14 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 		} else {
 			copyErr = copyFile(absSrc, destPath)
 		}
+		h.invalidateQuotaForSpaces(dstSpaceID)
 		if copyErr != nil {
 			failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to copy", copyErr)})
 		} else {
 			succeeded = append(succeeded, relSrc)
-			quotaInvalidationTargets[dstSpaceID] = struct{}{}
 		}
 	}
-	if len(quotaInvalidationTargets) > 0 {
-		spaceIDs := make([]int64, 0, len(quotaInvalidationTargets))
-		for targetID := range quotaInvalidationTargets {
-			spaceIDs = append(spaceIDs, targetID)
-		}
-		h.invalidateQuotaForSpaces(spaceIDs...)
-	}
+	unlock()
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

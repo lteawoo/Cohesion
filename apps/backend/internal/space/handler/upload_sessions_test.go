@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -247,4 +248,46 @@ func TestConcurrentChunksAdvanceOffsetOnce(t *testing.T) {
 	if v.Offset != 4 {
 		t.Fatal(v)
 	}
+}
+
+func TestResumableRenameAcrossAliasedSpaces(t *testing.T) {
+	f := newSessionFixture(t)
+	nested := filepath.Join(f.files, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.service = space.NewService(&fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{
+		1: {ID: 1, SpaceName: "outer", SpacePath: f.files},
+		2: {ID: 2, SpaceName: "inner", SpacePath: nested},
+	}})
+	f.reopen()
+	start := make(chan struct{})
+	var workers sync.WaitGroup
+	for _, item := range []struct {
+		spaceID int64
+		path    string
+		content string
+	}{{1, "nested", "A"}, {2, ".", "B"}} {
+		create := `{"filename":"shared.txt","size":1,"conflictPolicy":"rename","path":"` + item.path + `"}`
+		query := "?id=" + f.request("POST", "", create, -1, 1, item.spaceID, 200).ID
+		f.request("PATCH", query, item.content, 0, 1, item.spaceID, 200)
+		workers.Go(func() {
+			<-start
+			f.request("POST", query, "", -1, 1, item.spaceID, 200)
+		})
+	}
+	close(start)
+	workers.Wait()
+	first, err := os.ReadFile(filepath.Join(nested, "shared.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(filepath.Join(nested, "shared (1).txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair := string(first) + string(second); pair != "AB" && pair != "BA" {
+		t.Fatalf("published contents: %q, %q", first, second)
+	}
+	f.assertClean()
 }

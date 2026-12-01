@@ -139,6 +139,9 @@ func (r *TransferRuntime) forgetUploadStage(path string) {
 func (h *Handler) discardUploadStage(path string) {
 	if h.transferRuntime == nil {
 		_ = os.Remove(path)
+		if h.quotaService != nil {
+			h.quotaService.ForgetUploadStage(path)
+		}
 		return
 	}
 	if err := removeUploadStage(path); err == nil {

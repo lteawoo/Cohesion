@@ -83,6 +83,9 @@ func (h *Handler) createUploadStageFile(ctx context.Context, destPath string) (*
 	if err != nil {
 		return nil, "", err
 	}
+	if h.quotaService != nil {
+		h.quotaService.TrackUploadStage(stagePath)
+	}
 	return file, stagePath, nil
 }
 
@@ -154,23 +157,15 @@ func (h *Handler) calculateUploadQuotaWindow(ctx context.Context, spaceID int64,
 	}
 
 	quotaBytes := *usage.QuotaBytes
-	if estimatedSize >= 0 {
-		delta := estimatedSize - existingBytes
-		if delta < 0 {
-			delta = 0
-		}
-		if err := h.quotaService.EnsureCanWrite(ctx, spaceID, delta); err != nil {
-			var quotaErr *space.QuotaExceededError
-			if errors.As(err, &quotaErr) {
-				return uploadQuotaWindow{}, &web.Error{Code: http.StatusInsufficientStorage, Message: "Space quota exceeded", Err: err}
-			}
-			return uploadQuotaWindow{}, &web.Error{Code: http.StatusInternalServerError, Message: "Failed to evaluate space quota", Err: err}
-		}
-	}
-
 	maxBytes := quotaBytes - (usage.UsedBytes - existingBytes)
 	if maxBytes < 0 {
 		maxBytes = 0
+	}
+
+	// Reservations are checked at admission and again at publication using
+	// the reservation ID. Here we only bound the size of the staged file.
+	if estimatedSize > existingBytes && estimatedSize > maxBytes {
+		return uploadQuotaWindow{}, createQuotaExceededWebError(spaceID, usage.UsedBytes, quotaBytes, estimatedSize-existingBytes)
 	}
 
 	return uploadQuotaWindow{

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"taeu.kr/cohesion/internal/space"
@@ -204,5 +205,162 @@ func TestHandleFileUpload_ReleasesReservationAfterStreamFailure(t *testing.T) {
 
 	if reserved := handler.quotaService.ReservedBytes(1); reserved != 0 {
 		t.Fatalf("expected upload reservation to be released, got %d", reserved)
+	}
+}
+
+func quotaTransfer(t *testing.T, h *Handler, action string, destinationID int64, destination, policy string, sources ...string) transferResponsePayload {
+	t.Helper()
+	req := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/"+action, map[string]any{
+		"sources": sources, "conflictPolicy": policy,
+		"destination": map[string]any{"spaceId": destinationID, "path": destination},
+	})
+	rec := httptest.NewRecorder()
+	if err := h.handleSpaceFiles(rec, req, 1, action); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%s: HTTP %d, %v", action, rec.Code, err)
+	}
+	return decodeTransferResponse(t, rec)
+}
+
+func newTransferQuotaSpaces(t *testing.T) (*Handler, string, string) {
+	t.Helper()
+	source, destination := t.TempDir(), t.TempDir()
+	limit := int64(10)
+	store := &fakeQuotaSpaceStore{spacesByID: map[int64]*space.Space{
+		1: {ID: 1, SpaceName: "source", SpacePath: source},
+		2: {ID: 2, SpaceName: "destination", SpacePath: destination, QuotaBytes: &limit},
+	}}
+	return NewHandler(space.NewService(store), nil, &allowAllSpaceAccessService{}), source, destination
+}
+
+func TestBatchTransferQuota(t *testing.T) {
+	for _, action := range []string{"copy", "move"} {
+		t.Run(action, func(t *testing.T) {
+			h, source, destination := newTransferQuotaSpaces(t)
+			for _, name := range []string{"a", "b"} {
+				if err := os.WriteFile(filepath.Join(source, name), []byte("123456"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := quotaTransfer(t, h, action, 2, "", "", "a", "b")
+			if len(result.Succeeded) != 1 || result.Succeeded[0] != "a" || len(result.Failed) != 1 || result.Failed[0].Path != "b" || result.Failed[0].Code != fileConflictCodeQuotaExceeded {
+				t.Fatalf("unexpected batch result: %+v", result)
+			}
+			if _, err := os.Stat(filepath.Join(destination, "b")); !os.IsNotExist(err) {
+				t.Fatalf("rejected destination: %v", err)
+			}
+			if data, err := os.ReadFile(filepath.Join(source, "b")); err != nil || string(data) != "123456" {
+				t.Fatalf("rejected source: %q, %v", data, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(destination, "a")); err != nil || string(data) != "123456" {
+				t.Fatalf("committed file: %q, %v", data, err)
+			}
+			usage, err := h.quotaService.GetSpaceUsage(t.Context(), 2)
+			if err != nil || usage.UsedBytes != 6 || h.quotaService.ReservedBytes(2) != 0 {
+				t.Fatalf("after batch: usage=%+v error=%v", usage, err)
+			}
+			// Overwriting the first file needs only its four-byte growth.
+			if err := os.WriteFile(filepath.Join(source, "a"), []byte("0123456789"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			result = quotaTransfer(t, h, action, 2, "", "overwrite", "a")
+			if len(result.Succeeded) != 1 {
+				t.Fatalf("overwrite at limit: %+v", result)
+			}
+			if data, err := os.ReadFile(filepath.Join(destination, "a")); err != nil || string(data) != "0123456789" {
+				t.Fatalf("overwritten file: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestTransferRespectsUploadReservation(t *testing.T) {
+	f := newSessionFixture(t)
+	f.h.accountService = &allowAllSpaceAccessService{}
+	if err := os.Mkdir(filepath.Join(f.files, "dest"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.files, "seed"), []byte("1234"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := f.request("POST", "", `{"filename":"incoming","size":6}`, -1, 1, 1, 200).ID
+	blocked := quotaTransfer(t, f.h, "copy", 1, "dest", "", "seed")
+	if len(blocked.Failed) != 1 || blocked.Failed[0].Code != fileConflictCodeQuotaExceeded || f.h.quotaService.ReservedBytes(1) != 6 {
+		t.Fatalf("reserved capacity: %+v", blocked)
+	}
+	moved := quotaTransfer(t, f.h, "move", 1, "dest", "", "seed")
+	if len(moved.Succeeded) != 1 {
+		t.Fatalf("same-space move: %+v", moved)
+	}
+	f.request("DELETE", "?id="+id, "", -1, 1, 1, 204)
+	f.assertClean()
+	retry := quotaTransfer(t, f.h, "copy", 1, "", "", "dest/seed")
+	if len(retry.Succeeded) != 1 {
+		t.Fatalf("retry after cancel: %+v", retry)
+	}
+	skipped := quotaTransfer(t, f.h, "copy", 1, "", "skip", "dest/seed")
+	if len(skipped.Skipped) != 1 {
+		t.Fatalf("skip: %+v", skipped)
+	}
+	f.assertClean()
+}
+
+func TestConcurrentTransferQuota(t *testing.T) {
+	h, source, destination := newTransferQuotaSpaces(t)
+	start := make(chan struct{})
+	results := make(chan transferResponsePayload, 2)
+	var workers sync.WaitGroup
+	for _, action := range []string{"copy", "move"} {
+		if err := os.WriteFile(filepath.Join(source, action), []byte("123456"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		workers.Go(func() {
+			<-start
+			results <- quotaTransfer(t, h, action, 2, "", "", action)
+		})
+	}
+	close(start)
+	workers.Wait()
+	close(results)
+	var succeeded, rejected int
+	for result := range results {
+		succeeded += len(result.Succeeded)
+		for _, failure := range result.Failed {
+			if failure.Code != fileConflictCodeQuotaExceeded {
+				t.Fatalf("unexpected failure: %+v", failure)
+			}
+			rejected++
+		}
+	}
+	entries, err := os.ReadDir(destination)
+	if err != nil || len(entries) != 1 || succeeded != 1 || rejected != 1 || h.quotaService.ReservedBytes(2) != 0 {
+		t.Fatalf("entries=%v success=%d rejected=%d err=%v", entries, succeeded, rejected, err)
+	}
+}
+
+func TestUploadPublicationCountsOtherReservations(t *testing.T) {
+	f := newSessionFixture(t)
+	id := f.request("POST", "", `{"filename":"incoming","size":6}`, -1, 1, 1, 200).ID
+	upload := newUploadRequest(t, "multipart", "12345", map[string]string{"size": ""})
+	if err := f.h.handleFileUpload(httptest.NewRecorder(), upload, 1); err == nil || err.Code != http.StatusInsufficientStorage {
+		t.Fatalf("unknown-size upload: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.files, "multipart")); !os.IsNotExist(err) {
+		t.Fatalf("rejected multipart file: %v", err)
+	}
+	upload = newUploadRequest(t, "multipart", "1234", nil)
+	if err := f.h.handleFileUpload(httptest.NewRecorder(), upload, 1); err != nil {
+		t.Fatal(err)
+	}
+	query := "?id=" + id
+	f.request("PATCH", query, "123456", 0, 1, 1, 200)
+	for range 2 {
+		if result := f.request("POST", query, "", -1, 1, 1, 200); result.Status != "uploaded" {
+			t.Fatalf("session publication: %+v", result)
+		}
+	}
+	f.assertClean()
+	usage, err := f.h.quotaService.GetSpaceUsage(t.Context(), 1)
+	if err != nil || usage.UsedBytes != 10 {
+		t.Fatalf("final usage=%+v err=%v", usage, err)
 	}
 }

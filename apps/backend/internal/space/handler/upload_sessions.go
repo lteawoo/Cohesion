@@ -143,6 +143,8 @@ func (h *Handler) beginUploadSession(w http.ResponseWriter, r *http.Request, spa
 		}
 		u.RequestID = link.ID
 	}
+	unlock := h.lockTransferSpaces(spaceID, spaceID)
+	defer unlock()
 	dir, err := openUploadDir(u)
 	if err != nil {
 		return &web.Error{Code: 400, Message: "Invalid upload directory", Err: err}
