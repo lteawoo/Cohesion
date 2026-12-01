@@ -422,6 +422,7 @@ export const koTranslations = {
   },
   apiErrors: {
     authLoginFailed: "로그인에 실패했습니다",
+    invalidCredentials: "아이디 또는 비밀번호가 올바르지 않습니다.",
     authUnauthorized: "인증되지 않은 요청입니다",
     authRefreshFailed: "세션 갱신에 실패했습니다",
     authLogoutFailed: "로그아웃에 실패했습니다",
@@ -614,6 +615,9 @@ export const koTranslations = {
   },
   fileOperations: {
     selectedSpaceRequired: "Space가 선택되지 않았습니다",
+    permissionDenied: "이 파일 작업을 수행할 권한이 없습니다.",
+    storagePermissionDenied: "서버에 이 파일 작업에 필요한 파일시스템 권한이 없습니다.",
+    destinationPermissionDenied: "대상 스페이스에 파일을 쓸 권한이 없습니다.",
     moveVerb: "이동",
     copyVerb: "복사",
     moveFailed: "이동 실패",
@@ -1167,6 +1171,7 @@ export const enTranslations = {
   },
   apiErrors: {
     authLoginFailed: "Login failed.",
+    invalidCredentials: "Incorrect username or password.",
     authUnauthorized: "Unauthorized request.",
     authRefreshFailed: "Failed to refresh session.",
     authLogoutFailed: "Failed to log out.",
@@ -1359,6 +1364,9 @@ export const enTranslations = {
   },
   fileOperations: {
     selectedSpaceRequired: "No space selected.",
+    permissionDenied: "You do not have permission to perform this file operation.",
+    storagePermissionDenied: "The server lacks the filesystem permissions needed for this operation.",
+    destinationPermissionDenied: "You do not have permission to write files in the destination space.",
     moveVerb: "Move",
     copyVerb: "Copy",
     moveFailed: "Move failed",

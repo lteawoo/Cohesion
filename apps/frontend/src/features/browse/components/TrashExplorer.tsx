@@ -3,7 +3,7 @@ import { App, Button, Empty, Radio, Space as AntSpace, Table, Typography } from 
 import type { TableColumnsType } from 'antd';
 import { DeleteOutlined, FolderFilled, RollbackOutlined } from '@ant-design/icons';
 import { apiFetch } from '@/api/client';
-import { toApiError } from '@/api/error';
+import { toFileOperationError } from '../fileOperationError';
 import { useBrowseStore } from '@/stores/browseStore';
 import { useSpaceStore } from '@/stores/spaceStore';
 import { formatDate, formatSize } from '../constants';
@@ -138,7 +138,7 @@ const TrashExplorer: React.FC = () => {
             method: 'GET',
           });
           if (!response.ok) {
-            throw await toApiError(response, t('trashExplorer.listLoadFailedBySpace', { spaceName: space.space_name }));
+            throw await toFileOperationError(response, t('trashExplorer.listLoadFailedBySpace', { spaceName: space.space_name }));
           }
           const payload = (await response.json()) as TrashListResponsePayload;
           return (payload.items ?? []).map((item) => ({
@@ -211,7 +211,7 @@ const TrashExplorer: React.FC = () => {
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
-      throw await toApiError(response, t('trashExplorer.restoreFailed'));
+      throw await toFileOperationError(response, t('trashExplorer.restoreFailed'));
     }
     return (await response.json()) as TrashRestoreResponsePayload;
   }, [t]);
@@ -226,7 +226,7 @@ const TrashExplorer: React.FC = () => {
       body: JSON.stringify({ ids }),
     });
     if (!response.ok) {
-      throw await toApiError(response, t('trashExplorer.permanentDeleteFailed'));
+      throw await toFileOperationError(response, t('trashExplorer.permanentDeleteFailed'));
     }
     return (await response.json()) as TrashDeleteResponsePayload;
   }, [t]);
@@ -237,7 +237,7 @@ const TrashExplorer: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
     });
     if (!response.ok) {
-      throw await toApiError(response, t('trashExplorer.emptyFailed'));
+      throw await toFileOperationError(response, t('trashExplorer.emptyFailed'));
     }
     return (await response.json()) as TrashEmptyResponsePayload;
   }, [t]);

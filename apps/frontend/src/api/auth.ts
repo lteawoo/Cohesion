@@ -35,14 +35,14 @@ function parseErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-async function throwResponseError(response: Response, fallback: string): Promise<never> {
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
   let body: unknown;
   try {
     body = await response.json();
   } catch {
     body = null;
   }
-  throw new Error(parseErrorMessage(body, fallback));
+  return parseErrorMessage(body, fallback);
 }
 
 export async function login(payload: LoginRequest): Promise<AuthUser> {
@@ -55,7 +55,11 @@ export async function login(payload: LoginRequest): Promise<AuthUser> {
   });
 
   if (!response.ok) {
-    await throwResponseError(response, i18n.t('apiErrors.authLoginFailed'));
+    const message = await readErrorMessage(response, i18n.t('apiErrors.authLoginFailed'));
+    if (response.status === 401 && message === 'Invalid credentials') {
+      throw new Error(i18n.t('apiErrors.invalidCredentials'));
+    }
+    throw new Error(message);
   }
 
   const data = await response.json() as { user: AuthUser };
@@ -65,7 +69,7 @@ export async function login(payload: LoginRequest): Promise<AuthUser> {
 export async function me(): Promise<AuthUser> {
   const response = await apiFetch('/api/auth/me');
   if (!response.ok) {
-    await throwResponseError(response, i18n.t('apiErrors.authUnauthorized'));
+    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authUnauthorized')));
   }
   return response.json();
 }
@@ -75,7 +79,7 @@ export async function refreshAuth(): Promise<AuthUser> {
     method: 'POST',
   });
   if (!response.ok) {
-    await throwResponseError(response, i18n.t('apiErrors.authRefreshFailed'));
+    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authRefreshFailed')));
   }
   const data = await response.json() as { user: AuthUser };
   return data.user;
@@ -86,7 +90,7 @@ export async function logout(): Promise<void> {
     method: 'POST',
   });
   if (!response.ok) {
-    await throwResponseError(response, i18n.t('apiErrors.authLogoutFailed'));
+    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authLogoutFailed')));
   }
 }
 
@@ -100,7 +104,7 @@ export async function updateProfile(payload: UpdateProfileRequest): Promise<Auth
   });
 
   if (!response.ok) {
-    await throwResponseError(response, i18n.t('apiErrors.authProfileUpdateFailed'));
+    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authProfileUpdateFailed')));
   }
 
   return response.json();
