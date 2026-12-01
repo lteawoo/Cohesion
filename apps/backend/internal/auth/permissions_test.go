@@ -312,6 +312,13 @@ func TestRequiredSpacePermissionForRequest_SpaceQuotaPatch(t *testing.T) {
 		expectedAccess account.Permission
 	}{
 		{
+			name:           "space removal",
+			method:         http.MethodDelete,
+			path:           "/api/spaces/7",
+			expectedSpace:  7,
+			expectedAccess: account.PermissionWrite,
+		},
+		{
 			name:           "space rename patch",
 			method:         http.MethodPatch,
 			path:           "/api/spaces/7",

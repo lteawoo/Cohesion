@@ -184,7 +184,12 @@ func requiredSpacePermissionForRequest(r *http.Request) (*spacePermissionRequire
 	switch route.Resource {
 	case "browse":
 		required = account.PermissionRead
-	case "", "quota":
+	case "":
+		if r.Method != http.MethodPatch && r.Method != http.MethodDelete {
+			return nil, false
+		}
+		required = account.PermissionWrite
+	case "quota":
 		if r.Method != http.MethodPatch {
 			return nil, false
 		}
