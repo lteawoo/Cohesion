@@ -320,6 +320,22 @@ func restoreDACLInheritanceFlag(handle windows.Handle, expected *windows.SECURIT
 	// SetSecurityInfo's automatic inheritance uses the private staging
 	// parent. After applying the intended ACEs, use the handle-level
 	// operation to retain them while restoring the original inheritance flag.
+	control, _, err := expected.Control()
+	if err != nil {
+		return err
+	}
+	if control&windows.SE_DACL_AUTO_INHERITED != 0 {
+		expected, err = expected.ToAbsolute()
+		if err != nil {
+			return err
+		}
+		// Windows retains AUTO_INHERITED after a direct update only when
+		// asked to preserve the automatic inheritance model.
+		const autoInherit = windows.SE_DACL_AUTO_INHERIT_REQ | windows.SE_DACL_AUTO_INHERITED
+		if err := expected.SetControl(autoInherit, autoInherit); err != nil {
+			return err
+		}
+	}
 	if err := windows.SetKernelObjectSecurity(handle,
 		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, expected); err != nil {
 		return fmt.Errorf("restore DACL inheritance flag: %w", err)
