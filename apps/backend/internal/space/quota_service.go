@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,11 +14,21 @@ import (
 )
 
 const defaultQuotaUsageCacheTTL = 10 * time.Second
+const UploadStagePrefix = ".cohesion-upload-"
 
 type cachedSpaceUsage struct {
 	mu        sync.Mutex
-	usedBytes int64
+	usage     committedSpaceUsage
 	scannedAt time.Time
+}
+
+type committedSpaceUsage struct {
+	fileBytes  int64
+	trashBytes int64
+}
+
+func (u committedSpaceUsage) total() int64 {
+	return u.fileBytes + u.trashBytes
 }
 
 type quotaReservation struct {
@@ -35,6 +46,8 @@ type SpaceUsage struct {
 	SpaceID    int64     `json:"spaceId"`
 	SpaceName  string    `json:"spaceName"`
 	UsedBytes  int64     `json:"usedBytes"`
+	FileBytes  int64     `json:"fileBytes"`
+	TrashBytes int64     `json:"trashBytes"`
 	QuotaBytes *int64    `json:"quotaBytes,omitempty"`
 	OverQuota  bool      `json:"overQuota"`
 	ScannedAt  time.Time `json:"scannedAt"`
@@ -85,6 +98,32 @@ func (s *QuotaService) IsUploadStage(path string) bool {
 	return ok
 }
 
+func (s *QuotaService) isScannedUploadStage(root *os.Root, relative, name string) bool {
+	if !strings.HasPrefix(name, UploadStagePrefix) {
+		return false
+	}
+	if s.IsUploadStage(filepath.Join(root.Name(), relative)) {
+		return true
+	}
+	// A case-insensitive filesystem can report a different spelling for a
+	// stage's parent than the spelling supplied by the transfer client.
+	var found bool
+	s.uploadStages.Range(func(key, _ any) bool {
+		path := key.(string)
+		if filepath.Base(path) != name {
+			return true
+		}
+		info, err := root.Lstat(relative)
+		if err != nil {
+			return false
+		}
+		stage, err := os.Lstat(path)
+		found = err == nil && os.SameFile(info, stage)
+		return !found
+	})
+	return found
+}
+
 // HasUploadStageWithin prevents moves of a live stage away from its recovery
 // path, including moves into the trash.
 func (s *QuotaService) HasUploadStageWithin(directory string) bool {
@@ -119,26 +158,21 @@ func (s *QuotaService) GetSpaceUsage(ctx context.Context, spaceID int64) (*Space
 		return nil, err
 	}
 
-	usedBytes, scannedAt, err := s.getUsedBytes(ctx, spaceData.ID, spaceData.SpacePath)
+	committed, scannedAt, err := s.getCommittedUsage(ctx, spaceData.ID, spaceData.SpacePath)
 	if err != nil {
 		return nil, err
 	}
 
-	overQuota := false
-	if spaceData.QuotaBytes != nil {
-		overQuota = usedBytes > *spaceData.QuotaBytes
-	}
-
-	usage := &SpaceUsage{
+	return &SpaceUsage{
 		SpaceID:    spaceData.ID,
 		SpaceName:  spaceData.SpaceName,
-		UsedBytes:  usedBytes,
+		UsedBytes:  committed.total(),
+		FileBytes:  committed.fileBytes,
+		TrashBytes: committed.trashBytes,
 		QuotaBytes: spaceData.QuotaBytes,
-		OverQuota:  overQuota,
+		OverQuota:  spaceData.QuotaBytes != nil && committed.total() > *spaceData.QuotaBytes,
 		ScannedAt:  scannedAt,
-	}
-
-	return usage, nil
+	}, nil
 }
 
 func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) error {
@@ -152,10 +186,11 @@ func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaB
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, spaceData.SpacePath)
+	committed, _, err := s.getCommittedUsage(ctx, spaceID, spaceData.SpacePath)
 	if err != nil {
 		return err
 	}
+	usedBytes := committed.total()
 	quota := *spaceData.QuotaBytes
 	reservedBytes := s.otherReservedBytesLocked(spaceID, reservationID)
 	if deltaBytes <= quota-usedBytes-reservedBytes {
@@ -219,11 +254,11 @@ func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, 
 		}
 		return nil
 	}
-	usedBytes, _, err := s.getUsedBytes(ctx, spaceID, sp.SpacePath)
+	committed, _, err := s.getCommittedUsage(ctx, spaceID, sp.SpacePath)
 	if err != nil {
 		return err
 	}
-	usage := &SpaceUsage{SpaceID: sp.ID, SpaceName: sp.SpaceName, QuotaBytes: sp.QuotaBytes, UsedBytes: usedBytes}
+	usage := &SpaceUsage{SpaceID: sp.ID, SpaceName: sp.SpaceName, QuotaBytes: sp.QuotaBytes, UsedBytes: committed.total()}
 	return s.reserveLocked(ctx, usage, reservationID, deltaBytes, false)
 }
 
@@ -315,7 +350,7 @@ func (s *QuotaService) InvalidateMany(spaceIDs ...int64) {
 	}
 }
 
-func (s *QuotaService) getUsedBytes(ctx context.Context, spaceID int64, spacePath string) (int64, time.Time, error) {
+func (s *QuotaService) getCommittedUsage(ctx context.Context, spaceID int64, spacePath string) (committedSpaceUsage, time.Time, error) {
 	// An invalidation detaches this entry, so a slow scan cannot put stale
 	// usage back into the cache after a writer has committed.
 	entry, _ := s.cache.LoadOrStore(spaceID, new(cachedSpaceUsage))
@@ -323,35 +358,38 @@ func (s *QuotaService) getUsedBytes(ctx context.Context, spaceID int64, spacePat
 	cached.mu.Lock()
 	defer cached.mu.Unlock()
 	if time.Since(cached.scannedAt) <= s.ttl {
-		return cached.usedBytes, cached.scannedAt, nil
+		return cached.usage, cached.scannedAt, nil
 	}
 
-	usedBytes, err := s.scanSpaceUsage(ctx, spacePath)
+	usage, err := s.scanSpaceUsage(ctx, spacePath)
 	if err != nil {
-		return 0, time.Time{}, err
+		return committedSpaceUsage{}, time.Time{}, err
 	}
 	scannedAt := time.Now()
 
-	cached.usedBytes = usedBytes
+	cached.usage = usage
 	cached.scannedAt = scannedAt
 
-	return usedBytes, scannedAt, nil
+	return usage, scannedAt, nil
 }
 
-func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (int64, error) {
+func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (committedSpaceUsage, error) {
 	configuredRoot, err := filepath.Abs(spacePath)
 	if err != nil {
-		return 0, err
+		return committedSpaceUsage{}, err
 	}
 	root, err := os.OpenRoot(configuredRoot)
 	if err != nil {
-		return 0, err
+		return committedSpaceUsage{}, err
 	}
 	defer root.Close()
-	var usedBytes int64
+	var usage committedSpaceUsage
 	err = fs.WalkDir(root.FS(), ".", func(currentPath string, entry os.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
-			if os.IsPermission(walkErr) {
+			if currentPath != "." && os.IsPermission(walkErr) {
 				if entry != nil && entry.IsDir() {
 					return filepath.SkipDir
 				}
@@ -362,7 +400,8 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 		if entry == nil {
 			return nil
 		}
-		if _, staged := s.uploadStages.Load(filepath.Join(configuredRoot, filepath.FromSlash(currentPath))); staged {
+		relative := filepath.FromSlash(currentPath)
+		if s.isScannedUploadStage(root, relative, entry.Name()) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -371,23 +410,20 @@ func (s *QuotaService) scanSpaceUsage(ctx context.Context, spacePath string) (in
 		if entry.IsDir() {
 			return nil
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		info, err := root.Lstat(filepath.FromSlash(currentPath))
+		info, err := root.Lstat(relative)
 		if err != nil {
 			if os.IsPermission(err) {
 				return nil
 			}
 			return err
 		}
-		usedBytes += info.Size()
+		topLevel, _, _ := strings.Cut(currentPath, "/")
+		if strings.EqualFold(topLevel, TrashDirectoryName) {
+			usage.trashBytes += info.Size()
+		} else {
+			usage.fileBytes += info.Size()
+		}
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-
-	return usedBytes, nil
+	return usage, err
 }

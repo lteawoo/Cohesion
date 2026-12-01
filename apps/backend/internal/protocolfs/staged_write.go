@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	UploadStagePrefix = ".cohesion-upload-"
+	UploadStagePrefix = space.UploadStagePrefix
 	stagePayload      = "payload"
 	stagePrevious     = "previous"
 	stageTarget       = "target"

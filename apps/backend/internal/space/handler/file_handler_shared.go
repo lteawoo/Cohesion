@@ -288,6 +288,9 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		defer parent.Close()
 		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
 	}
+	if item != nil {
+		h.invalidateQuotaForSpaces(spaceData.ID)
+	}
 	if err != nil {
 		if item != nil {
 			h.markSearchIndexDirty(r.Context(), spaceData.ID, "delete")

@@ -157,9 +157,65 @@ func TestProtocolClientsQuota(t *testing.T) {
 		return path + "?id=" + session.ID
 	}
 
+	expectUsage := func(t *testing.T, sp *space.Space, files, trash, reserved, available int64) {
+		t.Helper()
+		status, body := request(t, http.MethodGet, "/api/spaces/usage", nil, nil)
+		if status != http.StatusOK {
+			t.Fatalf("usage status=%d: %s", status, body)
+		}
+		var items []struct {
+			SpaceID, UsedBytes                                   int64
+			FileBytes, TrashBytes, ReservedBytes, AvailableBytes *int64
+		}
+		must(t, json.Unmarshal(body, &items))
+		for _, item := range items {
+			if item.SpaceID == sp.ID && item.UsedBytes == files+trash &&
+				item.FileBytes != nil && *item.FileBytes == files &&
+				item.TrashBytes != nil && *item.TrashBytes == trash &&
+				item.ReservedBytes != nil && *item.ReservedBytes == reserved &&
+				item.AvailableBytes != nil && *item.AvailableBytes == available {
+				return
+			}
+		}
+		t.Fatalf("usage for %s: want files=%d, trash=%d, reserved=%d, available=%d; got %s",
+			sp.SpaceName, files, trash, reserved, available, body)
+	}
+
+	t.Run("Browser publication and trash mutations update the usage breakdown", func(t *testing.T) {
+		sp := newSpace(t, "Browser", 12, map[string]string{"dir/nested.txt": "seed"})
+		expectUsage(t, sp, 4, 0, 0, 8)
+		session := beginSession(t, sp, 5, http.StatusOK)
+		expectUsage(t, sp, 4, 0, 5, 3)
+		requireResponse := func(method, path string, data io.Reader, headers map[string]string) []byte {
+			t.Helper()
+			status, body := request(t, method, path, data, headers)
+			if status != http.StatusOK {
+				t.Fatalf("%s %s status=%d: %s", method, path, status, body)
+			}
+			return body
+		}
+		requireResponse(http.MethodPatch, session, strings.NewReader("hello"), map[string]string{"Upload-Offset": "0"})
+		requireResponse(http.MethodPost, session, nil, nil)
+		assertProtocolFile(t, sp.SpacePath, "browser.txt", "hello")
+		expectUsage(t, sp, 9, 0, 0, 3)
+
+		base := fmt.Sprintf("/api/spaces/%d/files/", sp.ID)
+		deleted := requireResponse(http.MethodPost, base+"delete", strings.NewReader(`{"path":"dir"}`), nil)
+		var item struct{ TrashItemID int64 }
+		must(t, json.Unmarshal(deleted, &item))
+		expectUsage(t, sp, 5, 4, 0, 3)
+		requireResponse(http.MethodPost, base+"trash-restore", strings.NewReader(fmt.Sprintf(`{"ids":[%d]}`, item.TrashItemID)), nil)
+		assertProtocolFile(t, sp.SpacePath, "dir/nested.txt", "seed")
+		expectUsage(t, sp, 9, 0, 0, 3)
+		requireResponse(http.MethodPost, base+"delete", strings.NewReader(`{"path":"dir"}`), nil)
+		requireResponse(http.MethodPost, base+"trash-empty", strings.NewReader("{}"), nil)
+		expectUsage(t, sp, 5, 0, 0, 7)
+	})
+
 	t.Run("FTP shares a browser reservation and preserves failed appends", func(t *testing.T) {
 		sp := newSpace(t, "FTP", 12, map[string]string{"seed.txt": "seed"})
 		session := beginSession(t, sp, 5, http.StatusOK)
+		expectUsage(t, sp, 4, 0, 5, 3)
 		defer func() {
 			if session != "" {
 				request(t, http.MethodDelete, session, nil, nil)
@@ -177,13 +233,16 @@ func TestProtocolClientsQuota(t *testing.T) {
 			t.Fatalf("expected FTP storage error 552, got %v", err)
 		}
 		assertProtocolFile(t, sp.SpacePath, "seed.txt", "seABxyz")
+		expectUsage(t, sp, 7, 0, 5, 0)
 		status, body := request(t, http.MethodDelete, session, nil, nil)
 		if status != http.StatusNoContent {
 			t.Fatalf("cancel browser reservation status=%d: %s", status, body)
 		}
 		session = ""
+		expectUsage(t, sp, 7, 0, 0, 5)
 		must(t, conn.Append("/FTP/seed.txt", strings.NewReader("!")))
 		assertProtocolFile(t, sp.SpacePath, "seed.txt", "seABxyz!")
+		expectUsage(t, sp, 8, 0, 0, 4)
 		assertProtocolStagesClean(t, db, sp.SpacePath)
 	})
 	t.Run("FTP data reset aborts the staged overwrite", func(t *testing.T) {
@@ -194,6 +253,7 @@ func TestProtocolClientsQuota(t *testing.T) {
 		_, err := data.Write([]byte("unfinished"))
 		must(t, err)
 		awaitProtocolStage(t, sp.SpacePath)
+		expectUsage(t, sp, 3, 0, 7, 2)
 		must(t, data.(*net.TCPConn).SetLinger(0))
 		must(t, data.Close())
 		code, _, err := control.ReadResponse(0)
@@ -203,6 +263,7 @@ func TestProtocolClientsQuota(t *testing.T) {
 		}
 		assertProtocolFile(t, sp.SpacePath, "active.bin", "old")
 		assertProtocolStagesClean(t, db, sp.SpacePath)
+		expectUsage(t, sp, 3, 0, 0, 9)
 	})
 
 	t.Run("SFTP reserves sparse writes and discards failed or stale stages", func(t *testing.T) {
@@ -217,6 +278,7 @@ func TestProtocolClientsQuota(t *testing.T) {
 		if stat.Size() != 8 {
 			t.Fatalf("sparse staged size=%d", stat.Size())
 		}
+		expectUsage(t, sp, 4, 0, 8, 0)
 		beginSession(t, sp, 1, http.StatusInsufficientStorage)
 		if err := file.Truncate(9); err == nil {
 			t.Fatal("over-quota ftruncate succeeded")
@@ -225,6 +287,7 @@ func TestProtocolClientsQuota(t *testing.T) {
 			t.Fatal("failed handle close succeeded")
 		}
 		assertMissingProtocolFile(t, sp.SpacePath, "sparse.txt")
+		expectUsage(t, sp, 4, 0, 0, 8)
 
 		file, err = conn.OpenFile("/SFTP/seed.txt", os.O_RDWR)
 		must(t, err)
@@ -232,6 +295,7 @@ func TestProtocolClientsQuota(t *testing.T) {
 		must(t, file.Truncate(3))
 		must(t, file.Close())
 		assertProtocolFile(t, sp.SpacePath, "seed.txt", "see")
+		expectUsage(t, sp, 3, 0, 0, 9)
 		first, err := conn.OpenFile("/SFTP/seed.txt", os.O_WRONLY|os.O_TRUNC)
 		must(t, err)
 		second, err := conn.OpenFile("/SFTP/seed.txt", os.O_WRONLY|os.O_TRUNC)
@@ -246,6 +310,30 @@ func TestProtocolClientsQuota(t *testing.T) {
 		}
 		assertProtocolFile(t, sp.SpacePath, "seed.txt", "one")
 		assertProtocolStagesClean(t, db, sp.SpacePath)
+	})
+
+	t.Run("SFTP staged data is excluded when a directory has alternate casing", func(t *testing.T) {
+		sp := newSpace(t, "CaseUsage", 8, map[string]string{"Media/seed.txt": "seed"})
+		if _, err := os.Stat(filepath.Join(sp.SpacePath, "media")); errors.Is(err, os.ErrNotExist) {
+			t.Skip("case-sensitive filesystem")
+		} else {
+			must(t, err)
+		}
+		_, conn := dialSSH(t)
+		file, err := conn.Create("/CaseUsage/media/incoming.txt")
+		must(t, err)
+		defer file.Close()
+		_, err = file.Write([]byte("data"))
+		must(t, err)
+		path := fmt.Sprintf("/api/spaces/%d/quota", sp.ID)
+		status, body := request(t, http.MethodPatch, path, strings.NewReader(`{"quotaBytes":8}`), nil)
+		if status != http.StatusOK {
+			t.Fatalf("quota refresh status=%d: %s", status, body)
+		}
+		expectUsage(t, sp, 4, 0, 4, 0)
+		must(t, file.Close())
+		assertProtocolFile(t, sp.SpacePath, "Media/incoming.txt", "data")
+		expectUsage(t, sp, 8, 0, 0, 0)
 	})
 
 	t.Run("SFTP disconnect and live quota changes", func(t *testing.T) {
@@ -321,15 +409,25 @@ func TestProtocolClientsQuota(t *testing.T) {
 			}
 			done <- err
 		}()
-		_, err = write.Write([]byte("xyz"))
+		limit = 16
+		_, err = spaces.UpdateSpaceQuota(ctx, sp.ID, &limit)
+		must(t, err)
+		_, err = write.Write([]byte("abcde"))
 		must(t, err)
 		awaitProtocolStage(t, filepath.Join(sp.SpacePath, "dst"))
+		expectUsage(t, sp, 14, 0, 1, 1)
 		must(t, write.CloseWithError(errors.New("test aborted PUT body")))
 		if err := <-done; err == nil {
 			t.Fatal("interrupted body completed successfully")
 		}
 		assertProtocolStagesClean(t, db, sp.SpacePath)
 		assertProtocolFile(t, sp.SpacePath, "dst/a.txt", "1234")
+		expectUsage(t, sp, 14, 0, 0, 2)
+		status, body = request(t, http.MethodPut, "/dav/DAV/dst/a.txt", strings.NewReader("123456"), nil)
+		if status != http.StatusCreated {
+			t.Fatalf("PUT status=%d: %s", status, body)
+		}
+		expectUsage(t, sp, 16, 0, 0, 0)
 	})
 
 	t.Run("DAV COPY honors native directory creation permissions", func(t *testing.T) {

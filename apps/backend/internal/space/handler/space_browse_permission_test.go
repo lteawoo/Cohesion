@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/auth"
@@ -136,5 +137,56 @@ func TestSpaceUsageRetainsAvailableSpaces(t *testing.T) {
 	}
 	if len(entries) != 2 || entries[0].UsedBytes != 2 || entries[0].Unavailable || !entries[1].Unavailable {
 		t.Fatalf("usage: %+v", entries)
+	}
+	unlimited, offline := entries[0], entries[1]
+	if unlimited.QuotaBytes != nil || unlimited.AvailableBytes != nil ||
+		unlimited.FileBytes == nil || *unlimited.FileBytes != 2 ||
+		unlimited.TrashBytes == nil || *unlimited.TrashBytes != 0 ||
+		unlimited.ReservedBytes == nil || *unlimited.ReservedBytes != 0 {
+		t.Fatalf("unlimited usage: %s", rec.Body.String())
+	}
+	if offline.FileBytes != nil || offline.TrashBytes != nil || offline.ReservedBytes != nil || offline.AvailableBytes != nil {
+		t.Fatalf("offline usage must be unknown: %s", rec.Body.String())
+	}
+	if _, err := time.Parse(http.TimeFormat, unlimited.ScannedAt); err != nil {
+		t.Fatalf("legacy scannedAt format changed: %v", err)
+	}
+
+	access := &fakeSpaceAccessService{allowed: false}
+	h.accountService = access
+	rec = httptest.NewRecorder()
+	if err := h.handleSpaceUsage(rec, req); err != nil {
+		t.Fatal(err)
+	}
+	if !access.called || access.gotPermissionReq != account.PermissionRead || rec.Body.String() != "[]\n" {
+		t.Fatalf("usage leaked to an account without access: %s", rec.Body.String())
+	}
+}
+
+func TestSpaceUsageReflectsQuotaLoweredDuringReservation(t *testing.T) {
+	root := t.TempDir()
+	trash := filepath.Join(root, space.TrashDirectoryName, "deleted-folder")
+	if err := os.MkdirAll(trash, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(trash, "file"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	limit := int64(10)
+	sp := &space.Space{ID: 1, SpaceName: "Limited", SpacePath: root, QuotaBytes: &limit}
+	h := NewHandler(space.NewService(&fakeQuotaSpaceStore{spacesByID: map[int64]*space.Space{1: sp}}), nil, nil)
+	ctx := t.Context()
+	if err := h.quotaService.ReserveProtocolWrite(ctx, sp.ID, "in-progress", 2); err != nil {
+		t.Fatal(err)
+	}
+	limit = 4
+	usage, err := h.readSpaceUsage(ctx, sp.ID)
+	if err != nil || usage.UsedBytes != 3 || usage.OverQuota || *usage.AvailableBytes != 0 || *usage.ReservedBytes != 2 || *usage.TrashBytes != 3 {
+		t.Fatalf("after limit drop below reservation: %+v %v", usage, err)
+	}
+	limit = 0
+	usage, err = h.readSpaceUsage(ctx, sp.ID)
+	if err != nil || !usage.OverQuota || *usage.AvailableBytes != 0 {
+		t.Fatalf("after limit drop below committed bytes: %+v %v", usage, err)
 	}
 }

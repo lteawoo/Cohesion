@@ -155,7 +155,6 @@ vi.mock('antd', () => {
         ))}
       </select>
     ),
-    Progress: ({ percent }: { percent: number }) => <progress value={percent} max={100} />,
     Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     Table: ({
       columns,
@@ -264,6 +263,7 @@ describe('SpaceSettings', () => {
     vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([{ ...usageItem, quotaBytes: 4096 }]));
     const view = renderSection();
     const user = userEvent.setup();
+    await user.click(await view.findByText('spaceSettings.editSpace'));
     const nameInput = await view.findByPlaceholderText('spaceSettings.spaceNamePlaceholder');
     await user.clear(nameInput);
     await user.type(nameInput, 'Renamed');
@@ -272,10 +272,16 @@ describe('SpaceSettings', () => {
     expect(apiFetch).not.toHaveBeenCalledWith('/api/spaces/1/quota', expect.anything());
   });
 
-  it('renders an editable table for writable users', async () => {
+  it('discloses the space editor for writable users', async () => {
     vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([usageItem]));
 
     const view = renderSection();
+    const user = userEvent.setup();
+    const edit = await view.findByText('spaceSettings.editSpace');
+    const disclosure = edit.closest('details');
+    expect(disclosure?.open).toBe(false);
+    await user.click(edit);
+    expect(disclosure?.open).toBe(true);
 
     const nameInput = await view.findByPlaceholderText('spaceSettings.spaceNamePlaceholder') as HTMLInputElement;
     expect(nameInput.value).toBe('Alpha');
@@ -285,7 +291,7 @@ describe('SpaceSettings', () => {
     expect(view.getByRole('button', { name: 'spaceSettings.deleteSpaceAction' })).toBeTruthy();
   });
 
-  it('saves changed name and quota from the same row', async () => {
+  it('saves changed name and quota from the same space editor', async () => {
     vi.mocked(apiFetch).mockImplementation(async (input: string | URL | Request) => {
       if (input === '/api/spaces/1/quota') {
         return jsonResponse({ id: 1, quotaBytes: 3 * 1024 * 1024 });
@@ -296,6 +302,7 @@ describe('SpaceSettings', () => {
     const user = userEvent.setup();
     const view = renderSection();
 
+    await user.click(await view.findByText('spaceSettings.editSpace'));
     const nameInput = await view.findByPlaceholderText('spaceSettings.spaceNamePlaceholder');
     const quotaInput = view.getByDisplayValue('2') as HTMLInputElement;
 
@@ -325,6 +332,7 @@ describe('SpaceSettings', () => {
     const user = userEvent.setup();
     const view = renderSection();
 
+    await user.click(await view.findByText('spaceSettings.editSpace'));
     await view.findByRole('button', { name: 'spaceSettings.deleteSpaceAction' });
     await user.click(view.getByRole('button', { name: 'spaceSettings.deleteSpaceAction' }));
 
@@ -349,6 +357,45 @@ describe('SpaceSettings', () => {
     expect(view.queryByPlaceholderText('spaceSettings.spaceNamePlaceholder')).toBeNull();
     expect(view.queryByRole('button', { name: 'spaceSettings.saveAction' })).toBeNull();
     expect(view.queryByRole('button', { name: 'spaceSettings.deleteSpaceAction' })).toBeNull();
+  });
+
+  it('shows the measured file, trash, reservation and available bytes', async () => {
+    const mib = 1024 * 1024;
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([{
+      ...usageItem, fileBytes: 768 * 1024, trashBytes: 256 * 1024, reservedBytes: 128 * 1024, availableBytes: 896 * 1024,
+    }]));
+    const view = renderSection();
+    expect(await view.findByText('spaceSettings.availableUpload')).toBeTruthy();
+    expect(view.getByText('spaceSettings.fileUsage').nextElementSibling?.textContent).toBe('768 KB');
+    expect(view.getByText('spaceSettings.trashUsage').nextElementSibling?.textContent).toBe('256 KB');
+    expect(view.getByText('spaceSettings.reservedUsage').nextElementSibling?.textContent).toBe('128 KB');
+    expect(view.getByText('spaceSettings.availableUpload').nextElementSibling?.textContent).toBe('896 KB');
+    expect(view.queryByText('spaceSettings.quotaReached')).toBeNull();
+
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([{
+      ...usageItem, fileBytes: mib, trashBytes: 0, reservedBytes: mib, availableBytes: 0,
+    }]));
+    const user = userEvent.setup();
+    await user.click(view.getByRole('button', { name: 'spaceSettings.refresh' }));
+    expect(await view.findByText('spaceSettings.quotaReached')).toBeTruthy();
+    expect(view.getByText('spaceSettings.availableUpload').nextElementSibling?.textContent).toBe('0 B');
+  });
+
+  it('distinguishes unlimited, offline, over-limit and legacy entries', async () => {
+    h.permissionsState.permissions = ['space.read'];
+    const mib = 1024 * 1024;
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([
+      { ...usageItem, spaceName: 'Unlimited', quotaBytes: undefined, fileBytes: mib, trashBytes: 0, reservedBytes: 0, availableBytes: null },
+      { ...usageItem, spaceId: 2, spaceName: 'Offline', unavailable: true, availableBytes: null },
+      { ...usageItem, spaceId: 3, spaceName: 'Over limit', quotaBytes: mib, fileBytes: mib, trashBytes: 0, reservedBytes: 1, availableBytes: 0 },
+      { ...usageItem, spaceId: 4, spaceName: 'Legacy' },
+    ]));
+    const view = renderSection();
+    expect(await view.findByText('spaceSettings.usageUnavailable')).toBeTruthy();
+    expect(view.getByText('spaceSettings.unlimited')).toBeTruthy();
+    expect(view.getByText('spaceSettings.overQuotaTag')).toBeTruthy();
+    expect(view.getByText('spaceSettings.columnUsage').nextElementSibling?.textContent).toBe('1 MB');
+    expect(view.queryByText('spaceSettings.quotaReached')).toBeNull();
   });
 
   it('renders a read-only membership table for account readers', async () => {
