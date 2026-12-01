@@ -4,4 +4,4 @@ package fsops
 
 import "errors"
 
-func renameNoReplace(uintptr, string, uintptr, string) error { return errors.ErrUnsupported }
+func renameEntry(uintptr, string, uintptr, string, bool) error { return errors.ErrUnsupported }

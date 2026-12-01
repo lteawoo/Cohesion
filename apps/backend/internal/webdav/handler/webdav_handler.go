@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/webdav"
 )
 
@@ -63,6 +64,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) *web.Error {
 
 	// spaceName이 없으면 루트 핸들러로 위임 (Space 목록 표시)
 	if spaceName == "" {
+		if r.Method != "PROPFIND" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			return &web.Error{Code: http.StatusForbidden, Message: "Forbidden"}
+		}
 		h.webDavService.GetRootHandler().ServeHTTP(w, r.WithContext(ctx))
 		return nil
 	}
@@ -77,7 +81,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) *web.Error {
 	}
 
 	required := requiredPermissionForMethod(r.Method)
-	allowed, err := h.accountService.CanAccessSpaceByID(ctx, username, spaceObj.ID, required)
+	allowed, err := protocolfs.Allowed(ctx, h.accountService, username, spaceObj.ID, required)
 	if err != nil {
 		return &web.Error{
 			Code:    http.StatusInternalServerError,

@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/net/webdav"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -21,16 +22,19 @@ type Service struct {
 	lockSystems    map[string]webdav.LockSystem
 	mu             sync.Mutex
 	rootHandler    http.Handler
+	fs             *SpaceFS
 }
 
 func NewService(spaceService *space.Service, accountService *account.Service) *Service {
+	rootFS := &SpaceFS{Spaces: protocolfs.Spaces{Service: spaceService, Accounts: accountService}}
 	return &Service{
+		fs:             rootFS,
 		spaceService:   spaceService,
 		accountService: accountService,
 		lockSystems:    make(map[string]webdav.LockSystem),
 		rootHandler: &webdav.Handler{
 			Prefix:     "/dav",
-			FileSystem: NewSpaceFS(spaceService, accountService),
+			FileSystem: rootFS,
 			LockSystem: webdav.NewMemLS(),
 			Logger: func(r *http.Request, err error) {
 				if err != nil {
@@ -40,6 +44,8 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 		},
 	}
 }
+
+func (s *Service) SetIndex(index protocolfs.Index) { s.fs.Index = index }
 
 func (s *Service) GetRootHandler() http.Handler {
 	return s.rootHandler
@@ -61,16 +67,23 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 	ls := s.getLockSystem(spaceName)
 
 	// WebDAV 핸들러 생성
-	return &webdav.Handler{
-		Prefix:     "/dav/" + spaceName,
-		FileSystem: webdav.Dir(spaceObj.SpacePath),
+	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName}
+	handler := &webdav.Handler{
+		Prefix:     "/dav",
+		FileSystem: fs,
 		LockSystem: ls,
 		Logger: func(r *http.Request, err error) {
 			if err != nil {
 				log.Error().Err(err).Msgf("WebDAV error: %s %s", r.Method, r.URL.Path)
 			}
 		},
-	}, nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "MOVE" && r.Header.Get("Overwrite") == "T" {
+			r = r.WithContext(context.WithValue(r.Context(), overwriteMoveKey, true))
+		}
+		handler.ServeHTTP(w, r)
+	}), nil
 }
 
 /*

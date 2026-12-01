@@ -34,6 +34,10 @@ jobs:
         working-directory: apps/backend
         run: go test ./cmd/updater ./internal/system ./internal/platform/atomicfile
 
+      - name: Test rooted file operations and protocol clients on Windows
+        working-directory: apps/backend
+        run: go test -count=1 -run 'TestRenameThroughDirectories|TestResolveSpacePath|TestProtocolClients' ./internal/platform/fsops ./internal/protocolfs .
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -3,175 +3,138 @@ package webdav
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"golang.org/x/net/webdav"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
 
 // SpaceFS는 WebDAV FileSystem 인터페이스를 구현하여
 // 루트에서 모든 Space를 가상 디렉토리로 노출한다.
 type SpaceFS struct {
-	spaceService   *space.Service
-	accountService *account.Service
+	protocolfs.Spaces
+	scope string
 }
 
 func NewSpaceFS(spaceService *space.Service, accountService *account.Service) webdav.FileSystem {
-	return &SpaceFS{
-		spaceService:   spaceService,
-		accountService: accountService,
-	}
+	return &SpaceFS{Spaces: protocolfs.Spaces{Service: spaceService, Accounts: accountService}}
 }
 
-// parsePath는 WebDAV 경로에서 spaceName과 나머지 경로를 분리한다.
-// "/" → ("", "")
-// "/myspace" → ("myspace", "/")
-// "/myspace/folder/file.txt" → ("myspace", "/folder/file.txt")
-func parsePath(name string) (spaceName, remainder string) {
-	name = strings.TrimPrefix(name, "/")
-	if name == "" {
-		return "", ""
+func (sfs *SpaceFS) entry(ctx context.Context, name string, permission account.Permission) (*protocolfs.Entry, error) {
+	sp, _, _ := protocolfs.SplitPath(name)
+	if sp == "" || (sfs.scope != "" && sp != sfs.scope) {
+		return nil, os.ErrPermission
 	}
-
-	parts := strings.SplitN(name, "/", 2)
-	spaceName = parts[0]
-	if len(parts) > 1 {
-		remainder = "/" + parts[1]
-	} else {
-		remainder = "/"
+	username, ok := UsernameFromContext(ctx)
+	if !ok {
+		return nil, os.ErrPermission
 	}
-	return spaceName, remainder
-}
-
-// resolveRealPath는 spaceName과 나머지 경로를 실제 OS 경로로 변환한다.
-func (sfs *SpaceFS) resolveRealPath(ctx context.Context, spaceName, remainder string) (string, error) {
-	sp, err := sfs.spaceService.GetSpaceByName(ctx, spaceName)
-	if err != nil {
-		return "", os.ErrNotExist
-	}
-
-	realPath := filepath.Join(sp.SpacePath, filepath.FromSlash(remainder))
-	realPath = filepath.Clean(realPath)
-
-	// Space 경로 밖으로 나가는 것 방지
-	if !isPathWithinSpace(realPath, sp.SpacePath) {
-		return "", os.ErrPermission
-	}
-
-	return realPath, nil
+	return sfs.Spaces.Entry(ctx, username, name, permission)
 }
 
 func (sfs *SpaceFS) Mkdir(ctx context.Context, name string, perm os.FileMode) error {
-	spaceName, remainder := parsePath(name)
-	if spaceName == "" {
-		return os.ErrPermission
-	}
-
-	realPath, err := sfs.resolveRealPath(ctx, spaceName, remainder)
+	e, err := sfs.entry(ctx, name, account.PermissionWrite)
 	if err != nil {
 		return err
 	}
-
-	return os.Mkdir(realPath, perm)
+	defer e.Close()
+	return e.Mkdir(perm)
 }
-
 func (sfs *SpaceFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
-	spaceName, remainder := parsePath(name)
-
-	// 루트: 가상 디렉토리 (Space 목록)
-	if spaceName == "" {
-		if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC) != 0 {
+	write := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0
+	sp, _, _ := protocolfs.SplitPath(name)
+	if sp == "" {
+		if write || sfs.scope != "" {
 			return nil, os.ErrPermission
 		}
-		return &spaceRootDir{
-			spaceService:   sfs.spaceService,
-			accountService: sfs.accountService,
-			ctx:            ctx,
-		}, nil
+		return &spaceRootDir{spaceService: sfs.Spaces.Service, accountService: sfs.Accounts, ctx: ctx}, nil
 	}
-
-	// Space 루트: 실제 디렉토리를 열되, 이름은 Space 이름으로 표시
-	realPath, err := sfs.resolveRealPath(ctx, spaceName, remainder)
+	required := account.PermissionRead
+	if write {
+		required = account.PermissionWrite
+	}
+	e, err := sfs.entry(ctx, name, required)
 	if err != nil {
 		return nil, err
 	}
-
-	f, err := os.OpenFile(realPath, flag, perm)
+	defer e.Close()
+	if write && e.Name == "." {
+		return nil, os.ErrPermission
+	}
+	file, err := e.Open(flag, perm)
 	if err != nil {
 		return nil, err
 	}
-
-	// Space 루트 디렉토리인 경우, Stat에서 Space 이름을 반환하도록 래핑
-	if remainder == "/" {
-		return &spaceNamedFile{File: f, name: spaceName}, nil
+	wrapped := &protocolfs.File{File: file}
+	if write {
+		wrapped.AfterClose = e.Changed
 	}
-
-	return f, nil
+	if e.Name == "." {
+		return &spaceNamedFile{File: wrapped, name: sp}, nil
+	}
+	return wrapped, nil
 }
+
+const overwriteMoveKey contextKey = "webdav-overwrite-move"
 
 func (sfs *SpaceFS) RemoveAll(ctx context.Context, name string) error {
-	spaceName, remainder := parsePath(name)
-	if spaceName == "" || remainder == "/" {
+	e, err := sfs.entry(ctx, name, account.PermissionWrite)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	if overwrite, _ := ctx.Value(overwriteMoveKey).(bool); overwrite {
+		// x/net/webdav asks for a destination DELETE before MOVE. The following
+		// Rename must atomically replace it so a failed or repeated MOVE preserves it.
+		if e.Name == "." {
+			return os.ErrPermission
+		}
+		return nil
+	}
+	return e.Delete(false, true)
+}
+func (sfs *SpaceFS) Rename(ctx context.Context, from, to string) error {
+	src, _, _ := protocolfs.SplitPath(from)
+	dst, _, _ := protocolfs.SplitPath(to)
+	if src == "" || src != dst || (sfs.scope != "" && src != sfs.scope) {
 		return os.ErrPermission
 	}
-
-	realPath, err := sfs.resolveRealPath(ctx, spaceName, remainder)
-	if err != nil {
-		return err
-	}
-
-	return os.RemoveAll(realPath)
-}
-
-func (sfs *SpaceFS) Rename(ctx context.Context, oldName, newName string) error {
-	oldSpace, oldRem := parsePath(oldName)
-	newSpace, newRem := parsePath(newName)
-
-	if oldSpace == "" || newSpace == "" || oldRem == "/" || newRem == "/" {
+	user, ok := UsernameFromContext(ctx)
+	if !ok {
 		return os.ErrPermission
 	}
-
-	oldPath, err := sfs.resolveRealPath(ctx, oldSpace, oldRem)
-	if err != nil {
-		return err
+	overwrite, _ := ctx.Value(overwriteMoveKey).(bool)
+	policy := protocolfs.KeepDestination
+	if overwrite {
+		policy = protocolfs.ReplaceCollection
 	}
-
-	newPath, err := sfs.resolveRealPath(ctx, newSpace, newRem)
-	if err != nil {
-		return err
-	}
-
-	return os.Rename(oldPath, newPath)
+	return sfs.Spaces.Rename(ctx, user, from, to, policy)
 }
-
 func (sfs *SpaceFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
-	spaceName, remainder := parsePath(name)
-
-	// 루트
-	if spaceName == "" {
+	sp, _, _ := protocolfs.SplitPath(name)
+	if sp == "" {
+		if sfs.scope != "" {
+			return nil, os.ErrPermission
+		}
 		return &virtualDirInfo{name: "/", modTime: time.Now()}, nil
 	}
-
-	realPath, err := sfs.resolveRealPath(ctx, spaceName, remainder)
+	e, err := sfs.entry(ctx, name, account.PermissionRead)
 	if err != nil {
 		return nil, err
 	}
-
-	fi, err := os.Stat(realPath)
+	defer e.Close()
+	fi, err := e.Stat()
 	if err != nil {
 		return nil, err
 	}
-
-	// Space 루트 디렉토리인 경우, 이름을 Space 이름으로 표시
-	if remainder == "/" {
-		return &virtualDirInfo{name: spaceName, modTime: fi.ModTime()}, nil
+	if e.Name == "." {
+		return &virtualDirInfo{name: sp, modTime: fi.ModTime()}, nil
 	}
-
 	return fi, nil
 }
 
@@ -219,7 +182,7 @@ func (d *spaceRootDir) Readdir(count int) ([]fs.FileInfo, error) {
 
 		d.entries = make([]os.FileInfo, 0, len(spaces))
 		for _, sp := range spaces {
-			allowed, err := d.accountService.CanAccessSpaceByID(d.ctx, username, sp.ID, account.PermissionRead)
+			allowed, err := protocolfs.Allowed(d.ctx, d.accountService, username, sp.ID, account.PermissionRead)
 			if err != nil {
 				return nil, err
 			}
@@ -248,7 +211,9 @@ func (d *spaceRootDir) Readdir(count int) ([]fs.FileInfo, error) {
 	d.pos = end
 
 	if d.pos >= len(d.entries) {
-		return entries, fmt.Errorf("EOF")
+		if len(entries) == 0 {
+			return entries, io.EOF
+		}
 	}
 	return entries, nil
 }
@@ -256,7 +221,7 @@ func (d *spaceRootDir) Readdir(count int) ([]fs.FileInfo, error) {
 // --- Space 이름으로 표시되는 파일 래퍼 ---
 
 type spaceNamedFile struct {
-	*os.File
+	*protocolfs.File
 	name string
 }
 
@@ -285,15 +250,3 @@ func (i *virtualDirInfo) Mode() fs.FileMode  { return os.ModeDir | 0555 }
 func (i *virtualDirInfo) ModTime() time.Time { return i.modTime }
 func (i *virtualDirInfo) IsDir() bool        { return true }
 func (i *virtualDirInfo) Sys() interface{}   { return nil }
-
-func isPathWithinSpace(pathValue, spacePath string) bool {
-	cleanPath := filepath.Clean(pathValue)
-	cleanSpace := filepath.Clean(spacePath)
-
-	rel, err := filepath.Rel(cleanSpace, cleanPath)
-	if err != nil {
-		return false
-	}
-
-	return rel == "." || !strings.HasPrefix(rel, "..")
-}

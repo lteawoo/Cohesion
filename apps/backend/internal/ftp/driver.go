@@ -3,435 +3,137 @@ package ftp
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path"
-	"path/filepath"
-	"strings"
 	"time"
 
-	goftp "github.com/goftp/server"
+	"github.com/spf13/afero"
 	"taeu.kr/cohesion/internal/account"
-	"taeu.kr/cohesion/internal/space"
+	"taeu.kr/cohesion/internal/protocolfs"
 )
 
-type driverFactory struct {
-	spaceService   *space.Service
-	accountService *account.Service
-}
-
-func (f *driverFactory) NewDriver() (goftp.Driver, error) {
-	return &spaceDriver{
-		spaceService:   f.spaceService,
-		accountService: f.accountService,
-		perm:           goftp.NewSimplePerm("cohesion", "cohesion"),
-	}, nil
-}
-
 type spaceDriver struct {
-	spaceService   *space.Service
-	accountService *account.Service
-	perm           goftp.Perm
-	conn           *goftp.Conn
+	spaces   protocolfs.Spaces
+	username string
 }
 
-func (d *spaceDriver) Init(conn *goftp.Conn) {
-	d.conn = conn
+func (d *spaceDriver) entry(name string, permission account.Permission) (*protocolfs.Entry, error) {
+	return d.spaces.Entry(context.Background(), d.username, protocolfs.NormalizePath(name), permission)
 }
 
-func (d *spaceDriver) Stat(virtualPath string) (goftp.FileInfo, error) {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	if cleanPath == "/" {
-		return newVirtualDirInfo("/", "cohesion", "cohesion", time.Now()), nil
+func (d *spaceDriver) Stat(name string) (os.FileInfo, error) {
+	if protocolfs.NormalizePath(name) == "/" {
+		return &staticDirInfo{name: "/", modTime: time.Now()}, nil
 	}
-
-	spaceObj, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionRead)
+	e, err := d.entry(name, account.PermissionRead)
 	if err != nil {
 		return nil, err
 	}
-
-	info, err := os.Stat(absPath)
+	defer e.Close()
+	info, err := e.Stat()
 	if err != nil {
 		return nil, err
 	}
-
-	name := info.Name()
-	if relPath == "" {
-		name = spaceObj.SpaceName
+	if e.Name == "." {
+		return &staticDirInfo{name: e.Space.SpaceName, modTime: info.ModTime()}, nil
 	}
-	return d.wrapFileInfo(cleanPath, info, name)
+	return info, nil
 }
 
-func (d *spaceDriver) ChangeDir(virtualPath string) error {
-	fileInfo, err := d.Stat(virtualPath)
-	if err != nil {
-		return err
-	}
-	if !fileInfo.IsDir() {
-		return errors.New("not a directory")
-	}
-	return nil
-}
-
-func (d *spaceDriver) ListDir(virtualPath string, callback func(goftp.FileInfo) error) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	if cleanPath == "/" {
-		return d.listAccessibleSpaces(callback)
-	}
-
-	_, absPath, _, err := d.resolvePath(cleanPath, account.PermissionRead)
-	if err != nil {
-		return err
-	}
-
-	entries, err := os.ReadDir(absPath)
-	if err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		info, err := entry.Info()
+func (d *spaceDriver) ReadDir(name string) ([]os.FileInfo, error) {
+	if protocolfs.NormalizePath(name) == "/" {
+		ctx := context.Background()
+		spaces, err := d.spaces.Service.GetAllSpaces(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		entryVirtual := path.Join(cleanPath, entry.Name())
-		wrapped, err := d.wrapFileInfo(entryVirtual, info, info.Name())
-		if err != nil {
-			return err
+		var list []os.FileInfo
+		for _, sp := range spaces {
+			visible, err := protocolfs.Allowed(ctx, d.spaces.Accounts, d.username, sp.ID, account.PermissionRead)
+			if err != nil {
+				return nil, err
+			}
+			if visible {
+				list = append(list, &staticDirInfo{name: sp.SpaceName, modTime: sp.CreatedAt})
+			}
 		}
-		if err := callback(wrapped); err != nil {
-			return err
-		}
+		return list, nil
 	}
-
-	return nil
-}
-
-func (d *spaceDriver) DeleteDir(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	if cleanPath == "/" {
-		return os.ErrPermission
-	}
-
-	_, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" {
-		return os.ErrPermission
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errors.New("not a directory")
-	}
-
-	return os.Remove(absPath)
-}
-
-func (d *spaceDriver) DeleteFile(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	_, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" {
-		return os.ErrPermission
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return errors.New("not a file")
-	}
-
-	return os.Remove(absPath)
-}
-
-func (d *spaceDriver) Rename(fromPath string, toPath string) error {
-	fromClean := normalizeVirtualPath(fromPath)
-	toClean := normalizeVirtualPath(toPath)
-
-	fromSpace, fromRel, err := splitVirtualPath(fromClean)
-	if err != nil {
-		return err
-	}
-	toSpace, toRel, err := splitVirtualPath(toClean)
-	if err != nil {
-		return err
-	}
-	if fromSpace != toSpace || fromRel == "" || toRel == "" {
-		return os.ErrPermission
-	}
-
-	if _, err := d.resolveSpaceByName(fromSpace, account.PermissionWrite); err != nil {
-		return err
-	}
-	spaceObj, err := d.resolveSpaceByName(toSpace, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-
-	absFrom := filepath.Join(spaceObj.SpacePath, filepath.FromSlash(fromRel))
-	absTo := filepath.Join(spaceObj.SpacePath, filepath.FromSlash(toRel))
-	if !isPathWithinSpace(absFrom, spaceObj.SpacePath) || !isPathWithinSpace(absTo, spaceObj.SpacePath) {
-		return os.ErrPermission
-	}
-
-	return os.Rename(absFrom, absTo)
-}
-
-func (d *spaceDriver) MakeDir(virtualPath string) error {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	spaceObj, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return err
-	}
-	if relPath == "" || !isPathWithinSpace(absPath, spaceObj.SpacePath) {
-		return os.ErrPermission
-	}
-	return os.MkdirAll(absPath, 0755)
-}
-
-func (d *spaceDriver) GetFile(virtualPath string, offset int64) (int64, io.ReadCloser, error) {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	_, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionRead)
-	if err != nil {
-		return 0, nil, err
-	}
-	if relPath == "" {
-		return 0, nil, os.ErrPermission
-	}
-
-	file, err := os.Open(absPath)
-	if err != nil {
-		return 0, nil, err
-	}
-
-	info, err := file.Stat()
-	if err != nil {
-		file.Close()
-		return 0, nil, err
-	}
-	if info.IsDir() {
-		file.Close()
-		return 0, nil, errors.New("not a file")
-	}
-
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		file.Close()
-		return 0, nil, err
-	}
-
-	return info.Size(), file, nil
-}
-
-func (d *spaceDriver) PutFile(virtualPath string, data io.Reader, appendData bool) (int64, error) {
-	cleanPath := normalizeVirtualPath(virtualPath)
-	spaceObj, absPath, relPath, err := d.resolvePath(cleanPath, account.PermissionWrite)
-	if err != nil {
-		return 0, err
-	}
-	if relPath == "" {
-		return 0, os.ErrPermission
-	}
-
-	parent := filepath.Dir(absPath)
-	if !isPathWithinSpace(parent, spaceObj.SpacePath) {
-		return 0, os.ErrPermission
-	}
-	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
-		return 0, os.ErrNotExist
-	}
-
-	flags := os.O_CREATE | os.O_WRONLY
-	if appendData {
-		flags |= os.O_APPEND
-	} else {
-		flags |= os.O_TRUNC
-	}
-
-	file, err := os.OpenFile(absPath, flags, 0644)
-	if err != nil {
-		return 0, err
-	}
-	defer file.Close()
-
-	written, err := io.Copy(file, data)
-	if err != nil {
-		return 0, err
-	}
-	return written, nil
-}
-
-func (d *spaceDriver) listAccessibleSpaces(callback func(goftp.FileInfo) error) error {
-	spaces, err := d.spaceService.GetAllSpaces(context.Background())
-	if err != nil {
-		return err
-	}
-
-	username := d.username()
-	for _, sp := range spaces {
-		allowed, err := d.accountService.CanAccessSpaceByID(context.Background(), username, sp.ID, account.PermissionRead)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			continue
-		}
-
-		mod := time.Now()
-		if stat, err := os.Stat(sp.SpacePath); err == nil {
-			mod = stat.ModTime()
-		}
-		if err := callback(newVirtualDirInfo(sp.SpaceName, "cohesion", "cohesion", mod)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (d *spaceDriver) resolvePath(cleanPath string, required account.Permission) (*space.Space, string, string, error) {
-	spaceName, relPath, err := splitVirtualPath(cleanPath)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	spaceObj, err := d.resolveSpaceByName(spaceName, required)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	absPath := spaceObj.SpacePath
-	if relPath != "" {
-		absPath = filepath.Join(spaceObj.SpacePath, filepath.FromSlash(relPath))
-	}
-	if !isPathWithinSpace(absPath, spaceObj.SpacePath) {
-		return nil, "", "", os.ErrPermission
-	}
-	return spaceObj, absPath, relPath, nil
-}
-
-func (d *spaceDriver) resolveSpaceByName(spaceName string, required account.Permission) (*space.Space, error) {
-	spaceObj, err := d.spaceService.GetSpaceByName(context.Background(), spaceName)
-	if err != nil {
-		return nil, os.ErrNotExist
-	}
-
-	allowed, err := d.accountService.CanAccessSpaceByID(context.Background(), d.username(), spaceObj.ID, required)
+	e, err := d.entry(name, account.PermissionRead)
 	if err != nil {
 		return nil, err
 	}
-	if !allowed {
+	defer e.Close()
+	return e.List()
+}
+func (d *spaceDriver) OpenFile(name string, flags int, perm os.FileMode) (afero.File, error) {
+	required := account.PermissionRead
+	if flags&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0 {
+		required = account.PermissionWrite
+	}
+	e, err := d.entry(name, required)
+	if err != nil {
+		return nil, err
+	}
+	defer e.Close()
+	if e.Name == "." && required == account.PermissionWrite {
 		return nil, os.ErrPermission
 	}
-
-	return spaceObj, nil
-}
-
-func (d *spaceDriver) username() string {
-	if d.conn == nil {
-		return ""
-	}
-	return d.conn.LoginUser()
-}
-
-func (d *spaceDriver) wrapFileInfo(virtualPath string, info os.FileInfo, name string) (goftp.FileInfo, error) {
-	mode, err := d.perm.GetMode(virtualPath)
+	file, err := e.Open(flags, perm&0644)
 	if err != nil {
 		return nil, err
 	}
-	owner, err := d.perm.GetOwner(virtualPath)
-	if err != nil {
-		return nil, err
+	result := &protocolfs.File{File: file}
+	if required == account.PermissionWrite {
+		result.AfterClose = e.Changed
 	}
-	group, err := d.perm.GetGroup(virtualPath)
-	if err != nil {
-		return nil, err
-	}
-	if info.IsDir() {
-		mode |= os.ModeDir
-	}
-
-	return &virtualFileInfo{
-		FileInfo: info,
-		name:     name,
-		mode:     mode,
-		owner:    owner,
-		group:    group,
-	}, nil
+	return result, nil
+}
+func (d *spaceDriver) Open(name string) (afero.File, error) { return d.OpenFile(name, os.O_RDONLY, 0) }
+func (d *spaceDriver) Create(name string) (afero.File, error) {
+	return d.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 }
 
-func normalizeVirtualPath(p string) string {
-	p = strings.ReplaceAll(p, "\\", "/")
-	cleaned := path.Clean("/" + strings.TrimPrefix(p, "/"))
-	if cleaned == "." {
-		return "/"
-	}
-	return cleaned
+func (d *spaceDriver) Rename(from, to string) error {
+	return d.spaces.Rename(context.Background(), d.username, from, to, protocolfs.KeepDestination)
 }
-
-func splitVirtualPath(cleanPath string) (spaceName string, relativePath string, err error) {
-	if cleanPath == "/" {
-		return "", "", os.ErrPermission
+func (d *spaceDriver) Mkdir(name string, perm os.FileMode) error {
+	e, err := d.entry(name, account.PermissionWrite)
+	if err != nil {
+		return err
 	}
-
-	trimmed := strings.TrimPrefix(cleanPath, "/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) == 0 || parts[0] == "" {
-		return "", "", os.ErrInvalid
-	}
-
-	spaceName = parts[0]
-	if len(parts) > 1 {
-		relativePath = path.Clean(path.Join(parts[1:]...))
-		if relativePath == "." {
-			relativePath = ""
+	defer e.Close()
+	return e.Mkdir(perm & 0755)
+}
+func (d *spaceDriver) MkdirAll(name string, perm os.FileMode) error {
+	if info, err := d.Stat(name); err == nil {
+		if !info.IsDir() {
+			return os.ErrExist
 		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return spaceName, relativePath, nil
+	if err := d.MkdirAll(path.Dir(protocolfs.NormalizePath(name)), perm); err != nil {
+		return err
+	}
+	return d.Mkdir(name, perm)
 }
-
-func isPathWithinSpace(pathValue, spacePath string) bool {
-	cleanPath := filepath.Clean(pathValue)
-	cleanSpace := filepath.Clean(spacePath)
-
-	rel, err := filepath.Rel(cleanSpace, cleanPath)
+func (d *spaceDriver) remove(name string, isDir bool) error {
+	e, err := d.entry(name, account.PermissionWrite)
 	if err != nil {
-		return false
+		return err
 	}
-
-	return rel == "." || !strings.HasPrefix(rel, "..")
+	defer e.Close()
+	return e.Delete(isDir, false)
 }
-
-type virtualFileInfo struct {
-	os.FileInfo
-	name  string
-	mode  os.FileMode
-	owner string
-	group string
-}
-
-func (f *virtualFileInfo) Name() string {
-	return f.name
-}
-
-func (f *virtualFileInfo) Mode() os.FileMode {
-	return f.mode
-}
-
-func (f *virtualFileInfo) Owner() string {
-	return f.owner
-}
-
-func (f *virtualFileInfo) Group() string {
-	return f.group
-}
+func (d *spaceDriver) Remove(name string) error                   { return d.remove(name, false) }
+func (d *spaceDriver) RemoveDir(name string) error                { return d.remove(name, true) }
+func (d *spaceDriver) Name() string                               { return "Cohesion" }
+func (d *spaceDriver) RemoveAll(string) error                     { return errors.ErrUnsupported }
+func (d *spaceDriver) Chmod(string, os.FileMode) error            { return errors.ErrUnsupported }
+func (d *spaceDriver) Chown(string, int, int) error               { return errors.ErrUnsupported }
+func (d *spaceDriver) Chtimes(string, time.Time, time.Time) error { return errors.ErrUnsupported }
 
 type staticDirInfo struct {
 	name    string
@@ -444,13 +146,3 @@ func (i *staticDirInfo) Mode() os.FileMode  { return os.ModeDir | 0755 }
 func (i *staticDirInfo) ModTime() time.Time { return i.modTime }
 func (i *staticDirInfo) IsDir() bool        { return true }
 func (i *staticDirInfo) Sys() interface{}   { return nil }
-
-func newVirtualDirInfo(name, owner, group string, mod time.Time) goftp.FileInfo {
-	return &virtualFileInfo{
-		FileInfo: &staticDirInfo{name: name, modTime: mod},
-		name:     name,
-		mode:     os.ModeDir | 0755,
-		owner:    owner,
-		group:    group,
-	}
-}
