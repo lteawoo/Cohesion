@@ -7,13 +7,11 @@ interface PreviewTarget {
   path: string;
 }
 
-export function useFolderPreview(
-  spaceId: number | undefined,
-  folder: string,
+export function useExplorerPreview(
+  scope: string | null,
   sortedContent: FileNode[],
   viewportRef: RefObject<HTMLDivElement | null>,
 ) {
-  const scope = spaceId === undefined ? null : JSON.stringify([spaceId, folder]);
   const files = useMemo(() => sortedContent.filter((item) => !item.isDir), [sortedContent]);
   const [target, setTarget] = useState<PreviewTarget | null>(null);
   const restore = useRef<(PreviewTarget & { top: number; left: number }) | null>(null);

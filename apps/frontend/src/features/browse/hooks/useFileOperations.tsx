@@ -7,6 +7,7 @@ import type {
   BrowserTransferStatus,
 } from '@/stores/transferCenterStore';
 import type { Space } from '@/features/space/types';
+import type { FileNode } from '../types';
 import { apiFetch } from '@/api/client';
 import { useTranslation } from 'react-i18next';
 import { useArchiveTransfers } from './useArchiveTransfers';
@@ -52,6 +53,7 @@ interface UseFileOperationsReturn {
   handleMove: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleCopy: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleBulkDownload: (paths: string[]) => Promise<void>;
+  handleFileDownload: (spaceId: number, file: Pick<FileNode, 'name' | 'path'>) => Promise<void>;
   handleFileUpload: (files: UploadSource, targetPath: string) => Promise<void>;
   transfers: BrowserTransferItem[];
   cancelUpload: (transferId: string) => void;
@@ -226,7 +228,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     cancelDirectDownload,
     dismissDirectDownload,
   } = useDirectDownloadTransfers({
-    selectedSpace,
     t,
     readErrorMessage: readFileOperationError,
     setDownloadTransferStatus,
@@ -303,7 +304,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
           const downloadName = singleItem?.name
             ?? relativePaths[0].split('/').pop()
             ?? t('fileOperations.archiveFallbackName');
-          await startDirectDownload(relativePaths[0], downloadName);
+          await startDirectDownload(selectedSpace.id, relativePaths[0], downloadName);
           return;
         }
 
@@ -317,6 +318,14 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     },
     [content, enqueueArchiveDownload, message, selectedSpace, startDirectDownload, t]
   );
+
+  const handleFileDownload = useCallback(async (spaceId: number, file: Pick<FileNode, 'name' | 'path'>) => {
+    try {
+      await startDirectDownload(spaceId, file.path, file.name);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : t('fileOperations.downloadFailed'));
+    }
+  }, [message, startDirectDownload, t]);
 
   const performTransferRequest = useCallback(
     async (
@@ -1074,6 +1083,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     handleMove,
     handleCopy,
     handleBulkDownload,
+    handleFileDownload,
     handleFileUpload,
     transfers,
     cancelUpload,
