@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"taeu.kr/cohesion/internal/platform/fsops"
+	"taeu.kr/cohesion/internal/space"
 )
 
 type Path struct {
@@ -19,7 +20,7 @@ type Path struct {
 
 func Visible(name string) bool {
 	lower := strings.ToLower(name)
-	return lower != ".cohesion_trash" && !strings.HasPrefix(lower, ".cohesion-upload-")
+	return lower != space.TrashDirectoryName && !strings.HasPrefix(lower, ".cohesion-upload-")
 }
 
 // Resolve pins the parent directory and checks each component before descending.

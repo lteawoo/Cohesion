@@ -2,15 +2,12 @@ package handler
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/account"
@@ -37,7 +34,7 @@ const (
 )
 
 const (
-	spaceTrashDirectoryName = ".cohesion_trash"
+	spaceTrashDirectoryName = space.TrashDirectoryName
 )
 
 func resolveAbsPath(spacePath, relativePath string) (string, error) {
@@ -242,48 +239,6 @@ func quotaFailureReason(err error) string {
 	return "Space quota exceeded"
 }
 
-func trashStorageRelativePath(spacePath string, storageAbsPath string) (string, error) {
-	relative, err := filepath.Rel(spacePath, storageAbsPath)
-	if err != nil {
-		return "", err
-	}
-	relative = filepath.ToSlash(relative)
-	if strings.HasPrefix(relative, "../") || relative == ".." {
-		return "", fmt.Errorf("trash path is outside of space")
-	}
-	return relative, nil
-}
-
-func generateTrashStoragePath(spacePath string, baseName string) (string, string, error) {
-	trashDir := filepath.Join(spacePath, spaceTrashDirectoryName)
-	if !isPathWithinSpace(trashDir, spacePath) {
-		return "", "", fmt.Errorf("trash directory is outside of space")
-	}
-	dir, err := spaceTree(spacePath).openDir(trashDir, true)
-	if err != nil {
-		return "", "", err
-	}
-
-	defer dir.Close()
-	safeBaseName := strings.TrimSpace(filepath.Base(baseName))
-	if safeBaseName == "" || safeBaseName == "." || safeBaseName == "/" {
-		safeBaseName = "item"
-	}
-
-	randomBytes := make([]byte, 4)
-	if _, err := rand.Read(randomBytes); err != nil {
-		return "", "", err
-	}
-	suffix := hex.EncodeToString(randomBytes)
-	candidateName := fmt.Sprintf("%d-%s-%s", time.Now().UnixNano(), suffix, safeBaseName)
-	storageAbsPath := filepath.Join(trashDir, candidateName)
-	storageRelPath, err := trashStorageRelativePath(spacePath, storageAbsPath)
-	if err != nil {
-		return "", "", err
-	}
-	return storageRelPath, storageAbsPath, nil
-}
-
 func claimsUsernameFromRequest(r *http.Request) (string, *web.Error) {
 	claims, ok := auth.ClaimsFromContext(r.Context())
 	if !ok {
@@ -322,51 +277,24 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, fmt.Errorf("access denied: invalid path")
 	}
 
-	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
+	parent, _, err := spaceTree(spaceData.SpacePath).parent(absPath)
+	var item *space.TrashItem
+	if err == nil {
+		defer parent.Close()
+		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
+		if item != nil {
+			h.markSearchIndexDirty(r.Context(), spaceData.ID, "delete")
+		}
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, errors.New("File or directory not found")
 		}
 		if browse.IsPermissionError(err) {
 			return nil, errors.New("Permission denied")
 		}
-		return nil, errors.New("Failed to access file")
-	}
-
-	storageRelativePath, storageAbsPath, err := generateTrashStoragePath(spaceData.SpacePath, fileInfo.Name())
-	if err != nil {
-		if browse.IsPermissionError(err) {
-			return nil, errors.New("Permission denied")
-		}
-		return nil, errors.New("Failed to allocate trash storage path")
-	}
-
-	if err := renameBetween(spaceTree(spaceData.SpacePath), absPath, spaceTree(spaceData.SpacePath), storageAbsPath, false); err != nil {
-		if browse.IsPermissionError(err) {
-			return nil, errors.New("Permission denied")
-		}
+		log.Warn().Err(err).Int64("space_id", spaceData.ID).Msg("could not move item to trash")
 		return nil, errors.New("Failed to move item into trash")
-	}
-
-	itemSize := fileInfo.Size()
-	if fileInfo.IsDir() {
-		itemSize = 0
-	}
-
-	item, err := h.trashService.CreateTrashItem(r.Context(), &space.CreateTrashItemRequest{
-		SpaceID:      spaceData.ID,
-		OriginalPath: normalizedPath,
-		StoragePath:  storageRelativePath,
-		ItemName:     fileInfo.Name(),
-		IsDir:        fileInfo.IsDir(),
-		ItemSize:     itemSize,
-		DeletedBy:    username,
-	})
-	if err != nil {
-		if rollbackErr := renameBetween(spaceTree(spaceData.SpacePath), storageAbsPath, spaceTree(spaceData.SpacePath), absPath, false); rollbackErr != nil {
-			return nil, errors.New("Failed to create trash metadata")
-		}
-		return nil, errors.New("Failed to create trash metadata")
 	}
 
 	return item, nil

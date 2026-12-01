@@ -12,6 +12,21 @@ func RenameNoReplace(sourceDir *os.File, sourceName string, destinationDir *os.F
 	return rename(sourceDir, sourceName, destinationDir, destinationName, false)
 }
 
+// RenameRootNoReplace moves an entry between pinned roots without overwriting.
+func RenameRootNoReplace(sourceDir *os.Root, sourceName string, destinationDir *os.Root, destinationName string) error {
+	source, err := sourceDir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	destination, err := destinationDir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer destination.Close()
+	return RenameNoReplace(source, sourceName, destination, destinationName)
+}
+
 func RenameReplace(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string) error {
 	return rename(sourceDir, sourceName, destinationDir, destinationName, true)
 }

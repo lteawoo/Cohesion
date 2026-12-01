@@ -81,6 +81,7 @@ func (sfs *SpaceFS) OpenFile(ctx context.Context, name string, flag int, perm os
 }
 
 const overwriteMoveKey contextKey = "webdav-overwrite-move"
+const trashDeleteKey contextKey = "webdav-trash-delete"
 
 func (sfs *SpaceFS) RemoveAll(ctx context.Context, name string) error {
 	e, err := sfs.entry(ctx, name, account.PermissionWrite)
@@ -96,7 +97,10 @@ func (sfs *SpaceFS) RemoveAll(ctx context.Context, name string) error {
 		}
 		return nil
 	}
-	return e.Delete(false, true)
+	if explicit, _ := ctx.Value(trashDeleteKey).(bool); explicit {
+		return e.MoveToTrash(ctx, space.TrashRecursive)
+	}
+	return e.RemoveAll()
 }
 func (sfs *SpaceFS) Rename(ctx context.Context, from, to string) error {
 	src, _, _ := protocolfs.SplitPath(from)
