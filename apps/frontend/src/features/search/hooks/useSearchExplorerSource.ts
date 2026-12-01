@@ -121,9 +121,14 @@ export function useSearchExplorerSource(enabled: boolean): SearchExplorerSource 
     });
   }, [navigate, query, setPath, spaces]);
 
+  const visibleResults = useMemo(() => {
+    const visibleSpaceIds = new Set(spaces.map((space) => space.id));
+    return results.filter((item) => visibleSpaceIds.has(item.spaceId));
+  }, [results, spaces]);
+
   const hasEnoughQuery = query.length >= MIN_SEARCH_QUERY_LENGTH;
   const isSearching = enabled && hasEnoughQuery && isLoading;
-  const resultCount = hasEnoughQuery ? results.length : 0;
+  const resultCount = hasEnoughQuery ? visibleResults.length : 0;
   const canLoadMore = hasMore && requestedLimit < SEARCH_PAGE_MAX_LIMIT;
 
   const loadMore = useCallback(() => {
@@ -132,7 +137,7 @@ export function useSearchExplorerSource(enabled: boolean): SearchExplorerSource 
 
   return {
     query,
-    results,
+    results: visibleResults,
     errorMessage,
     isSearching,
     resultCount,

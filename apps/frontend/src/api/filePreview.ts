@@ -3,38 +3,79 @@ import { apiFetch } from './client';
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const mib = 1024 * 1024;
 
+type PreviewFailure = { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missing' | 'error' };
+
+export type MediaFilePreview = { kind: 'audio'; url: string } | { kind: 'video'; url: string };
+
 export type FilePreviewResult =
   | { kind: 'image'; blob: Blob }
   | { kind: 'pdf'; bytes: ArrayBuffer }
   | { kind: 'text'; text: string }
-  | { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missing' | 'error' };
+  | MediaFilePreview
+  | PreviewFailure;
+
+function requestPreview(url: string, method: 'HEAD' | 'GET', signal: AbortSignal) {
+  return apiFetch(url, { method, signal, cache: 'no-store', redirect: 'error' });
+}
+
+function previewFailure(status: number): PreviewFailure {
+  if (status === 415) return { kind: 'unsupported' };
+  if (status === 413) return { kind: 'tooLarge' };
+  if (status === 401 || status === 403) return { kind: 'forbidden' };
+  if (status === 404) return { kind: 'missing' };
+  return { kind: 'error' };
+}
+
+function previewType(response: Response) {
+  return {
+    kind: response.headers.get('X-Cohesion-Preview-Kind'),
+    mime: response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase(),
+  };
+}
+
+export async function fetchMediaPreviewError(url: string, signal: AbortSignal): Promise<PreviewFailure | { kind: 'mediaError' }> {
+  // Native media errors do not expose the failed HTTP status.
+  const response = await requestPreview(url, 'HEAD', signal);
+  if (response.ok || response.status === 415 || response.status === 413) return { kind: 'mediaError' };
+  return previewFailure(response.status);
+}
 
 export async function fetchFilePreview(spaceId: number, path: string, signal: AbortSignal): Promise<FilePreviewResult> {
-  const response = await apiFetch(`/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`, {
-    signal,
-    cache: 'no-store',
-    redirect: 'error',
-  });
+  const url = `/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`;
+  const metadata = await requestPreview(url, 'HEAD', signal);
+  if (!metadata.ok) return previewFailure(metadata.status);
 
-  if (response.status === 415) return { kind: 'unsupported' };
-  if (response.status === 413) return { kind: 'tooLarge' };
-  if (response.status === 401 || response.status === 403) return { kind: 'forbidden' };
-  if (response.status === 404) return { kind: 'missing' };
-  if (!response.ok) return { kind: 'error' };
+  const { kind, mime } = previewType(metadata);
+  if (kind === 'audio' && (mime === 'audio/mpeg' || mime === 'audio/wav')) return { kind, url };
+  if (kind === 'video' && mime === 'video/mp4') return { kind, url };
+  if (kind !== 'image' && kind !== 'text' && kind !== 'pdf') return { kind: 'error' };
 
-  const kind = response.headers.get('X-Cohesion-Preview-Kind');
-  const type = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
+  signal.throwIfAborted();
+  const response = await requestPreview(url, 'GET', signal);
+  if (!response.ok) return previewFailure(response.status);
+
+  const actual = previewType(response);
+  if (actual.kind !== kind) {
+    // The file may have been replaced after HEAD. Stop reading the unexpected response.
+    await response.body?.cancel();
+    return { kind: 'error' };
+  }
+
   const limit = (kind === 'text' ? 1 : 20) * mib;
-  if (Number(response.headers.get('Content-Length')) > limit) return { kind: 'tooLarge' };
+  if (Number(response.headers.get('Content-Length')) > limit) {
+    await response.body?.cancel();
+    return { kind: 'tooLarge' };
+  }
 
-  if (kind === 'image' && imageTypes.has(type)) {
+  if (kind === 'image' && actual.mime && imageTypes.has(actual.mime)) {
     const blob = await response.blob();
     return blob.size > limit ? { kind: 'tooLarge' } : { kind, blob };
   }
-  if ((kind === 'text' && type === 'text/plain') || (kind === 'pdf' && type === 'application/pdf')) {
+  if ((kind === 'text' && actual.mime === 'text/plain') || (kind === 'pdf' && actual.mime === 'application/pdf')) {
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength > limit) return { kind: 'tooLarge' };
     return kind === 'text' ? { kind, text: new TextDecoder().decode(bytes) } : { kind, bytes };
   }
+  await response.body?.cancel();
   return { kind: 'error' };
 }

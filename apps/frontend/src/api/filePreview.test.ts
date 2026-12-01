@@ -1,23 +1,51 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from './client';
-import { fetchFilePreview } from './filePreview';
+import { fetchFilePreview, fetchMediaPreviewError } from './filePreview';
 
 vi.mock('./client', () => ({ apiFetch: vi.fn() }));
 
 const signal = new AbortController().signal;
+const path = '문서/a# & b.txt';
+const url = '/api/spaces/2/preview?path=%EB%AC%B8%EC%84%9C%2Fa%23%20%26%20b.txt';
+
+function previewResponse(kind: string, mime: string, body: BodyInit | null = null) {
+  return new Response(body, { headers: { 'X-Cohesion-Preview-Kind': kind, 'Content-Type': mime } });
+}
 
 describe('fetchFilePreview', () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it('loads an encoded path and treats text as a UTF-8 string', async () => {
     const content = '<script>한글</script>';
-    vi.mocked(apiFetch).mockResolvedValueOnce(new Response(content, {
-      headers: { 'X-Cohesion-Preview-Kind': 'text', 'Content-Type': 'text/plain; charset=utf-8' },
-    }));
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(previewResponse('text', 'text/plain; charset=utf-8'))
+      .mockResolvedValueOnce(previewResponse('text', 'text/plain; charset=utf-8', content));
 
-    await expect(fetchFilePreview(2, '문서/a# & b.txt', signal)).resolves.toEqual({ kind: 'text', text: content });
-    expect(apiFetch).toHaveBeenCalledWith('/api/spaces/2/preview?path=%EB%AC%B8%EC%84%9C%2Fa%23%20%26%20b.txt', {
-      signal, cache: 'no-store', redirect: 'error',
+    await expect(fetchFilePreview(2, path, signal)).resolves.toEqual({ kind: 'text', text: content });
+    expect(apiFetch).toHaveBeenNthCalledWith(1, url, {
+      method: 'HEAD', signal, cache: 'no-store', redirect: 'error',
+    });
+    expect(apiFetch).toHaveBeenNthCalledWith(2, url, {
+      method: 'GET', signal, cache: 'no-store', redirect: 'error',
     });
   });
+
+  it.each([['audio', 'audio/mpeg'], ['audio', 'audio/wav'], ['video', 'video/mp4']])(
+    'hands %s %s to the browser without reading the response body', async (kind: string, mime: string) => {
+      const metadata = previewResponse(kind, mime);
+      metadata.headers.set('Content-Length', String(200 * 1024 * 1024));
+      const blob = vi.spyOn(metadata, 'blob');
+      const arrayBuffer = vi.spyOn(metadata, 'arrayBuffer');
+      vi.mocked(apiFetch).mockResolvedValueOnce(metadata);
+
+      await expect(fetchFilePreview(2, path, signal)).resolves.toEqual({ kind, url });
+      expect(apiFetch).toHaveBeenCalledExactlyOnceWith(url, {
+        method: 'HEAD', signal, cache: 'no-store', redirect: 'error',
+      });
+      expect(blob).not.toHaveBeenCalled();
+      expect(arrayBuffer).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [401, 'forbidden'], [403, 'forbidden'], [404, 'missing'], [413, 'tooLarge'], [415, 'unsupported'], [500, 'error'],
@@ -27,18 +55,52 @@ describe('fetchFilePreview', () => {
   });
 
   it.each([
-    ['image', 'image/svg+xml'], ['text', 'text/html'], ['pdf', 'text/html'], ['', 'image/png'],
+    ['image', 'image/svg+xml'], ['text', 'text/html'], ['pdf', 'text/html'], ['audio', 'text/html'], ['video', 'text/html'],
   ])('rejects the kind %s and type %s combination', async (kind: string, type: string) => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(new Response('<svg/>', {
-      headers: { 'X-Cohesion-Preview-Kind': kind, 'Content-Type': type },
-    }));
+    vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse(kind, type));
+    if (['image', 'text', 'pdf'].includes(kind)) {
+      vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse(kind, type, '<svg/>'));
+    }
     await expect(fetchFilePreview(2, 'file', signal)).resolves.toEqual({ kind: 'error' });
   });
 
   it('limits text bytes even without a declared content length', async () => {
-    vi.mocked(apiFetch).mockResolvedValueOnce(new Response(new Uint8Array(1024 * 1024 + 1), {
-      headers: { 'X-Cohesion-Preview-Kind': 'text', 'Content-Type': 'text/plain' },
-    }));
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(previewResponse('text', 'text/plain'))
+      .mockResolvedValueOnce(previewResponse('text', 'text/plain', new Uint8Array(1024 * 1024 + 1)));
     await expect(fetchFilePreview(2, 'file', signal)).resolves.toEqual({ kind: 'tooLarge' });
   });
+
+  it('cancels a GET response if the file was replaced with media after HEAD', async () => {
+    const replacement = previewResponse('video', 'video/mp4', 'video content');
+    const cancel = vi.spyOn(replacement.body!, 'cancel');
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(previewResponse('text', 'text/plain'))
+      .mockResolvedValueOnce(replacement);
+
+    await expect(fetchFilePreview(2, path, signal)).resolves.toEqual({ kind: 'error' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a GET after a canceled HEAD', async () => {
+    const controller = new AbortController();
+    vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse('text', 'text/plain'));
+    const preview = fetchFilePreview(2, path, controller.signal);
+    controller.abort();
+
+    await expect(preview).rejects.toHaveProperty('name', 'AbortError');
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchMediaPreviewError', () => {
+  it.each([[200, 'mediaError'], [415, 'mediaError'], [403, 'forbidden'], [404, 'missing']])(
+    'maps status %i to %s after a native player error', async (status: number, kind: string) => {
+      vi.mocked(apiFetch).mockResolvedValueOnce(new Response(null, { status }));
+      await expect(fetchMediaPreviewError(url, signal)).resolves.toEqual({ kind });
+      expect(apiFetch).toHaveBeenLastCalledWith(url, {
+        method: 'HEAD', signal, cache: 'no-store', redirect: 'error',
+      });
+    },
+  );
 });
