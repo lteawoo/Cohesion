@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func setupStatusStore(t *testing.T) *StatusStore {
@@ -153,5 +154,48 @@ func TestIndependentStatusStoresSerializeUpdates(t *testing.T) {
 	result, err := store.Load()
 	if err != nil || result.Message != strings.Repeat("x", writers) {
 		t.Fatalf("updates lost: %q %v", result.Message, err)
+	}
+}
+
+func TestIndependentReaderWaitsForPublication(t *testing.T) {
+	writer := setupStatusStore(t)
+	reader := NewStatusStore()
+	if err := writer.Save(SelfUpdateStatus{Message: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	entered, publish := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := writer.Update(func(s *persistedLifecycleStatus) error {
+			close(entered)
+			<-publish
+			s.Status.Message = "published"
+			return nil
+		})
+		done <- err
+	}()
+	<-entered
+	result := make(chan string, 1)
+	go func() {
+		v, err := reader.Load()
+		if err != nil {
+			result <- err.Error()
+			return
+		}
+		result <- v.Message
+	}()
+	select {
+	case early := <-result:
+		close(publish)
+		<-done
+		t.Fatalf("reader escaped publication lock: %q", early)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(publish)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; got != "published" {
+		t.Fatalf("reader got %q", got)
 	}
 }

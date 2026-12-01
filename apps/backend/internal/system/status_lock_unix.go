@@ -9,9 +9,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func lockStatusFile(f *os.File) error {
+func lockStatusFile(f *os.File, exclusive bool) error {
+	mode := unix.LOCK_SH
+	if exclusive {
+		mode = unix.LOCK_EX
+	}
 	for {
-		err := unix.Flock(int(f.Fd()), unix.LOCK_EX)
+		err := unix.Flock(int(f.Fd()), mode)
 		if !errors.Is(err, unix.EINTR) {
 			return err
 		}

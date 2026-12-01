@@ -32,7 +32,7 @@ jobs:
 
       - name: Test update handoff and lifecycle state on Windows
         working-directory: apps/backend
-        run: go test ./cmd/updater ./internal/system
+        run: go test ./cmd/updater ./internal/system ./internal/platform/atomicfile
 
   validate:
     runs-on: ubuntu-latest
