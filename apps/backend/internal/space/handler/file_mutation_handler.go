@@ -63,7 +63,10 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 		return storageAccessWebError(err, "File or directory not found", "Failed to access file")
 	}
 
-	if err := os.Rename(absPath, newAbsPath); err != nil {
+	if absPath != newAbsPath {
+		err = renameNoReplace(absPath, newAbsPath)
+	}
+	if err != nil {
 		h.recordSpaceAudit(r, audit.Event{
 			Action: "file.rename",
 			Result: audit.ResultFailure,
@@ -74,6 +77,9 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 				"reason":  "rename_failed",
 			},
 		}, spaceID)
+		if os.IsExist(err) {
+			return &web.Error{Code: http.StatusConflict, Message: "Destination already exists", Err: err}
+		}
 		return storageOperationWebError(err, "Failed to rename")
 	}
 	h.recordSpaceAudit(r, audit.Event{
