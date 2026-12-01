@@ -95,7 +95,7 @@ func (h *Handler) handleUploadSessions(w http.ResponseWriter, r *http.Request, s
 			return e
 		}
 	case http.MethodPost:
-		return h.completeUploadSession(w, r, u)
+		return h.completeUploadSession(w, r, u, nil)
 	case http.MethodDelete:
 		if err := rt.closeUploadSession(ctx, u, ""); err != nil {
 			return uploadIOError(err)
@@ -150,6 +150,12 @@ func (h *Handler) beginUploadSession(w http.ResponseWriter, r *http.Request, spa
 		return &web.Error{Code: 400, Message: "Invalid upload directory", Err: err}
 	}
 	defer dir.Close()
+	if link != nil {
+		id, err := requestDirectoryID(dir)
+		if err != nil || id != link.FolderID {
+			return fileRequestUnavailable()
+		}
+	}
 	plan, e := h.sessionUploadPlan(r.Context(), u, dir)
 	if e != nil {
 		return e

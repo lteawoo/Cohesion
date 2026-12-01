@@ -66,6 +66,9 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 	if err := snapshots.cleanup(ctx, transferStore); err != nil {
 		return nil, err
 	}
+	if err := runtime.bindLegacyRequestFolders(ctx); err != nil {
+		return nil, err
+	}
 	if err := runtime.restoreUploadSessions(ctx); err != nil {
 		return nil, err
 	}

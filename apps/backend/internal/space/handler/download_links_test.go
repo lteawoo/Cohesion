@@ -239,3 +239,33 @@ func TestDownloadSnapshotCopyError(t *testing.T) {
 		t.Fatal("unexpected read error mapping")
 	}
 }
+
+func TestDownloadLinkWithOfflineUnrelatedRoot(t *testing.T) {
+	s := newShareFixture(t)
+	parent := t.TempDir()
+	other := filepath.Join(parent, "other")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.spaces.spacesByID[2] = &space.Space{ID: 2, SpacePath: other}
+	if err := os.WriteFile(filepath.Join(s.files, "note"), []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A previously valid directory path can become unavailable when its
+	// parent is replaced. This also exercises the error on Windows and CI.
+	if err := os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(parent, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := s.issue("note", 1)
+	if got := s.download(link.Token, 200).Body.String(); got != "ok" {
+		t.Fatalf("unexpected snapshot: %q", got)
+	}
+	s.spaces.spacesByID[3] = &space.Space{ID: 3, SpacePath: filepath.Dir(s.h.transferRuntime.shared.dir)}
+	s.serve("POST", linkRoute, `{"path":"note","days":1}`, nil, 1, 409)
+}

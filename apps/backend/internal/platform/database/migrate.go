@@ -33,6 +33,15 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
 	}
+	hasFolderID, err := tableHasColumn(ctx, db, "file_requests", "folder_id")
+	if err != nil {
+		return err
+	}
+	if !hasFolderID {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE file_requests ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	hasManifest, err := tableHasColumn(ctx, db, "download_links", "manifest")
 	if err != nil || hasManifest {
 		return err

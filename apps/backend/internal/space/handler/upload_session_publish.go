@@ -25,7 +25,7 @@ func (r *TransferRuntime) lockSession(id string) func() {
 	return lock.Unlock
 }
 
-func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, u *store.UploadSession) *web.Error {
+func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, u *store.UploadSession, link *store.FileRequest) *web.Error {
 	if u.Offset != u.Size {
 		return &web.Error{Code: 409, Message: "Upload is incomplete"}
 	}
@@ -49,6 +49,12 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 		return storageOperationWebError(err, "Cannot access upload directory")
 	}
 	defer dir.Close()
+	if link != nil {
+		id, err := requestDirectoryID(dir)
+		if err != nil || id != link.FolderID {
+			return fileRequestUnavailable()
+		}
+	}
 	ctx := r.Context()
 	h.invalidateQuotaForSpaces(u.SpaceID)
 	if u.Destination == "" {
@@ -323,6 +329,9 @@ func (rt *TransferRuntime) expireUploadSessions(ctx context.Context) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			log.Warn().Err(err).Msg("failed to clean up expired upload session")
 		}
+	}
+	if err := rt.store.DeleteInactiveFileRequests(ctx, now); err != nil {
+		return err
 	}
 	return rt.store.ExpireReceipts(ctx, now)
 }

@@ -4,6 +4,8 @@ export interface FileRequestLink {
   publicOrigin?: string;
   id: number;
   title: string;
+  folder: string;
+  unverifiedFolder?: boolean;
   token: string;
   expires: number;
   byteLimit: number;
@@ -12,9 +14,13 @@ export interface FileRequestLink {
 
 export async function manageRequest(spaceId: number, folder: string, init: RequestInit = {}, id?: number) {
   const query = new URLSearchParams({ folder: folder.replace(/^\/+/, '') });
+  if ((init.method ?? 'GET') === 'GET' && ['', '.'].includes(query.get('folder') ?? '')) query.set('scope', 'space');
   if (id !== undefined) query.set('id', String(id));
   const response = await apiFetch(`/api/spaces/${spaceId}/files/file-requests?${query}`, init);
-  if (!response.ok) throw new Error(String(response.status));
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(String(detail.error ?? response.status));
+  }
   return response;
 }
 
