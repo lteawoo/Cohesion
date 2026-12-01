@@ -13,7 +13,8 @@
   justify-content: center;
   gap: 16px;
   padding: 8px;
-  background: var(--ant-color-bg-container, white);
+  background: var(--file-preview-bg);
+  color: var(--file-preview-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -43,5 +44,5 @@
   margin: 0;
   padding: 24px 16px;
   text-align: center;
-  color: var(--ant-color-text-secondary, inherit);
+  color: var(--file-preview-muted);
 }
