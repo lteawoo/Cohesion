@@ -1,0 +1,297 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"crypto/rand"
+	"taeu.kr/cohesion/internal/platform/web"
+)
+
+const segmentSeconds = 6
+const segmentLimit = 16 << 20
+const cacheLimit = 64 << 20
+
+type playbackInfo struct {
+	Kind          string  `json:"kind"`
+	Duration      float64 `json:"duration"`
+	OriginalMIME  string  `json:"originalMime"`
+	Edge          int     `json:"edge"`
+	Qualities     []int   `json:"qualities"`
+	Revision      string  `json:"revision"`
+	Width, Height int     `json:"-"`
+	source        os.FileInfo
+}
+
+type cachedPart struct {
+	key  string
+	data []byte
+}
+type playbackService struct {
+	init         sync.Once
+	slot         chan struct{}
+	encoder      string
+	audioEncoder bool
+	profiles     []playbackInfo
+	parts        []cachedPart
+	cachedBytes  int
+}
+
+type limitedOutput struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (b *limitedOutput) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.buf.Len() {
+		return 0, fmt.Errorf("media output limit exceeded")
+	}
+	return b.buf.Write(p)
+}
+
+// Run media tools on an already-authorized, seekable descriptor. Demuxers cannot open other files or network URLs.
+func mediaCommand(ctx context.Context, name string, file *os.File, limit int, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if file != nil {
+		cmd.Stdin = file
+	}
+	out := &limitedOutput{limit: limit}
+	cmd.Stdout = out
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return out.buf.Bytes(), nil
+}
+
+func (s *playbackService) initialize() {
+	s.slot = make(chan struct{}, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	encoders, err := mediaCommand(ctx, "ffmpeg", nil, 256<<10, "-hide_banner", "-encoders")
+	if err == nil {
+		s.audioEncoder = strings.Contains(string(encoders), " aac ")
+		for _, encoder := range []string{"libx264", "libopenh264"} {
+			if strings.Contains(string(encoders), " "+encoder+" ") {
+				s.encoder = encoder
+				break
+			}
+		}
+	}
+}
+
+func inputArgs() []string {
+	return []string{"-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg", "-i", "fd:"}
+}
+
+func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.FileInfo) (playbackInfo, error) {
+	for _, p := range s.profiles {
+		if os.SameFile(info, p.source) && info.Size() == p.source.Size() && info.ModTime().Equal(p.source.ModTime()) {
+			return p, nil
+		}
+	}
+	args := []string{"-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic", "-of", "json"}
+	probeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	raw, err := mediaCommand(probeCtx, "ffprobe", file, 128<<10, append(args, inputArgs()...)...)
+	if err != nil {
+		return playbackInfo{}, err
+	}
+	var probe struct {
+		Format struct {
+			Duration string
+			Name     string `json:"format_name"`
+		}
+		Streams []struct {
+			Type          string `json:"codec_type"`
+			Codec         string `json:"codec_name"`
+			Width, Height int
+			Disposition   struct {
+				Cover int `json:"attached_pic"`
+			}
+		}
+	}
+	if err = json.Unmarshal(raw, &probe); err != nil {
+		return playbackInfo{}, err
+	}
+	duration, err := strconv.ParseFloat(probe.Format.Duration, 64)
+	if err != nil || math.IsNaN(duration) || duration <= 0 || duration > 7*86400 {
+		return playbackInfo{}, fmt.Errorf("invalid duration")
+	}
+	p := playbackInfo{Duration: duration, Revision: rand.Text(), source: info, Qualities: []int{}}
+	audio, video := "", ""
+	for _, track := range probe.Streams {
+		if track.Type == "audio" && audio == "" {
+			audio = track.Codec
+		}
+		if track.Type == "video" && track.Disposition.Cover == 0 && video == "" {
+			video = track.Codec
+			p.Width = track.Width
+			p.Height = track.Height
+		}
+	}
+	format := strings.Split(probe.Format.Name, ",")[0]
+	if video != "" {
+		p.Kind = "video"
+		p.Edge = min(p.Width, p.Height)
+		if p.Edge < 2 || p.Width > 16384 || p.Height > 16384 || int64(p.Width)*int64(p.Height) > 40_000_000 {
+			return playbackInfo{}, fmt.Errorf("invalid dimensions")
+		}
+		if format == "mov" && (audio == "" || audio == "aac") {
+			switch video {
+			case "h264":
+				p.OriginalMIME = "video/mp4"
+			case "hevc":
+				p.OriginalMIME = "video/mp4; codecs=\"hvc1\""
+			}
+		}
+		if s.encoder != "" && (audio == "" || s.audioEncoder) {
+			p.Qualities = append(p.Qualities, min(p.Edge, 2160))
+			for _, edge := range []int{1080, 720, 480} {
+				if edge < p.Qualities[0] {
+					p.Qualities = append(p.Qualities, edge)
+				}
+			}
+		}
+	} else if audio != "" {
+		p.Kind = "audio"
+		if s.audioEncoder {
+			p.Qualities = []int{0}
+		}
+		p.OriginalMIME = map[string]string{"flac": "audio/flac", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "aac": "audio/aac", "mov": "audio/mp4"}[format]
+	} else {
+		return playbackInfo{}, fmt.Errorf("no media tracks")
+	}
+	if len(s.profiles) >= 128 {
+		s.profiles = s.profiles[1:]
+	}
+	s.profiles = append(s.profiles, p)
+	return p, nil
+}
+
+func (s *playbackService) segment(ctx context.Context, file *os.File, p playbackInfo, quality, index int) ([]byte, error) {
+	key := fmt.Sprintf("%s/%d/%d", p.Revision, quality, index)
+	for _, part := range s.parts {
+		if part.key == key {
+			return part.data, nil
+		}
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	start := index * segmentSeconds
+	args := []string{"-v", "error", "-nostdin", "-threads", "2", "-ss", strconv.Itoa(start)}
+	args = append(args, inputArgs()...)
+	args = append(args, "-t", fmt.Sprintf("%.6f", min(float64(segmentSeconds), p.Duration-float64(start))), "-sn", "-dn")
+	if p.Kind == "video" {
+		// Use the short edge as the quality label for portrait and landscape alike.
+		scale := fmt.Sprintf("scale=w='if(lt(iw,ih),%d,-2)':h='if(lt(iw,ih),-2,%d)',setsar=1", quality-quality%2, quality-quality%2)
+		bitrate := min(12000, max(750, quality*quality/270))
+		args = append(args, "-map", "0:V:0", "-map", "0:a:0?", "-vf", scale, "-c:v", s.encoder, "-pix_fmt", "yuv420p", "-threads", "2", "-b:v", fmt.Sprintf("%dk", bitrate), "-maxrate", fmt.Sprintf("%dk", bitrate), "-bufsize", fmt.Sprintf("%dk", 2*bitrate))
+	} else {
+		args = append(args, "-map", "0:a:0", "-vn")
+	}
+	args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k", "-output_ts_offset", strconv.Itoa(start), "-muxdelay", "0", "-f", "mpegts", "pipe:1")
+	data, err := mediaCommand(ctx, "ffmpeg", file, segmentLimit, args...)
+	if err != nil || len(data) == 0 {
+		return nil, fmt.Errorf("could not encode segment")
+	}
+	for s.cachedBytes+len(data) > cacheLimit {
+		s.cachedBytes -= len(s.parts[0].data)
+		s.parts[0] = cachedPart{}
+		s.parts = s.parts[1:]
+	}
+	s.parts = append(s.parts, cachedPart{key, data})
+	s.cachedBytes += len(data)
+	return data, nil
+}
+
+func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os.File, info os.FileInfo, mode string) *web.Error {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	s.init.Do(s.initialize)
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	select {
+	case s.slot <- struct{}{}:
+	case <-ctx.Done():
+		return &web.Error{Code: 503, Message: "Media worker busy"}
+	}
+	// Release before serving bytes, so a slow client never occupies the worker.
+	locked := true
+	unlock := func() {
+		if locked {
+			<-s.slot
+			locked = false
+		}
+	}
+	defer unlock()
+	p, err := s.inspect(ctx, file, info)
+	if err != nil {
+		if _, lookup := exec.LookPath("ffprobe"); lookup != nil {
+			return &web.Error{Code: 503, Message: "Media tools unavailable"}
+		}
+		return &web.Error{Code: 415, Message: "Unsupported media"}
+	}
+	q := r.URL.Query()
+	if mode == "info" {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != "HEAD" {
+			json.NewEncoder(w).Encode(p)
+		}
+		return nil
+	}
+	if q.Get("revision") != p.Revision {
+		return &web.Error{Code: 409, Message: "Media changed; reopen the file"}
+	}
+	if mode == "original" && p.OriginalMIME != "" {
+		unlock()
+		w.Header().Set("Content-Type", strings.Split(p.OriginalMIME, ";")[0])
+		http.ServeContent(w, r, info.Name(), time.Time{}, file)
+		return nil
+	}
+	quality, err := strconv.Atoi(q.Get("quality"))
+	if err != nil || !slices.Contains(p.Qualities, quality) {
+		return &web.Error{Code: 400, Message: "Unavailable quality"}
+	}
+	count := int(math.Ceil(p.Duration / segmentSeconds))
+	if mode == "playlist" {
+		unlock()
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+		if r.Method == "HEAD" {
+			return nil
+		}
+		fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n", segmentSeconds)
+		q.Set("stream", "segment")
+		q.Del("media_renewed")
+		for i := 0; i < count; i++ {
+			q.Set("part", strconv.Itoa(i))
+			fmt.Fprintf(w, "#EXTINF:%.6f,\n?%s\n", min(float64(segmentSeconds), p.Duration-float64(i*segmentSeconds)), q.Encode())
+		}
+		io.WriteString(w, "#EXT-X-ENDLIST\n")
+		return nil
+	}
+	index, err := strconv.Atoi(q.Get("part"))
+	if mode != "segment" || err != nil || index < 0 || index >= count {
+		return &web.Error{Code: 400, Message: "Invalid segment"}
+	}
+	data, err := s.segment(ctx, file, p, quality, index)
+	if err != nil {
+		return &web.Error{Code: 503, Message: "Media conversion failed"}
+	}
+	unlock()
+	w.Header().Set("Content-Type", "video/mp2t")
+	http.ServeContent(w, r, "part.ts", time.Time{}, bytes.NewReader(data))
+	return nil
+}
