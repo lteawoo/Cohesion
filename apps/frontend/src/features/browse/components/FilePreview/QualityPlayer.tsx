@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ReactNode } from 'react';
+import { useVideoSubtitles } from './useVideoSubtitles';
 import type Hls from 'hls.js';
 import { getPlaybackInfo, playbackUrl } from '@/api/playback';
 import { apiFetch } from '@/api/client';
@@ -12,11 +14,13 @@ function StreamPlayer({
   url,
   kind,
   start,
+  children,
   onStatus,
 }: {
   url: string;
   kind: 'audio' | 'video';
   start: Position;
+  children?: ReactNode;
   onStatus: PlayablePreview['onStatus'];
 }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
@@ -93,7 +97,7 @@ function StreamPlayer({
         preload="auto"
         onCanPlay={() => setPreparing(false)}
         aria-label={t(kind === 'video' ? 'filePreview.videoPlayer' : 'filePreview.audioPlayer')}
-      />
+      >{children}</Element>
     </>
   );
 }
@@ -101,6 +105,7 @@ function StreamPlayer({
 export default function QualityPlayer(props: PlayablePreview) {
   const { kind, url, onStatus, profile } = props;
   const { t } = useTranslation();
+  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined);
   const container = useRef<HTMLDivElement>(null);
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
@@ -180,12 +185,13 @@ export default function QualityPlayer(props: PlayablePreview) {
           </select>
         </label>
       )}
+      {subtitles.controls}
       {quality === 'original' ? (
         <NativeMediaPreview
           {...props}
           url={profile ? playbackUrl(url, profile, 'original') : url}
           onStatus={onNativeStatus}
-        />
+        >{subtitles.track}</NativeMediaPreview>
       ) : (
         info && (
           <div className="file-preview-media">
@@ -195,7 +201,7 @@ export default function QualityPlayer(props: PlayablePreview) {
               start={start}
               url={playbackUrl(url, info, quality)}
               onStatus={onStatus}
-            />
+            >{subtitles.track}</StreamPlayer>
           </div>
         )
       )}

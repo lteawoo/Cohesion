@@ -168,6 +168,18 @@
   gap: 8px;
 }
 
+.subtitle-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.subtitle-controls select {
+  max-width: min(60vw, 24em);
+}
+
 .media-quality-player > label {
   align-self: flex-end;
 }

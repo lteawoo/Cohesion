@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getSessionRefreshVersion } from '@/api/client';
 import { checkMediaPreview } from '@/api/filePreview';
@@ -23,7 +23,7 @@ export type PlayablePreview = MediaFilePreview & {
   onStatus: (status: MediaPreviewStatus) => void;
 };
 
-export function NativeMediaPreview({ kind, url, onStatus }: PlayablePreview) {
+export function NativeMediaPreview({ kind, url, onStatus, children }: PlayablePreview & { children?: ReactNode }) {
   const { t } = useTranslation();
   const attachMedia = useCallback((media: HTMLMediaElement | null) => {
     if (!media) return;
@@ -169,7 +169,7 @@ export function NativeMediaPreview({ kind, url, onStatus }: PlayablePreview) {
         controlsList="nodownload"
         playsInline={kind === 'video' ? true : undefined}
         preload="metadata"
-      />
+      >{children}</Player>
     </div>
   );
 }
