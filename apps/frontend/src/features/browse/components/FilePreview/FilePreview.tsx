@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Spin, theme } from 'antd';
+import { Tooltip, Button, Spin, theme } from 'antd';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -197,14 +197,15 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
       ) : openingVideo ? <>{videoHeading}<PreviewLoading /></> : <>
       <header className="file-preview-header">
         <div className="file-preview-heading">
-          <Button
-            ref={closeButtonRef}
-            type="text"
-            icon={<ArrowLeftOutlined aria-hidden />}
+          <Tooltip title={t('filePreview.close')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
+            <Button
+              ref={closeButtonRef}
+              type="text"
+              icon={<ArrowLeftOutlined aria-hidden />}
               aria-label={t('filePreview.close')}
-              title={t('filePreview.close')}
               onClick={onClose}
             />
+          </Tooltip>
           <h2 id={fileNameId} className="file-preview-name" aria-live="polite" title={file.name}><bdi>{file.name}</bdi></h2>
           <div className="file-preview-actions">
             {(canDownload || preview.kind === 'loading') && (
@@ -216,22 +217,24 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
         </div>
         <div className="file-preview-filebar">
           <div className="file-preview-navigation">
-            <Button
-              type="text"
-              icon={<LeftOutlined aria-hidden />}
-              aria-label={t('filePreview.previous')}
-              title={previous?.name ?? t('filePreview.previous')}
-              aria-disabled={!previous}
-              onClick={previous ? () => onNavigate(previous.path) : undefined}
-            />
-            <Button
-              type="text"
-              icon={<RightOutlined aria-hidden />}
-              aria-label={t('filePreview.next')}
-              title={next?.name ?? t('filePreview.next')}
-              aria-disabled={!next}
-              onClick={next ? () => onNavigate(next.path) : undefined}
-            />
+            <Tooltip title={t('filePreview.previous')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
+              <Button
+                type="text"
+                icon={<LeftOutlined aria-hidden />}
+                aria-label={t('filePreview.previous')}
+                aria-disabled={!previous}
+                onClick={previous ? () => onNavigate(previous.path) : undefined}
+              />
+            </Tooltip>
+            <Tooltip title={t('filePreview.next')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
+              <Button
+                type="text"
+                icon={<RightOutlined aria-hidden />}
+                aria-label={t('filePreview.next')}
+                aria-disabled={!next}
+                onClick={next ? () => onNavigate(next.path) : undefined}
+              />
+            </Tooltip>
           </div>
         </div>
         {location && (
