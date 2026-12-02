@@ -155,3 +155,62 @@ func TestMigrate_RemovesSpaceDescriptionColumnAndPreservesData(t *testing.T) {
 		t.Fatalf("expected migrated related rows to be preserved, got trash=%d audit=%d permissions=%d", trashCount, auditCount, accessCount)
 	}
 }
+
+func TestMigrateUserTokenVersion(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		name := "fresh"
+		if legacy {
+			name = "legacy"
+		}
+		t.Run(name, func(t *testing.T) {
+			db, err := sql.Open("sqlite3", ":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			ctx := t.Context()
+			const insert = "INSERT INTO users (username, password_hash, nickname) VALUES ('member', 'original-hash', 'Member')"
+			if legacy {
+				_, err := db.ExecContext(ctx, `CREATE TABLE users (
+					id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+					nickname TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
+					created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+				)`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.ExecContext(ctx, insert); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := Migrate(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+			if !legacy {
+				if _, err := db.ExecContext(ctx, insert); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(want int64) {
+				t.Helper()
+				var version int64
+				var hash string
+				err := db.QueryRowContext(ctx, "SELECT token_version, password_hash FROM users WHERE username = 'member'").Scan(&version, &hash)
+				if err != nil || version != want || hash != "original-hash" {
+					t.Fatalf("version=%d hash=%q err=%v, want version %d and original hash", version, hash, err, want)
+				}
+			}
+			check(1)
+			if _, err := db.ExecContext(ctx, "UPDATE users SET token_version = 7"); err != nil {
+				t.Fatal(err)
+			}
+			if err := Migrate(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+			check(7)
+			if _, err := db.ExecContext(ctx, "UPDATE users SET token_version = NULL"); err == nil {
+				t.Fatal("token_version accepted NULL")
+			}
+		})
+	}
+}

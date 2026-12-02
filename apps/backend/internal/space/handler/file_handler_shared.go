@@ -417,7 +417,7 @@ func (h *Handler) recordDeniedFileActionAudit(r *http.Request, action string, sp
 		return r
 	}
 
-	auditAction, ok := auth.DeniedAuditActionForSpaceFileAction(action)
+	auditAction, ok := auth.DeniedAuditActionForSpaceFileRequest(action, r.Method)
 	if !ok {
 		return r
 	}

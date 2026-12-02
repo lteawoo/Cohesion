@@ -31,8 +31,9 @@ type Service struct {
 	store Storer
 
 	buffer chan Event
-	once   sync.Once
-	wg     sync.WaitGroup
+	done   chan struct{}
+	mu     sync.RWMutex
+	closed bool
 }
 
 func NewService(store Storer, cfg Config) *Service {
@@ -44,8 +45,8 @@ func NewService(store Storer, cfg Config) *Service {
 	svc := &Service{
 		store:  store,
 		buffer: make(chan Event, bufferSize),
+		done:   make(chan struct{}),
 	}
-	svc.wg.Add(1)
 	go svc.runWriter()
 	return svc
 }
@@ -53,9 +54,16 @@ func NewService(store Storer, cfg Config) *Service {
 func (s *Service) RecordBestEffort(event Event) {
 	event = normalizeEvent(event)
 
+	s.mu.RLock()
+	if s.closed {
+		s.mu.RUnlock()
+		return
+	}
 	select {
 	case s.buffer <- event:
+		s.mu.RUnlock()
 	default:
+		s.mu.RUnlock()
 		logging.Event(log.Warn(), logging.ComponentAudit, "warn.audit.dropped").
 			Str("action", event.Action).
 			Str("actor", event.Actor).
@@ -106,18 +114,15 @@ func (s *Service) CleanupOlderThan(ctx context.Context, cutoff time.Time) (int64
 }
 
 func (s *Service) Close(ctx context.Context) error {
-	s.once.Do(func() {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
 		close(s.buffer)
-	})
-
-	done := make(chan struct{})
-	go func() {
-		s.wg.Wait()
-		close(done)
-	}()
+	}
+	s.mu.Unlock()
 
 	select {
-	case <-done:
+	case <-s.done:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -125,7 +130,7 @@ func (s *Service) Close(ctx context.Context) error {
 }
 
 func (s *Service) runWriter() {
-	defer s.wg.Done()
+	defer close(s.done)
 
 	for event := range s.buffer {
 		eventCopy := event
@@ -192,6 +197,24 @@ var sensitiveKeyTokens = []string{
 }
 
 var metadataAllowlistByAction = map[string]map[string]struct{}{
+	"auth.login":  {"userId": {}, "username": {}},
+	"auth.logout": {"userId": {}, "username": {}},
+	"setup.admin": {"userId": {}, "username": {}},
+	"profile.update": {
+		"userId": {}, "username": {}, "changedFields": {},
+	},
+	"space.members.replace": {
+		"count": {}, "userIds": {}, "permissions": {},
+	},
+	"file.preview":         {"path": {}, "kind": {}, "size": {}},
+	"download_link.create": {"linkId": {}, "expires": {}, "itemCount": {}},
+	"download_link.revoke": {"linkId": {}},
+	"download_link.update": {"linkId": {}, "expires": {}},
+	"file_request.create":  {"requestId": {}, "folder": {}, "expires": {}, "byteLimit": {}},
+	"file_request.close":   {"requestId": {}},
+	"file_request.update":  {"requestId": {}, "expires": {}},
+	"my_shares.update":     {"shareId": {}, "kind": {}, "expires": {}},
+	"my_shares.close":      {"shareId": {}, "kind": {}},
 	"file.upload": {
 		"filename":       {},
 		"size":           {},
@@ -317,6 +340,8 @@ var metadataAllowlistByAction = map[string]map[string]struct{}{
 	"system.restart": {
 		"port": {},
 	},
+	"system.restart.completed": {"port": {}},
+	"system.restart.failed":    {"port": {}, "error": {}},
 	"system.update.start": {
 		"force": {},
 	},
@@ -379,6 +404,8 @@ func sanitizeValue(value any) (any, bool) {
 			out = append(out, sanitizePathLikeString(strings.TrimSpace(item)))
 		}
 		return out, true
+	case []int64:
+		return append(make([]int64, 0, len(typed)), typed...), true
 	case []any:
 		out := make([]any, 0, len(typed))
 		for _, item := range typed {

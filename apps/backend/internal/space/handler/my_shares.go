@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/platform/web"
@@ -127,8 +128,12 @@ func (h *Handler) changeMyShare(w http.ResponseWriter, r *http.Request, kind sto
 		return uploadIOError(err)
 	}
 	if !allowed {
+		if !history {
+			h.recordMyShareChange(r, kind, id, spaceID, 0, audit.ResultDenied)
+		}
 		return shareUnavailable()
 	}
+	var expires int64
 	switch {
 	case history:
 		err = rt.store.DeleteShareHistory(ctx, kind, id, owner, spaceID)
@@ -139,27 +144,61 @@ func (h *Handler) changeMyShare(w http.ResponseWriter, r *http.Request, kind sto
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil {
 			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid expiry"}
 		}
-		return rt.changeShareExpiry(w, r, kind, id, owner, spaceID, input.Expires)
+		now := time.Now()
+		if input.Expires <= now.Unix() || input.Expires > now.AddDate(0, 0, 365).Unix() {
+			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid expiry"}
+		}
+		expires = input.Expires
+		err = rt.changeShareExpiry(ctx, kind, id, owner, spaceID, expires)
 	case kind == store.ShareDownload:
 		err = rt.closeDownloadLink(ctx, id, spaceID, owner)
 	case kind == store.ShareRequest:
 		err = rt.closeFileRequest(ctx, id, owner, spaceID)
 	}
-	return shareChanged(w, err)
+	if webErr := shareChanged(w, err); webErr != nil {
+		return webErr
+	}
+	if !history {
+		h.recordMyShareChange(r, kind, id, spaceID, expires, audit.ResultSuccess)
+	}
+	return nil
 }
 
-func (rt *TransferRuntime) changeShareExpiry(w http.ResponseWriter, r *http.Request, kind store.ShareKind, id, owner, spaceID, expires int64) *web.Error {
+func (h *Handler) recordMyShareChange(r *http.Request, kind store.ShareKind, id, spaceID, expires int64, result audit.Result) {
+	action := "my_shares.close"
+	target := string(kind) + ":" + strconv.FormatInt(id, 10)
+	metadata := map[string]any{"shareId": id, "kind": string(kind)}
+	resourceMetadata := make(map[string]any)
+	if kind == store.ShareDownload {
+		resourceMetadata["linkId"] = id
+	} else {
+		resourceMetadata["requestId"] = id
+	}
+	if r.Method == http.MethodPatch {
+		action = "my_shares.update"
+		if expires > 0 {
+			metadata["expires"] = expires
+			resourceMetadata["expires"] = expires
+		}
+	}
+	if result == audit.ResultDenied {
+		metadata["reason"] = "permission_denied"
+		resourceMetadata["reason"] = "permission_denied"
+	}
+	h.recordSpaceAudit(r, audit.Event{Action: action, Target: target, Result: result, Metadata: metadata}, spaceID)
+	h.recordSpaceAudit(r, audit.Event{
+		Action: auth.ShareAuditAction(string(kind), r.Method), Target: target, Result: result, Metadata: resourceMetadata,
+	}, spaceID)
+}
+
+func (rt *TransferRuntime) changeShareExpiry(ctx context.Context, kind store.ShareKind, id, owner, spaceID, expires int64) error {
 	mu := &rt.shared.mu
 	if kind == store.ShareRequest {
 		mu = &rt.requestPublishMu
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	now := time.Now()
-	if expires <= now.Unix() || expires > now.AddDate(0, 0, 365).Unix() {
-		return &web.Error{Code: http.StatusBadRequest, Message: "Invalid expiry"}
-	}
-	return shareChanged(w, rt.store.SetShareExpiry(r.Context(), kind, id, owner, spaceID, expires))
+	return rt.store.SetShareExpiry(ctx, kind, id, owner, spaceID, expires)
 }
 
 func shareChanged(w http.ResponseWriter, err error) *web.Error {

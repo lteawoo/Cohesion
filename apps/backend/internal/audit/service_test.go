@@ -3,6 +3,8 @@ package audit_test
 import (
 	"context"
 	"database/sql"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +14,56 @@ import (
 	auditstore "taeu.kr/cohesion/internal/audit/store"
 	"taeu.kr/cohesion/internal/platform/database"
 )
+
+type countingAuditStore struct {
+	audit.Storer
+	created atomic.Int64
+}
+
+func (s *countingAuditStore) Create(context.Context, *audit.Event) error {
+	s.created.Add(1)
+	return nil
+}
+
+func TestServiceCloseConcurrentWithRecordBestEffort(t *testing.T) {
+	const workers, writes = 8, 128
+	for range 10 {
+		store := &countingAuditStore{}
+		svc := audit.NewService(store, audit.Config{BufferSize: workers*writes + 1})
+		event := audit.Event{Action: "auth.logout", Result: audit.ResultSuccess, RequestID: "test-close"}
+		svc.RecordBestEffort(event)
+
+		var group sync.WaitGroup
+		ready := make(chan struct{}, workers)
+		for range workers {
+			group.Go(func() {
+				svc.RecordBestEffort(event)
+				ready <- struct{}{}
+				for range writes - 1 {
+					svc.RecordBestEffort(event)
+				}
+			})
+		}
+		for range workers {
+			<-ready
+		}
+		if err := svc.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		group.Wait()
+		count := store.created.Load()
+		if count < workers+1 || count > workers*writes+1 {
+			t.Fatalf("persisted %d events, want between %d and %d", count, workers+1, workers*writes+1)
+		}
+		svc.RecordBestEffort(event)
+		if err := svc.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if store.created.Load() != count {
+			t.Fatal("closed service recorded an event")
+		}
+	}
+}
 
 func setupAuditService(t *testing.T) (*audit.Service, *auditstore.Store, *sql.DB) {
 	t.Helper()

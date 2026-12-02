@@ -16,6 +16,8 @@ type Store struct {
 	qb sq.StatementBuilderType
 }
 
+const userColumns = "id, username, password_hash, nickname, role, created_at, updated_at, token_version"
+
 func NewStore(db *sql.DB) *Store {
 	return &Store{
 		db: db,
@@ -25,7 +27,7 @@ func NewStore(db *sql.DB) *Store {
 
 func (s *Store) ListUsers(ctx context.Context) ([]*account.User, error) {
 	query, args, err := s.qb.
-		Select("id", "username", "password_hash", "nickname", "role", "created_at", "updated_at").
+		Select(userColumns).
 		From("users").
 		OrderBy("id ASC").
 		ToSql()
@@ -41,20 +43,18 @@ func (s *Store) ListUsers(ctx context.Context) ([]*account.User, error) {
 
 	users := []*account.User{}
 	for rows.Next() {
-		var user account.User
-		var role string
-		if err := rows.Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Nickname, &role, &user.CreatedAt, &user.UpdatedAt); err != nil {
+		user, err := scanUser(rows)
+		if err != nil {
 			return nil, err
 		}
-		user.Role = account.Role(role)
-		users = append(users, &user)
+		users = append(users, user)
 	}
 	return users, rows.Err()
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*account.User, error) {
 	query, args, err := s.qb.
-		Select("id", "username", "password_hash", "nickname", "role", "created_at", "updated_at").
+		Select(userColumns).
 		From("users").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -62,22 +62,16 @@ func (s *Store) GetUserByID(ctx context.Context, id int64) (*account.User, error
 		return nil, err
 	}
 
-	var user account.User
-	var role string
-	if err := s.db.QueryRowContext(ctx, query, args...).
-		Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Nickname, &role, &user.CreatedAt, &user.UpdatedAt); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("user with id %d not found", id)
-		}
-		return nil, err
+	user, err := scanUser(s.db.QueryRowContext(ctx, query, args...))
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("user with id %d not found: %w", id, account.ErrUserNotFound)
 	}
-	user.Role = account.Role(role)
-	return &user, nil
+	return user, err
 }
 
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*account.User, error) {
 	query, args, err := s.qb.
-		Select("id", "username", "password_hash", "nickname", "role", "created_at", "updated_at").
+		Select(userColumns).
 		From("users").
 		Where(sq.Eq{"username": username}).
 		ToSql()
@@ -85,16 +79,18 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*accoun
 		return nil, err
 	}
 
+	user, err := scanUser(s.db.QueryRowContext(ctx, query, args...))
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("user with username %q not found: %w", username, err)
+	}
+	return user, err
+}
+
+func scanUser(row interface{ Scan(...any) error }) (*account.User, error) {
 	var user account.User
-	var role string
-	if err := s.db.QueryRowContext(ctx, query, args...).
-		Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Nickname, &role, &user.CreatedAt, &user.UpdatedAt); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("user with username %q not found", username)
-		}
+	if err := row.Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Nickname, &user.Role, &user.CreatedAt, &user.UpdatedAt, &user.TokenVersion); err != nil {
 		return nil, err
 	}
-	user.Role = account.Role(role)
 	return &user, nil
 }
 
@@ -154,26 +150,60 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, req *account.UpdateUse
 		}
 	}
 	if passwordHash != nil {
-		builder = builder.Set("password_hash", *passwordHash)
+		builder = builder.Set("password_hash", *passwordHash).Set("token_version", sq.Expr("token_version + 1"))
+	}
+	if req.ExpectedTokenVersion != nil {
+		builder = builder.Where(sq.Eq{"token_version": *req.ExpectedTokenVersion})
 	}
 
-	query, args, err := builder.ToSql()
+	query, args, err := builder.Suffix("RETURNING " + userColumns).ToSql()
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.db.ExecContext(ctx, query, args...)
-	if err != nil {
+	user, err := scanUser(s.db.QueryRowContext(ctx, query, args...))
+	if err != sql.ErrNoRows {
+		return user, err
+	}
+	if req.ExpectedTokenVersion != nil {
+		return nil, account.ErrSessionRevoked
+	}
+	if _, err := s.GetUserByID(ctx, id); err != nil {
 		return nil, err
 	}
-	if err := s.checkUserMutation(ctx, id, res); err != nil {
-		return nil, err
+	return nil, account.ErrLastAdministrator
+}
+
+func (s *Store) RevokeSessions(ctx context.Context, id, tokenVersion int64) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE users SET token_version = token_version + 1 WHERE id = ? AND token_version = ?", id, tokenVersion)
+	return err
+}
+
+// GetRecoveryUser also works on databases that have yet to run server migrations.
+func (s *Store) GetRecoveryUser(ctx context.Context, username string) (*account.User, error) {
+	var user account.User
+	err := s.db.QueryRowContext(ctx, "SELECT id, username, password_hash, role FROM users WHERE username = ?", username).
+		Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("user with username %q not found", username)
 	}
-	return s.GetUserByID(ctx, id)
+	return &user, err
 }
 
 func (s *Store) UpdateAdminPassword(ctx context.Context, target *account.User, passwordHash string) error {
-	result, err := s.db.ExecContext(ctx, `
-		UPDATE users SET password_hash = ?, updated_at = ?
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var hasTokenVersion bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name = 'token_version')").Scan(&hasTokenVersion); err != nil {
+		return err
+	}
+	update := "UPDATE users SET password_hash = ?, updated_at = ?"
+	if hasTokenVersion {
+		update += ", token_version = token_version + 1"
+	}
+	result, err := tx.ExecContext(ctx, update+`
 		WHERE id = ? AND username = ? AND role = ? AND password_hash = ?
 	`, passwordHash, time.Now(), target.ID, target.Username, account.RoleAdmin, target.PasswordHash)
 	if err != nil {
@@ -186,7 +216,7 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, target *account.User, p
 	if affected != 1 {
 		return fmt.Errorf("administrator %q changed during recovery; run the command again", target.Username)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {

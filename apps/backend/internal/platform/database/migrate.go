@@ -29,6 +29,15 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schemaDDL); err != nil {
 		return err
 	}
+	hasTokenVersion, err := tableHasColumn(ctx, db, "users", "token_version")
+	if err != nil {
+		return err
+	}
+	if !hasTokenVersion {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"); err != nil {
+			return err
+		}
+	}
 	if err := migrateSpaceQuotaColumn(ctx, db); err != nil {
 		return err
 	}

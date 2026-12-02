@@ -10,10 +10,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"taeu.kr/cohesion/internal/config"
 	"time"
 
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
+	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/platform/web"
 	store "taeu.kr/cohesion/internal/space/store"
 )
@@ -93,6 +94,10 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 			return uploadIOError(err)
 		}
 		link.PublicOrigin = config.PublicShareOrigin()
+		h.recordSpaceAudit(r, audit.Event{
+			Action: "file_request.create", Result: audit.ResultSuccess, Target: "request:" + strconv.FormatInt(link.ID, 10),
+			Metadata: map[string]any{"requestId": link.ID, "folder": link.Folder, "expires": link.Expires, "byteLimit": link.ByteLimit},
+		}, spaceID)
 		return writeJSON(w, 201, link)
 	case http.MethodDelete:
 		id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
@@ -106,6 +111,10 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 		if err != nil {
 			return uploadIOError(err)
 		}
+		h.recordSpaceAudit(r, audit.Event{
+			Action: "file_request.close", Result: audit.ResultSuccess, Target: "request:" + strconv.FormatInt(id, 10),
+			Metadata: map[string]any{"requestId": id},
+		}, spaceID)
 		w.WriteHeader(204)
 		return nil
 	default:

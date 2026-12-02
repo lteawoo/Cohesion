@@ -1,81 +1,67 @@
 package spa
 
 import (
-	"embed"
-	"io"
+	"errors"
 	"io/fs"
 	"net/http"
+	"path"
+	"regexp"
+	"strings"
 
-	"github.com/rs/zerolog/log"
+	"taeu.kr/cohesion/internal/platform/web"
 )
 
-type spaResponseWriter struct {
-	http.ResponseWriter
-	status      int
-	wroteHeader bool
-}
+// Vite appends an eight-character content hash to generated asset names.
+var hashedAsset = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.[^/]+$`)
 
-// WriteHeader SPA 응답을 위한 WriteHeader 메서드
-func (w *spaResponseWriter) WriteHeader(status int) {
-	w.status = status
-	w.wroteHeader = true
-
-	// 404가 아닌 경우 바로 전달
-	if status != http.StatusNotFound {
-		w.ResponseWriter.WriteHeader(status)
-	}
-}
-
-// Write SPA 응답을 위한 Write 메서드
-func (w *spaResponseWriter) Write(b []byte) (int, error) {
-	if !w.wroteHeader {
-		w.WriteHeader(http.StatusOK)
-	}
-
-	// 404인 경우 버림
-	if w.status == http.StatusNotFound {
-		return len(b), nil
-	}
-
-	return w.ResponseWriter.Write(b)
-}
-
-// NewSPAHandler SPA 핸들러 생성 함수
-func NewSPAHandler(assets embed.FS, embedDir string) (http.HandlerFunc, error) {
+func NewSPAHandler(assets fs.FS, embedDir string) (http.HandlerFunc, error) {
 	distFS, err := fs.Sub(assets, embedDir)
 	if err != nil {
 		return nil, err
 	}
 
-	// 정적 파일 핸들러 설정
-	fileServer := http.FileServer(http.FS(distFS))
-
+	fileServer := http.FileServerFS(distFS)
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Wrapper 생성
-		wrapper := &spaResponseWriter{
-			ResponseWriter: w,
-			status:         http.StatusOK,
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			web.Handler(NotFound).ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
 		}
 
-		// FileServer 위임
-		fileServer.ServeHTTP(wrapper, r)
-
-		// 404인 경우 index.html 서빙
-		if wrapper.status == http.StatusNotFound {
-			file, err := distFS.Open("index.html")
-			if err != nil {
-				log.Error().Err(err).Msg("Failed to open index.html")
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		isAsset := name == "assets" || strings.HasPrefix(name, "assets/")
+		if name != "" && name != "index.html" {
+			info, err := fs.Stat(distFS, name)
+			switch {
+			case err == nil && !info.IsDir():
+				if isAsset && hashedAsset.MatchString(path.Base(name)) {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				fileServer.ServeHTTP(w, r)
+				return
+			case err != nil && !errors.Is(err, fs.ErrNotExist):
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
-			defer file.Close()
-
-			wrapper.Header().Set("Content-Type", "text/html; charset=utf-8")
-			wrapper.WriteHeader(http.StatusOK)
-
-			if _, err := io.Copy(wrapper, file); err != nil {
-				log.Error().Err(err).Msg("Error Serving index.html")
-			}
 		}
+		if isAsset {
+			http.NotFound(w, r)
+			return
+		}
+
+		w.Header().Set("Cache-Control", "no-cache")
+		indexRequest := *r
+		indexURL := *r.URL
+		indexURL.Path = "/"
+		indexRequest.URL = &indexURL
+		http.ServeFileFS(w, &indexRequest, distFS, "index.html")
 	}, nil
+}
+
+func NotFound(_ http.ResponseWriter, _ *http.Request) *web.Error {
+	return &web.Error{Code: http.StatusNotFound, Message: "Not found"}
 }

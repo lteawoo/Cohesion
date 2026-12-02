@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/platform/web"
@@ -71,6 +72,10 @@ func (h *Handler) handleDownloadLinks(w http.ResponseWriter, r *http.Request, sp
 		if err != nil {
 			return uploadIOError(err)
 		}
+		h.recordSpaceAudit(r, audit.Event{
+			Action: "download_link.revoke", Result: audit.ResultSuccess, Target: "download:" + strconv.FormatInt(id, 10),
+			Metadata: map[string]any{"linkId": id},
+		}, spaceID)
 		w.WriteHeader(204)
 		return nil
 	default:
@@ -197,6 +202,10 @@ func (h *Handler) createDownloadLink(w http.ResponseWriter, r *http.Request, own
 		return uploadIOError(err)
 	}
 	link.PublicOrigin = config.PublicShareOrigin()
+	h.recordSpaceAudit(r, audit.Event{
+		Action: "download_link.create", Result: audit.ResultSuccess, Target: "download:" + strconv.FormatInt(link.ID, 10),
+		Metadata: map[string]any{"linkId": link.ID, "expires": link.Expires, "itemCount": len(selection.files)},
+	}, spaceID)
 	return writeJSON(w, 201, link)
 }
 

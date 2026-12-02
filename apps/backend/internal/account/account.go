@@ -21,6 +21,7 @@ type User struct {
 	ID           int64     `json:"id"`
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"-"`
+	TokenVersion int64     `json:"-"`
 	Nickname     string    `json:"nickname"`
 	Role         Role      `json:"role"`
 	CreatedAt    time.Time `json:"createdAt"`
@@ -71,9 +72,10 @@ type CreateUserRequest struct {
 }
 
 type UpdateUserRequest struct {
-	Nickname *string `json:"nickname,omitempty"`
-	Password *string `json:"password,omitempty"`
-	Role     *Role   `json:"role,omitempty"`
+	Nickname             *string `json:"nickname,omitempty"`
+	Password             *string `json:"password,omitempty"`
+	Role                 *Role   `json:"role,omitempty"`
+	ExpectedTokenVersion *int64  `json:"-"`
 }
 
 func (p Permission) Allows(required Permission) bool {

@@ -97,7 +97,7 @@ func resetAdministratorPassword(environment string, terminal recoveryTerminal) e
 	}
 
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	target, err := store.GetUserByUsername(ctx, username)
+	target, err := store.GetRecoveryUser(ctx, username)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("find administrator: %w", err)

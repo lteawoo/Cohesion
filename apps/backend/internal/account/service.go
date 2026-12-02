@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,7 @@ type Storer interface {
 	CreateUser(ctx context.Context, req *CreateUserRequest, passwordHash string) (*User, error)
 	CreateInitialAdmin(ctx context.Context, req *CreateUserRequest, passwordHash string) (*User, error)
 	UpdateUser(ctx context.Context, id int64, req *UpdateUserRequest, passwordHash *string) (*User, error)
+	RevokeSessions(ctx context.Context, id, tokenVersion int64) error
 	DeleteUser(ctx context.Context, id int64) error
 	UpdateAdminPassword(ctx context.Context, target *User, passwordHash string) error
 	CountAdmins(ctx context.Context) (int, error)
@@ -43,7 +45,12 @@ type Service struct {
 var (
 	ErrInitialSetupCompleted = errors.New("initial setup already completed")
 	ErrLastAdministrator     = errors.New("at least one admin user must remain")
+	ErrSessionRevoked        = errors.New("session revoked")
+	ErrUserNotFound          = errors.New("user not found")
 )
+
+// Precomputed with bcrypt.DefaultCost, matching the cost of a stored password.
+const dummyPasswordHash = "$2y$10$cYmPPXF697c/BklnN/RlB.6lR527mZ65W21uSq9Cer44Uza2B2C/u"
 
 func NewService(store Storer) *Service {
 	return &Service{store: store}
@@ -269,14 +276,29 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 }
 
 func (s *Service) Authenticate(ctx context.Context, username, password string) (bool, error) {
+	user, err := s.AuthenticateUser(ctx, username, password)
+	return user != nil, err
+}
+
+// AuthenticateUser returns the same account snapshot whose password was checked.
+func (s *Service) AuthenticateUser(ctx context.Context, username, password string) (*User, error) {
 	user, err := s.store.GetUserByUsername(ctx, username)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = bcrypt.CompareHashAndPassword([]byte(dummyPasswordHash), []byte(password))
+		return nil, nil
+	}
 	if err != nil {
-		return false, nil
+		return nil, err
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return false, nil
+		return nil, nil
 	}
-	return true, nil
+	user.PasswordHash = ""
+	return user, nil
+}
+
+func (s *Service) RevokeSessions(ctx context.Context, id, tokenVersion int64) error {
+	return s.store.RevokeSessions(ctx, id, tokenVersion)
 }
 
 func (s *Service) GetUserPermissions(ctx context.Context, userID int64) ([]*UserSpacePermission, error) {

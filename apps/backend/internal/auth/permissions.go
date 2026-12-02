@@ -283,6 +283,14 @@ func deniedAuditRuleForRequest(r *http.Request) (deniedAuditRule, bool) {
 	if path == "/api/auth/me" && method == http.MethodPatch {
 		return deniedAuditRule{Action: "profile.update", AllowUnauthorized: true}, true
 	}
+	if tail, ok := strings.CutPrefix(path, "/api/me/shares/"); ok {
+		kind, id, found := strings.Cut(tail, "/")
+		if found && id != "" && !strings.Contains(id, "/") {
+			if action := ShareAuditAction(kind, method); action != "" {
+				return deniedAuditRule{Action: action, AllowUnauthorized: true}, true
+			}
+		}
+	}
 
 	if (path == "/api/audit/logs" || strings.HasPrefix(path, "/api/audit/logs/")) && method == http.MethodGet {
 		return deniedAuditRule{Action: "audit.logs.read", AllowUnauthorized: true}, true
@@ -320,8 +328,10 @@ func deniedAuditRuleForRequest(r *http.Request) (deniedAuditRule, bool) {
 			action = "space.quota.update"
 		case route.Resource == "members" && method == http.MethodPut:
 			action = "space.members.replace"
+		case route.Resource == "preview" && (method == http.MethodGet || method == http.MethodHead):
+			action = "file.preview"
 		case route.Resource == "files":
-			action, _ = DeniedAuditActionForSpaceFileAction(route.FileAction)
+			action, _ = DeniedAuditActionForSpaceFileRequest(route.FileAction, method)
 		}
 		if action != "" {
 			return deniedAuditRule{Action: action, AllowUnauthorized: true}, true
@@ -334,9 +344,49 @@ func deniedAuditRuleForRequest(r *http.Request) (deniedAuditRule, bool) {
 	return deniedAuditRule{}, false
 }
 
+func DeniedAuditActionForSpaceFileRequest(action, method string) (string, bool) {
+	switch action {
+	case "download-links":
+		resolved := ShareAuditAction("download", method)
+		return resolved, resolved != ""
+	case "file-requests":
+		resolved := ShareAuditAction("request", method)
+		return resolved, resolved != ""
+	default:
+		return DeniedAuditActionForSpaceFileAction(action)
+	}
+}
+
+// ShareAuditAction maps changes to a download link or an upload request.
+func ShareAuditAction(kind, method string) string {
+	switch kind {
+	case "download":
+		switch method {
+		case http.MethodPost:
+			return "download_link.create"
+		case http.MethodPatch:
+			return "download_link.update"
+		case http.MethodDelete:
+			return "download_link.revoke"
+		}
+	case "request":
+		switch method {
+		case http.MethodPost:
+			return "file_request.create"
+		case http.MethodPatch:
+			return "file_request.update"
+		case http.MethodDelete:
+			return "file_request.close"
+		}
+	}
+	return ""
+}
+
 // DeniedAuditActionForSpaceFileAction maps space file actions to denied audit actions.
 func DeniedAuditActionForSpaceFileAction(action string) (string, bool) {
 	switch action {
+	case "preview":
+		return "file.preview", true
 	case "download":
 		return "file.download", true
 	case "download-ticket":
