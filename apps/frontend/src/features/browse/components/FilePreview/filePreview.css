@@ -159,3 +159,20 @@
   min-width: 44px;
   min-height: 44px;
 }
+
+.media-quality-player {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+.media-quality-player > label {
+  align-self: flex-end;
+}
+
+.media-quality-player .file-preview-media {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}

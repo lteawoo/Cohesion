@@ -74,6 +74,9 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to inspect file")
 	}
+	if stream := r.URL.Query().Get("stream"); stream != "" {
+		return h.playback.serve(w, r, file, info, stream)
+	}
 	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	if r.URL.Query().Has("offset") && (err != nil || offset < 0 || offset >= info.Size()) {
 		return &web.Error{Code: 400, Message: "Invalid text offset"}

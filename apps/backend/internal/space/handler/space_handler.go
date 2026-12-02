@@ -43,6 +43,7 @@ type SearchIndexService interface {
 }
 
 type Handler struct {
+	playback          playbackService
 	canShareFiles     func(context.Context, int64, int64) (bool, error)
 	canReceiveFiles   func(context.Context, int64, int64) (bool, error)
 	spaceService      *space.Service

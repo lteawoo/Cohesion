@@ -23,7 +23,7 @@ export type PlayablePreview = MediaFilePreview & {
   onStatus: (status: MediaPreviewStatus) => void;
 };
 
-export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
+export function NativeMediaPreview({ kind, url, onStatus }: PlayablePreview) {
   const { t } = useTranslation();
   const attachMedia = useCallback((media: HTMLMediaElement | null) => {
     if (!media) return;
