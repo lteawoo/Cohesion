@@ -48,12 +48,13 @@ type SelfUpdateManagerConfig struct {
 }
 
 type SelfUpdateManager struct {
-	repoOwner    string
-	repoName     string
-	apiBaseURL   string
-	client       *http.Client
-	shutdownChan chan struct{}
-	store        *StatusStore
+	repoOwner      string
+	repoName       string
+	apiBaseURL     string
+	releaseClient  *http.Client
+	downloadClient *http.Client
+	shutdownChan   chan struct{}
+	store          *StatusStore
 
 	mu      sync.Mutex
 	running bool
@@ -106,12 +107,14 @@ func NewSelfUpdateManager(cfg SelfUpdateManagerConfig, shutdownChan chan struct{
 		repoOwner:  repoOwner,
 		repoName:   repoName,
 		apiBaseURL: strings.TrimSpace(cfg.APIBaseURL),
-		client: &http.Client{
+		releaseClient: &http.Client{
 			Timeout: requestTimeout,
 		},
-		shutdownChan: shutdownChan,
-		store:        store,
-		status:       initialStatus,
+		// The update context bounds the entire download, including the response body.
+		downloadClient: &http.Client{},
+		shutdownChan:   shutdownChan,
+		store:          store,
+		status:         initialStatus,
 	}
 }
 
@@ -181,7 +184,19 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 	if err != nil {
 		return err
 	}
-	executablePath = filepath.Clean(executablePath)
+	executablePath, err = filepath.EvalSymlinks(executablePath)
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+
+	archiveName, archiveURL, err := pickArchiveAsset(release.Assets, release.TagName, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	checksumURL, ok := findAssetDownloadURL(release.Assets, "checksums.txt")
+	if !ok {
+		return errors.New("checksums.txt 자산을 찾을 수 없습니다")
+	}
 
 	tmpDir, err := os.MkdirTemp(filepath.Dir(executablePath), ".cohesion-update-*")
 	if err != nil {
@@ -193,15 +208,6 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 			_ = os.RemoveAll(tmpDir)
 		}
 	}()
-
-	archiveName, archiveURL, err := pickArchiveAsset(release.Assets, release.TagName, runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		return err
-	}
-	checksumURL, ok := findAssetDownloadURL(release.Assets, "checksums.txt")
-	if !ok {
-		return errors.New("checksums.txt 자산을 찾을 수 없습니다")
-	}
 
 	archivePath := filepath.Join(tmpDir, archiveName)
 	checksumsPath := filepath.Join(tmpDir, "checksums.txt")
@@ -265,7 +271,7 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 		return fmt.Errorf("install verified updater: %w", err)
 	}
 
-	m.setStatus("switching", "업데이터를 실행했습니다. 서버를 종료합니다", targetVersion, release.HTMLURL)
+	m.setStatus("switching", "업데이트 적용을 위해 서버를 종료합니다", targetVersion, release.HTMLURL)
 	cmd := exec.Command(
 		updaterPath,
 		"--pid", strconv.Itoa(os.Getpid()),
@@ -286,7 +292,6 @@ func (m *SelfUpdateManager) execute(ctx context.Context, currentVersion string, 
 	}
 
 	cleanupTempDir = false
-	m.setStatus("switching", "업데이트 적용을 위해 서버를 종료합니다", targetVersion, release.HTMLURL)
 	if m.shutdownChan != nil {
 		select {
 		case m.shutdownChan <- struct{}{}:
@@ -410,7 +415,7 @@ func (m *SelfUpdateManager) fetchLatestRelease(ctx context.Context) (*githubRele
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "cohesion-self-updater")
 
-	resp, err := m.client.Do(req)
+	resp, err := m.releaseClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +432,9 @@ func (m *SelfUpdateManager) fetchLatestRelease(ctx context.Context) (*githubRele
 	if strings.TrimSpace(payload.TagName) == "" {
 		return nil, errors.New("latest release tag is empty")
 	}
+	if !validReleaseBasename(strings.TrimSpace(payload.TagName)) {
+		return nil, fmt.Errorf("invalid release tag: %q", payload.TagName)
+	}
 	return &payload, nil
 }
 
@@ -438,7 +446,7 @@ func (m *SelfUpdateManager) downloadFile(ctx context.Context, url, destinationPa
 	req.Header.Set("Accept", "application/octet-stream")
 	req.Header.Set("User-Agent", "cohesion-self-updater")
 
-	resp, err := m.client.Do(req)
+	resp, err := m.downloadClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -452,23 +460,25 @@ func (m *SelfUpdateManager) downloadFile(ctx context.Context, url, destinationPa
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		return err
-	}
-
-	return nil
+	_, err = io.Copy(out, resp.Body)
+	return errors.Join(err, out.Close())
 }
 
 func pickArchiveAsset(assets []githubReleaseAsset, tag, goos, goarch string) (string, string, error) {
 	candidates := buildArchiveNameCandidates(tag, goos, goarch)
 	for _, candidate := range candidates {
+		if !validReleaseBasename(candidate) {
+			return "", "", fmt.Errorf("invalid archive filename: %q", candidate)
+		}
 		if downloadURL, ok := findAssetDownloadURL(assets, candidate); ok {
 			return candidate, downloadURL, nil
 		}
 	}
 	return "", "", fmt.Errorf("지원되는 아카이브 자산을 찾을 수 없습니다 (tag=%s, os=%s, arch=%s)", tag, goos, goarch)
+}
+
+func validReleaseBasename(name string) bool {
+	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\:\x00") && !strings.Contains(name, "..")
 }
 
 func findAssetDownloadURL(assets []githubReleaseAsset, fileName string) (string, bool) {
@@ -633,7 +643,7 @@ func extractBinaryFromZip(archivePath, binaryName, outputPath string) error {
 	defer zipReader.Close()
 
 	for _, file := range zipReader.File {
-		if filepath.Base(file.Name) != binaryName {
+		if file.FileInfo().IsDir() || !file.Mode().IsRegular() || filepath.Base(file.Name) != binaryName {
 			continue
 		}
 

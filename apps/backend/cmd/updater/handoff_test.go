@@ -26,6 +26,9 @@ func TestHandoffFixtureServer(t *testing.T) {
 			os.Exit(23)
 		}
 	}
+	if _, err := system.NewStatusStore().MarkServerReady("v2"); err != nil {
+		t.Fatal(err)
+	}
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: time.Second}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/stop" {
@@ -110,7 +113,7 @@ func TestUpdaterHandoff(t *testing.T) {
 				}
 			})
 			args := updaterArgs{pid: previous.Process.Pid, target: target, replacement: staged, workdir: dir, argsFile: argsFile, healthURL: "http://" + addr + "/health", versionURL: "http://" + addr + "/version", targetVer: "v2", launchMode: system.LaunchModeBackground}
-			err = run(args, filepath.Join(dir, "restart-console.log"), newUpdaterLogger(io.Discard))
+			err = run(args, filepath.Join(dir, "logs", "app.log"), newUpdaterLogger(io.Discard))
 			status, readErr := system.NewStatusStore().Load()
 			if readErr != nil {
 				t.Fatal(readErr)

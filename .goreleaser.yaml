@@ -106,4 +106,5 @@ nfpms:
         packager: rpm
     scripts:
       postinstall: apps/backend/scripts/release/package/postinstall.sh
+      preremove: apps/backend/scripts/release/package/preremove.sh
       postremove: apps/backend/scripts/release/package/postremove.sh

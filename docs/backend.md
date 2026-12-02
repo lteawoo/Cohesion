@@ -17,6 +17,8 @@
 apps/backend/
 ├── config/                       # 환경별 설정 파일
 ├── main.go                       # 서버 조립, 서비스 부팅
+├── admin_password.go             # 기존 관리자 비밀번호 복구 CLI
+├── cmd/updater/                  # 바이너리 교체, 재기동 검증, 롤백
 ├── build.js                      # 프론트 번들 포함 프로덕션 빌드
 ├── dev.js                        # 개발용 실행 보조
 ├── embed_dev.go
@@ -127,7 +129,8 @@ pnpm release:check
 ## 설정/데이터 메모
 
 - 환경 설정 파일: `apps/backend/config/config.dev.yaml`, `apps/backend/config/config.prod.yaml`
-- SQLite 기본 경로는 개발에서 `apps/backend/config/dist/data/cohesion_dev.db`, 프로덕션에서 `<state-root>/data/cohesion.db`다. Linux 시스템 서비스의 기본 state root는 `/var/lib/cohesion`, macOS와 Windows는 `~/.cohesion`이다. 사용자 설치는 `COHESION_STATE_ROOT`로 지정할 수 있다.
+- SQLite 기본 경로는 개발에서 `apps/backend/config/dist/data/cohesion_dev.db`, 프로덕션에서 `<state-root>/data/cohesion.db`다.
+- 프로덕션 상태 경로는 `COHESION_STATE_ROOT`로 지정한다. 미지정 시 macOS, Windows, Linux 일반 실행은 `~/.cohesion`을 사용한다. Linux의 `systemd` 및 `package` 설치 채널은 `/var/lib/cohesion`을 사용하며, 일반 실행도 홈 디렉터리를 찾을 수 없거나 root 계정에서 기존 `/var/lib/cohesion` 디렉터리가 있으면 그 경로를 사용한다. Linux Homebrew 서비스는 Formula에서 상태 경로를 지정한다.
 - 서버 전송 상태:
   - ZIP 작업 상태와 업로드 용량 예약, 임시 파일 경로는 SQLite에 기록한다.
   - ZIP 파일은 프로덕션 `<state-root>/data/transfers/archives`, 개발 `dist/data/transfers/archives`에 보관한다. 프로세스 재기동 뒤에도 보존 기간이 남은 ZIP은 새 다운로드 요청으로 받을 수 있다.
@@ -135,9 +138,8 @@ pnpm release:check
   - 이어올리기 원본은 전송 상태 디렉터리의 `uploads/`에 보존한다. 대상 폴더에 완료용 임시 파일을 복사한 뒤 이름을 바꾸므로 게시 시 파일 한 개 분량의 추가 공간이 필요하다. 서버가 재시작되면 세션과 용량 예약을 복원한다.
   - 마지막 성공 청크로부터 24시간이 지나면 세션이 만료된다. 정리 주기는 1분이다. 완료 결과는 24시간 동안 소유자가 다시 조회할 수 있다.
 
-- 필수 secret bootstrap:
-  - JWT secret은 `COHESION_JWT_SECRET` 또는 `COHESION_JWT_SECRET_FILE`로 공급한다.
-  - 환경변수와 파일이 없으면 첫 실행 시 JWT 키를 생성하고 다음 기동에 재사용한다. 프로덕션에서 제공된 키가 32자 미만이면 부팅이 실패한다.
+- 비밀키 초기화:
+  - `COHESION_JWT_SECRET`을 지정하면 해당 값을 사용한다. 미지정 시 `COHESION_JWT_SECRET_FILE` 또는 기본 파일을 읽고, 파일에 키가 없으면 첫 기동에서 생성한 키를 같은 파일에 보관해 재사용한다. 기본 프로덕션 파일은 `<state-root>/secrets/jwt_secret`이며 프로덕션 키는 32자 이상이어야 한다.
   - SFTP host key는 `COHESION_SFTP_HOST_KEY_FILE` 우선, 별도 경로를 지정하지 않으면 프로덕션은 `<state-root>/secrets/`, 개발은 사용자 config 경로 또는 실행 파일 기준 `data/`를 사용한다.
 - 주요 런타임 설정:
   - HTTP 포트
@@ -145,10 +147,11 @@ pnpm release:check
   - FTP on/off 및 포트
   - SFTP on/off 및 포트
   - 감사 로그 보존 일수
+  - `public_origin` (`/api/config`의 `publicOrigin`)은 다운로드 및 파일 요청 링크에 사용할 외부 HTTPS origin이다. 호스트와 선택적 포트만 지정한다. 저장 즉시 적용하며, 빈 값이면 현재 브라우저 주소를 사용한다.
 
 ## 관리자 비밀번호 복구
 
-Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체제 계정으로 `cohesion admin reset-password`를 실행한다. 서비스가 `COHESION_STATE_ROOT`를 지정했다면 같은 값으로 실행한다. 기본 Linux 패키지 서비스에는 `sudo -u cohesion cohesion admin reset-password`를 사용한다.
+`admin_password.go`의 `cohesion admin reset-password`는 기존 설정과 DB를 열어 관리자 비밀번호를 재설정한다. Cohesion이 실행되는 컴퓨터의 대화형 터미널에서 서버와 같은 운영체제 계정과 상태 경로를 사용한다. 기본 Linux 패키지 서비스에는 `sudo -u cohesion env COHESION_STATE_ROOT=/var/lib/cohesion cohesion admin reset-password`를 사용한다.
 
 표시된 데이터베이스 경로를 확인한다. 관리자가 한 명이면 Enter로 선택하고, 여러 명이면 목록에서 대상 아이디를 입력한다. 새 비밀번호를 두 번 입력한다. 입력은 화면에 표시되지 않으며 Ctrl+C로 취소할 수 있다. 완료 메시지가 표시되면 브라우저에서 새 비밀번호로 로그인한다.
 
@@ -194,9 +197,9 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 | --- | --- |
 | `POST /api/spaces/{id}/files/download-links` | 파일 하나의 경로 `path` 또는 같은 폴더 파일 2~100개의 경로 목록 `paths`와 유효 일수 `days`(1~365)를 보내면 생성 시점의 사본과 링크를 만든다. |
 | `GET /api/spaces/{id}/files/download-links` | 공간의 활성 링크를 조회한다. 선택적으로 `path`로 파일을 지정한다. |
-| `DELETE /api/spaces/{id}/files/download-links?id={linkId}` | 관리자가 링크를 닫는다. 원본을 옮기거나 삭제한 뒤에도 사용할 수 있다. |
-| `GET /api/shared-file` | `X-Download-Link` 헤더로 공유한 파일의 이름·크기·만료 시각을 조회한다. |
-| `POST /api/shared-file` | 폼 본문의 `token`으로 사본을 다운로드한다. 응답은 첨부 파일로 전송한다. |
+| `DELETE /api/spaces/{id}/files/download-links?id={linkId}` | 관리자가 링크를 닫는다. 원본을 옮기거나 삭제한 뒤에도 이 요청으로 링크를 종료할 수 있다. |
+| `GET /api/shared-file` | `X-Download-Link` 헤더로 이름·크기·만료 시각을 조회한다. 여러 파일을 공유한 경우 `items`에 파일 목록을 반환한다. |
+| `POST /api/shared-file` | 폼 본문의 `token`으로 사본을 다운로드한다. 묶음에서는 `item`으로 1부터 시작하는 파일 번호를 지정하거나, 생략해 전체 ZIP을 받는다. |
 
 링크마다 사본 크기만큼 서버 저장 공간이 필요하다. 스페이스에 할당량이 있으면 활성 사본과 생성 중인 사본의 합에도 같은 크기의 별도 한도가 적용된다. 이 한도나 사본 볼륨의 여유 용량을 초과하면 서버가 507을 반환한다. 서버는 사본을 최대 2개까지 동시에 준비하고, 준비 슬롯이 모두 사용 중이면 새 생성 요청에 429를 반환한다. 서버가 재시작되어도 사본과 링크가 유지된다. 새 요청마다 링크 상태와 발급자의 현재 권한을 확인한다. 원본 수정이나 삭제로는 공유가 종료되지 않으므로 공개를 끝낼 때는 링크를 닫는다.
 
@@ -204,7 +207,7 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 ## 내 공유 API
 
-로그인 계정은 자신이 발급했고 현재도 해당 유형의 공유 권한이 있는 스페이스의 항목을 관리한다. 다운로드 링크에는 `file.read`와 스페이스 `manage`, 파일 요청에는 `file.write`와 스페이스 `write` 권한이 필요하다.
+웹의 내 공유 화면(`myShares`)은 이 API로 로그인 계정이 발급한 항목을 관리한다. 발급 이후에도 해당 스페이스에서 공유 권한이 있어야 한다. 다운로드 링크에는 `file.read`와 스페이스 `manage`, 파일 요청에는 `file.write`와 스페이스 `write` 권한이 필요하다.
 
 | 요청 | 동작 |
 | --- | --- |
@@ -229,7 +232,7 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
   - `valid`, `not_found`, `not_directory`, `permission_denied`, `reserved_storage_overlap` 결과를 HTTP 200으로 반환
   - `space.write` 권한 필요
 - `/api/spaces/{id}/browse?path=...`
-  - 선택한 스페이스 내부 탐색 전용
+  - 선택한 스페이스 내부 탐색 전용. 파일 목록과 사이드바의 현재 폴더 및 하위 폴더 목록에 같은 응답을 사용한다.
   - 스페이스 권한 기준으로 접근 제어
 
 `/api/browse`를 스페이스 내부 탐색 대체 경로로 쓰지 않는다.
@@ -238,8 +241,8 @@ Cohesion을 실행하는 컴퓨터의 터미널에서 서버와 같은 운영체
 
 ## 운영 로그
 
-- `<runtime-root>`는 `COHESION_RUNTIME_ROOT`로 지정한다. 기본값은 실행 파일이 있는 디렉터리다. 백그라운드 업데이트 후 새 프로세스의 표준 출력·오류는 `logs/restart-console.log`에 남는다.
-- 운영 로그: `<runtime-root>/logs/app.log`
+- `<runtime-root>`는 `COHESION_RUNTIME_ROOT`로 지정한다. 기본값은 실행 파일이 있는 디렉터리다. PID 파일은 `<runtime-root>/cohesion.pid`, 재시작·업데이트 상태는 기본적으로 `<runtime-root>/data/system-status.json`에 기록한다.
+- 운영 로그는 `<runtime-root>/logs/app.log`에 남는다. 업데이터가 백그라운드에서 시작한 프로세스의 표준 출력·오류도 이 파일에 기록한다.
 - 접근 로그: `<runtime-root>/logs/access.log`
 - 업데이터 로그: `<runtime-root>/logs/updater.log`
 - 기본 Air 개발 경로에서는 실행 파일이 `apps/backend/tmp/main.exe`이므로 로그 위치는 `apps/backend/tmp/logs/*`이다.
@@ -256,6 +259,10 @@ rg "level=(ERROR|FATAL)" apps/backend/tmp/logs/app.log
 # 접근 로그 확인
 tail -f apps/backend/tmp/logs/access.log
 ```
+
+## 직접 설치본 업데이트
+
+Linux와 Windows의 직접 설치본은 앱에서 업데이트할 수 있다. `internal/system`이 릴리스와 체크섬을 확인한 뒤 `cmd/updater/`에서 빌드한 `cohesion-updater`에 전환을 넘긴다. 업데이터가 기존 PID의 종료를 기다리고 바이너리를 교체한 다음 기존 인자와 작업 디렉터리로 서버를 시작한다. 새 버전과 상태 응답을 확인할 수 없으면 이전 바이너리를 복원하고 재기동한다.
 
 ## 검증 기준
 

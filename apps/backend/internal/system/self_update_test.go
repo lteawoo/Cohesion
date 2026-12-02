@@ -1,10 +1,18 @@
 package system
 
 import (
+	"archive/zip"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildArchiveNameCandidates(t *testing.T) {
@@ -41,6 +49,92 @@ func TestPickArchiveAsset(t *testing.T) {
 	}
 	if url != "https://example/archive.tar.gz" {
 		t.Fatalf("unexpected archive url: %s", url)
+	}
+}
+
+func TestSelfUpdateRejectsUnsafeReleaseNames(t *testing.T) {
+	for _, tag := range []string{"v1/other", `v1\other`, "v1..2"} {
+		t.Run(tag, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(githubRelease{TagName: tag})
+			}))
+			defer server.Close()
+			manager := SelfUpdateManager{apiBaseURL: server.URL, releaseClient: server.Client()}
+			if _, err := manager.fetchLatestRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid release tag") {
+				t.Fatalf("expected invalid release tag error, got %v", err)
+			}
+			assets := []githubReleaseAsset{{Name: "cohesion_" + tag + "_linux_amd64.tar.gz", BrowserDownloadURL: server.URL}}
+			if _, _, err := pickArchiveAsset(assets, tag, "linux", "amd64"); err == nil || !strings.Contains(err.Error(), "invalid archive filename") {
+				t.Fatalf("expected invalid archive filename error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSelfUpdateDownloadUsesContextDeadline(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "release archive")
+	}))
+	defer server.Close()
+	t.Setenv(lifecycleStatusPathEnv, filepath.Join(t.TempDir(), "system-status.json"))
+	manager := NewSelfUpdateManager(SelfUpdateManagerConfig{RequestTimeout: time.Nanosecond}, nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	destination := filepath.Join(t.TempDir(), "archive.zip")
+	if err := manager.downloadFile(ctx, server.URL, destination); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(destination); err != nil || string(content) != "release archive" {
+		t.Fatalf("downloaded content = %q, %v", content, err)
+	}
+
+	cancel()
+	if err := manager.downloadFile(ctx, server.URL, destination); err == nil {
+		t.Fatal("expected canceled download to fail")
+	}
+}
+
+func TestExtractBinaryFromZipSkipsNonRegularEntries(t *testing.T) {
+	root := t.TempDir()
+	archive := filepath.Join(root, "release.zip")
+	file, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	writer := zip.NewWriter(file)
+	for _, entry := range []struct {
+		name, content string
+		mode          os.FileMode
+	}{
+		{"directory/cohesion.exe/", "", os.ModeDir | 0o755},
+		{"symlink/cohesion.exe", "link target", os.ModeSymlink | 0o777},
+		{"cohesion.exe", "regular binary", 0o755},
+	} {
+		header := zip.FileHeader{Name: entry.name}
+		header.SetMode(entry.mode)
+		destination, err := writer.CreateHeader(&header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry.content != "" {
+			if _, err := io.WriteString(destination, entry.content); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(root, "cohesion.exe")
+	if err := extractBinaryFromZip(archive, "cohesion.exe", output); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(output); err != nil || string(content) != "regular binary" {
+		t.Fatalf("extracted binary = %q, %v", content, err)
 	}
 }
 

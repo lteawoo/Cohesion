@@ -104,6 +104,51 @@ func TestProbeVersionEndpointRejectsUnexpectedVersion(t *testing.T) {
 	}
 }
 
+func TestResolveLogDirUsesRuntimeRoot(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(t.TempDir(), "cohesion")
+	t.Setenv(system.RuntimeRootDirEnv, " "+root+" ")
+	if got := resolveLogDir(target); got != filepath.Join(root, "logs") {
+		t.Fatalf("log directory = %q; want logs under %q", got, root)
+	}
+	t.Setenv(system.RuntimeRootDirEnv, "")
+	if got, want := resolveLogDir(target), filepath.Join(filepath.Dir(target), "logs"); got != want {
+		t.Fatalf("log directory = %q; want %q", got, want)
+	}
+}
+
+func TestRunRecordsEarlyFailureAndAttemptsRestartAfterExit(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(system.RuntimeRootDirEnv, root)
+	t.Setenv("COHESION_SYSTEM_STATUS_PATH", "")
+	store := system.NewStatusStore()
+	if err := store.Save(system.SelfUpdateStatus{Operation: "update", State: "switching"}); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := exec.Command(executable, "-test.run=^$")
+	if err := previous.Run(); err != nil {
+		t.Fatal(err)
+	}
+	args := updaterArgs{
+		pid:      previous.Process.Pid,
+		target:   filepath.Join(root, "missing-executable"),
+		workdir:  root,
+		argsFile: filepath.Join(root, "missing-args.json"),
+	}
+	err = run(args, filepath.Join(root, "logs", "app.log"), newUpdaterLogger(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "read application arguments") || !strings.Contains(err.Error(), "previous binary restart failed") {
+		t.Fatalf("expected arguments and restart errors, got %v", err)
+	}
+	status, err := store.Load()
+	if err != nil || status.State != "failed" || status.RuntimeState != "failed" {
+		t.Fatalf("expected failed status, got %+v, %v", status, err)
+	}
+}
+
 func TestRollbackAndRestartPreviousPersistsFailureWhenRollbackFails(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "system-status.json")
 	t.Setenv("COHESION_SYSTEM_STATUS_PATH", statusPath)

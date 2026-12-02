@@ -16,7 +16,11 @@ function parseArgs(argv) {
   for (let index = 2; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--tag') {
-      parsed.tag = argv[index + 1] ?? '';
+      const value = argv[index + 1]?.trim();
+      if (!value || value.startsWith('-')) {
+        throw new Error('missing value for --tag');
+      }
+      parsed.tag = value;
       index += 1;
       continue;
     }
@@ -107,11 +111,17 @@ function renderFormula({ version, tag, darwinAmd64, darwinArm64, linuxAmd64, lin
 
   service do
     run [opt_bin/"cohesion"]
-    service_env = { COHESION_RUNTIME_ROOT: (var/"cohesion/runtime").to_s }
+    service_env = {
+      COHESION_INSTALL_CHANNEL: "homebrew",
+      COHESION_RUNTIME_ROOT: (var/"cohesion/runtime").to_s,
+    }
     if OS.linux?
-      # Keep using state prepared for an existing service account.
-      legacy_config = Pathname.new("/var/lib/cohesion/config/config.prod.yaml")
-      service_env[:COHESION_STATE_ROOT] = (legacy_config.readable? ? "/var/lib/cohesion" : (var/"cohesion").to_s)
+      legacy_state = Pathname.new("/var/lib/cohesion")
+      if legacy_state.writable? && (legacy_state/"config/config.prod.yaml").readable?
+        service_env[:COHESION_STATE_ROOT] = legacy_state.to_s
+      else
+        service_env[:COHESION_STATE_ROOT] = (var/"cohesion").to_s
+      end
     end
     environment_variables service_env
     working_dir (var/"cohesion").to_s
@@ -124,8 +134,10 @@ function renderFormula({ version, tag, darwinAmd64, darwinArm64, linuxAmd64, lin
     <<~EOS
       Cohesion stores config/, data/ and secrets/ under its state directory.
       macOS: ~/.cohesion
-      Linux services: #{var}/cohesion, or /var/lib/cohesion for an existing readable installation.
-      Set COHESION_STATE_ROOT to the same directory when running password recovery on Linux.
+      Linux services: #{var}/cohesion, or /var/lib/cohesion if its state directory is
+      writable and its config is readable by the service account. Direct Linux runs
+      normally use ~/.cohesion. Set COHESION_STATE_ROOT to the service's state directory
+      when running password recovery for that service.
 
       Start the service:
         brew services start cohesion

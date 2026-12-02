@@ -7,7 +7,7 @@ This directory keeps the Cohesion Homebrew formula source before it is published
 - Tap repository name: `lteawoo/homebrew-cohesion`
 - Install command: `brew install lteawoo/cohesion/cohesion`
 - Update command: `brew upgrade cohesion`
-- macOS config/data/secrets: `~/.cohesion`. Linux services use `$(brew --prefix)/var/cohesion` or keep an existing readable installation in `/var/lib/cohesion`.
+- macOS config/data/secrets live in `~/.cohesion`. Linux services use `$(brew --prefix)/var/cohesion` or keep `/var/lib/cohesion` if the service account can write that directory and read its existing config.
 
 ## Files
 
@@ -24,7 +24,7 @@ pnpm release:homebrew-formula
 Render a specific tag:
 
 ```bash
-pnpm release:homebrew-formula --tag v0.5.18
+pnpm release:homebrew-formula --tag v0.15.1
 ```
 
 ## Publish Checklist

@@ -2,13 +2,21 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
-pid_file="${COHESION_RUNTIME_ROOT:-$script_dir}/cohesion.pid"
+runtime_root="${COHESION_RUNTIME_ROOT:-}"
+runtime_root="${runtime_root#"${runtime_root%%[![:space:]]*}"}"
+runtime_root="${runtime_root%"${runtime_root##*[![:space:]]}"}"
+pid_file="${runtime_root:-$script_dir}/cohesion.pid"
 [[ -f "$pid_file" ]] || { echo "Cohesion has no PID file."; exit 0; }
 pid="$(cat "$pid_file")"
-[[ "$pid" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Cohesion PID file." >&2; exit 1; }
+if [[ ! "$pid" =~ ^[1-9][0-9]{0,9}$ ]] || (( pid > 2147483647 )); then
+  echo "Invalid Cohesion PID file." >&2
+  exit 1
+fi
 
 is_cohesion() {
-  local executable record
+  local executable record process_name
+  process_name="$(ps -p "$pid" -o comm= 2>/dev/null)" || return 1
+  [[ "${process_name##*/}" == *cohesion* ]] || return 1
   if [[ -e "/proc/$pid/exe" ]]; then
     executable="$(readlink "/proc/$pid/exe")" || return 1
     [[ "$executable" -ef "$script_dir/cohesion" ]]

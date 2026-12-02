@@ -6,20 +6,50 @@ import (
 	"testing"
 )
 
-func TestResolveProductionHomeDirForOS_LinuxUsesVarLibRoot(t *testing.T) {
-	appDir, err := resolveProductionHomeDirForOS("linux")
-	if err != nil {
-		t.Fatalf("resolve production home dir for linux: %v", err)
+func TestResolveProductionHomeDirForOS_LinuxServiceChannels(t *testing.T) {
+	for _, channel := range []string{" SyStEmD ", " PACKAGE\t"} {
+		t.Run(channel, func(t *testing.T) {
+			t.Setenv(InstallChannelEnv, channel)
+			if got, err := resolveProductionHomeDirForOS("linux"); err != nil || got != "/var/lib/cohesion" {
+				t.Fatalf("production home = %q, %v; want /var/lib/cohesion", got, err)
+			}
+		})
 	}
+}
 
-	if appDir != "/var/lib/cohesion" {
-		t.Fatalf("expected %q, got %q", "/var/lib/cohesion", appDir)
+func TestResolveLinuxProductionHomeDir(t *testing.T) {
+	home := t.TempDir()
+	existingSystemRoot := t.TempDir()
+	missingSystemRoot := filepath.Join(t.TempDir(), "missing")
+	userState := filepath.Join(home, ".cohesion")
+	for _, tc := range []struct {
+		name, channel, home, systemRoot, want string
+		euid                                  int
+	}{
+		{"default", "", home, existingSystemRoot, userState, 1000},
+		{"direct", "direct", home, existingSystemRoot, userState, 1000},
+		{"homebrew", "homebrew", home, existingSystemRoot, userState, 1000},
+		{"unknown", "unknown", home, existingSystemRoot, userState, 1000},
+		{"home unavailable", "", "", missingSystemRoot, missingSystemRoot, 1000},
+		{"root with system state", "direct", home, existingSystemRoot, existingSystemRoot, 0},
+		{"root without system state", "direct", home, missingSystemRoot, userState, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(InstallChannelEnv, tc.channel)
+			t.Setenv("HOME", tc.home)
+			t.Setenv("USERPROFILE", tc.home)
+			if got := resolveLinuxProductionHomeDir(tc.euid, tc.systemRoot); got != tc.want {
+				t.Fatalf("production home = %q; want %q", got, tc.want)
+			}
+		})
 	}
 }
 
 func TestResolveProductionHomeDirForOS_UsesUserHomeOutsideLinux(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	t.Setenv(InstallChannelEnv, "systemd")
 
 	appDir, err := resolveProductionHomeDirForOS("darwin")
 	if err != nil {
@@ -35,6 +65,7 @@ func TestResolveProductionHomeDirForOS_UsesUserHomeOutsideLinux(t *testing.T) {
 func TestResolveProductionHomeDir_UsesStateRootOverride(t *testing.T) {
 	stateRoot := t.TempDir()
 	t.Setenv(ProductionStateRootEnv, stateRoot)
+	t.Setenv(InstallChannelEnv, "package")
 
 	appDir, err := ResolveProductionHomeDir()
 	if err != nil {
@@ -68,6 +99,7 @@ func TestEnsureProductionHomeDir_UsesStateRootOverride(t *testing.T) {
 func TestExpandHomePath(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 
 	expanded, ok := ExpandHomePath("~/cohesion/config.yaml")
 	if !ok {
