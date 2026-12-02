@@ -11,6 +11,7 @@ import {
   type RoleItem,
 } from '@/api/roles';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import { ApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
 import { useTranslation } from 'react-i18next';
 
@@ -61,7 +62,7 @@ const PermissionSettings = () => {
         return roleList[0]?.name ?? '';
       });
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('permissionSettings.loadFailed'));
+      message.error(error instanceof ApiError ? error.message : t('permissionSettings.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -94,7 +95,7 @@ const PermissionSettings = () => {
       setNewRoleDescription('');
       message.success(t('permissionSettings.roleCreateSuccess'));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('permissionSettings.roleCreateFailed'));
+      message.error(error instanceof ApiError ? error.message : t('permissionSettings.roleCreateFailed'));
     } finally {
       setCreating(false);
     }
@@ -112,7 +113,7 @@ const PermissionSettings = () => {
       setSelectedRole(nextRoles[0]?.name ?? '');
       message.success(t('permissionSettings.roleDeleteSuccess'));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('permissionSettings.roleDeleteFailed'));
+      message.error(error instanceof ApiError ? error.message : t('permissionSettings.roleDeleteFailed'));
     } finally {
       setDeleting(false);
     }
@@ -135,7 +136,7 @@ const PermissionSettings = () => {
       }
       message.success(t('permissionSettings.savePermissionsSuccess'));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('permissionSettings.savePermissionsFailed'));
+      message.error(error instanceof ApiError ? error.message : t('permissionSettings.savePermissionsFailed'));
     } finally {
       setSaving(false);
     }

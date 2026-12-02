@@ -1,4 +1,5 @@
 import { apiFetch } from './client';
+import { toAccountManagementError } from './accountManagementError';
 import type { Space } from '@/features/space/types';
 
 export type AccountRole = string;
@@ -41,22 +42,10 @@ export interface SpaceMember {
   permission: SpacePermission;
 }
 
-async function parseError(response: Response): Promise<Error> {
-  try {
-    const data = await response.json() as { message?: string };
-    if (data.message) {
-      return new Error(data.message);
-    }
-  } catch {
-    // noop
-  }
-  return new Error(`Request failed: ${response.status}`);
-}
-
 export async function listAccounts(): Promise<AccountUser[]> {
   const response = await apiFetch('/api/accounts');
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.loadAccountsFailed');
   }
   return response.json();
 }
@@ -71,7 +60,7 @@ export async function createAccount(payload: CreateAccountRequest): Promise<Acco
   });
 
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.createFailed');
   }
 
   return response.json();
@@ -87,7 +76,7 @@ export async function updateAccount(id: number, payload: UpdateAccountRequest): 
   });
 
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.editFailed');
   }
 
   return response.json();
@@ -99,14 +88,14 @@ export async function deleteAccount(id: number): Promise<void> {
   });
 
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.deleteFailed');
   }
 }
 
 export async function listAccountPermissions(id: number): Promise<UserSpacePermission[]> {
   const response = await apiFetch(`/api/accounts/${id}/permissions`);
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.loadSpacePermissionsFailed');
   }
   return response.json();
 }
@@ -120,14 +109,14 @@ export async function updateAccountPermissions(id: number, permissions: UserSpac
     body: JSON.stringify({ permissions }),
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.saveSpacePermissionsFailed');
   }
 }
 
 export async function listSpaces(): Promise<Space[]> {
   const response = await apiFetch('/api/spaces');
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'storeErrors.loadSpaceListFailed');
   }
   return response.json();
 }
@@ -135,7 +124,7 @@ export async function listSpaces(): Promise<Space[]> {
 export async function listSpaceMembers(spaceId: number): Promise<SpaceMember[]> {
   const response = await apiFetch(`/api/spaces/${spaceId}/members`);
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'spaceSettings.loadMembersFailed');
   }
   return response.json();
 }
@@ -149,6 +138,6 @@ export async function updateSpaceMembers(spaceId: number, permissions: UserSpace
     body: JSON.stringify({ members: permissions }),
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'spaceSettings.saveMembersFailed');
   }
 }

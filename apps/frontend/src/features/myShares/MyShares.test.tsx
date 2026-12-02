@@ -72,6 +72,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows the formatted bundle name in the clipboard fallback dialog', async () => {
+  api.mockResolvedValue(response([download()]));
+  const user = userEvent.setup();
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Clipboard unavailable'));
+  const page = mount();
+  const copyName = 'roadmap.pdf 외 2개 링크 복사';
+
+  await user.click(await page.findByRole('button', { name: copyName }));
+
+  expect(await page.findByRole('dialog', { name: copyName })).toBeTruthy();
+  clipboard.mockRestore();
+});
+
 it('filters linked downloads and file requests by name, space, type and status and restores filters on Back', async () => {
   api.mockImplementation(async (path: RequestInfo | URL) => path === '/api/me/shares?view=history'
     ? response([closed(download(), 'revoked')])

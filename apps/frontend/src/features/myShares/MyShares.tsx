@@ -30,7 +30,7 @@ function ShareTime({ timestamp, active, now }: { timestamp: number; active: bool
 interface ShareRowProps {
   item: MyShare;
   now: number;
-  onCopy: (item: ActiveShare, opener: HTMLButtonElement) => void;
+  onCopy: (item: ActiveShare, name: string, opener: HTMLButtonElement) => void;
   onAction: (selection: ShareDialogSelection, opener: HTMLButtonElement) => void;
 }
 
@@ -83,7 +83,7 @@ function ShareRow({ item, now, onCopy, onAction }: ShareRowProps) {
             type="button"
             className="my-shares-button"
             aria-label={t('myShares.copyNamed', { name })}
-            onClick={(event) => onCopy(item, event.currentTarget)}
+            onClick={(event) => onCopy(item, name, event.currentTarget)}
           >
             {t('myShares.copy')}
           </button>
@@ -151,7 +151,7 @@ function MySharesView({ view }: { view: ShareView }) {
     });
   }
 
-  async function copy(item: ActiveShare, opener: HTMLButtonElement) {
+  async function copy(item: ActiveShare, name: string, opener: HTMLButtonElement) {
     if (shareDeadline(item) <= Date.now()) {
       setNotice('unavailable');
       reload();
@@ -163,7 +163,7 @@ function MySharesView({ view }: { view: ShareView }) {
       await navigator.clipboard.writeText(address);
       setNotice('copied');
     } catch {
-      openDialog({ item, name: item.name, action: 'copy', address }, opener);
+      openDialog({ item, name, action: 'copy', address }, opener);
     }
   }
 
@@ -223,7 +223,7 @@ function MySharesView({ view }: { view: ShareView }) {
                       key={`${item.kind}:${item.id}`}
                       item={item}
                       now={now}
-                      onCopy={(share, opener) => void copy(share, opener)}
+                      onCopy={(share, name, opener) => void copy(share, name, opener)}
                       onAction={openDialog}
                     />
                   ))}

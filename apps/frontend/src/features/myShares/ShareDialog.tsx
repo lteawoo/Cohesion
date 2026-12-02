@@ -100,7 +100,7 @@ export default function ShareDialog({ selection, unavailable, now, onDismiss, on
     edit: t('myShares.edit'),
     end: t('myShares.endTitle'),
     remove: t('myShares.removeTitle'),
-    copy: t('fileRequest.copy'),
+    copy: t('myShares.copyNamed', { name }),
   };
   const descriptions = {
     manage: name,

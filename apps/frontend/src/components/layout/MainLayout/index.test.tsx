@@ -255,6 +255,21 @@ describe('MainLayout header search', () => {
     expect(h.navigate).toHaveBeenCalledWith('/search?q=al');
   });
 
+  it('shows the empty result state after a search settles and closes when the query clears', async () => {
+    vi.useFakeTimers();
+    h.spaceState.spaces = [{ id: 1, name: 'Alpha' }];
+    const view = render(<MainLayout />);
+    const input = view.getByPlaceholderText('mainLayout.searchPlaceholder') as HTMLInputElement;
+
+    changeInputValue(input, 'missing');
+    expect(view.getByText('mainLayout.searchLoading')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(420); });
+
+    expect(view.getByText('mainLayout.searchNoResults')).toBeTruthy();
+    changeInputValue(input, '');
+    expect(view.queryByText('mainLayout.searchNoResults')).toBeNull();
+  });
+
   it('selects a suggestion and routes back to the browse page', async () => {
     vi.useFakeTimers();
     h.spaceState.spaces = [{ id: 1, name: 'Alpha' }];

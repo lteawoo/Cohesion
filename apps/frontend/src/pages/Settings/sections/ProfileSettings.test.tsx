@@ -146,13 +146,13 @@ describe('ProfileSettings', () => {
     expect(mockRefreshSession).not.toHaveBeenCalled();
   });
 
-  it('renders read-only profile controls without save action when profile.write is missing', () => {
+  it('shows the custom role name and read-only controls when profile.write is missing', () => {
     mockUseAuth.mockReturnValue({
       user: {
         id: 9,
         username: 'viewer',
         nickname: 'Viewer',
-        role: 'user',
+        role: 'reviewer',
         permissions: ['profile.read'],
       },
       logout: mockLogout,
@@ -161,6 +161,7 @@ describe('ProfileSettings', () => {
 
     const view = renderProfile();
 
+    expect(view.getByText('reviewer')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'profileSettings.save' })).toBeNull();
     expect(view.queryByPlaceholderText('profileSettings.currentPasswordPlaceholder')).toBeNull();
     expect(view.getByPlaceholderText('profileSettings.nicknamePlaceholder').hasAttribute('disabled')).toBe(true);

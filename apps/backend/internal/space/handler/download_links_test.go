@@ -152,9 +152,27 @@ func TestPublicDownloadLinkSnapshotRestartAndRevocation(t *testing.T) {
 	s.serve("DELETE", linkRoute+"?id="+strconv.FormatInt(first.ID, 10), "", nil, 2, 204)
 	s.download(first.Token, 404)
 	s.download(second.Token, 200)
-	stale := s.serve("POST", "/api/shared-file", url.Values{"token": {first.Token}}.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Mode": "navigate", "Accept": "text/html"}, 0, 303)
-	if stale.Header().Get("Location") != "/share" {
-		t.Fatal("unexpected redirect")
+	staleForm := url.Values{"token": {first.Token}}.Encode()
+	for _, mode := range []string{"navigate", ""} {
+		headers := map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Accept": "text/html"}
+		if mode != "" {
+			headers["Sec-Fetch-Mode"] = mode
+		}
+		stale := s.serve("POST", "/api/shared-file", staleForm, headers, 0, 303)
+		if stale.Header().Get("Location") != "/share" {
+			t.Fatal("unexpected redirect")
+		}
+	}
+	for _, headers := range []map[string]string{
+		{"Accept": "application/json"},
+		{"Accept": "text/html", "Sec-Fetch-Mode": "cors"},
+		{"Accept": "text/html", "X-Download-Link": first.Token},
+	} {
+		headers["Content-Type"] = "application/x-www-form-urlencoded"
+		stale := s.serve("POST", "/api/shared-file", staleForm, headers, 0, 404)
+		if stale.Header().Get("Content-Type") != "application/json" || !json.Valid(stale.Body.Bytes()) {
+			t.Fatal("expected a JSON error for an API client")
+		}
 	}
 	s.managers[2] = false
 	s.download(second.Token, 404)
