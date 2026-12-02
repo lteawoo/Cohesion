@@ -1,6 +1,7 @@
 import { Space as AntSpace } from 'antd';
 import type { TableColumnsType, MenuProps } from 'antd';
 import {
+  FolderOpenOutlined,
   FolderFilled,
   FileOutlined,
   DownloadOutlined,
@@ -85,6 +86,7 @@ export function buildTableColumns(
 
 // Context menu builders
 export interface ContextMenuCallbacks {
+  onOpen: (record: FileNode) => void;
   onShare?: (path: string) => void;
   onDownload: (path: string) => void;
   onCopy: (sources: string[]) => void;
@@ -105,6 +107,12 @@ export function buildSingleItemMenu(
 ): MenuProps['items'] {
   const canWriteFiles = options?.canWriteFiles ?? true;
   return [
+    {
+      key: 'open',
+      icon: <FolderOpenOutlined />,
+      label: t('browseMenu.open'),
+      onClick: () => callbacks.onOpen(record),
+    },
     {
       key: 'download',
       icon: <DownloadOutlined />,

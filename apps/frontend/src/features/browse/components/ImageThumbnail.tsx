@@ -20,7 +20,7 @@ export const ImageThumbnail: React.FC<ImageThumbnailProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  const src = `/api/spaces/${spaceId}/files/download?path=${encodeURIComponent(path)}`;
+  const src = `/api/spaces/${spaceId}/preview?image=thumb&path=${encodeURIComponent(path.replace(/^\/+/, ''))}`;
 
   if (error) {
     return (

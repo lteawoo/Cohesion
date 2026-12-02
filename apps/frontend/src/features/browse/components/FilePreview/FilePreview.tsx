@@ -1,4 +1,4 @@
-import { CloseOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Spin, theme } from 'antd';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -7,8 +7,9 @@ import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
 import type { FileNode } from '../../types';
-import MediaPreview from './MediaPreview';
+import MediaPreview from './QualityPlayer';
 import type { PlayablePreview } from './MediaPreview';
+import TextPages from './TextPages';
 import './filePreview.css';
 
 const PdfPreview = lazy(() => import('./PdfPreview').catch(() => ({ default: PreviewRenderError })));
@@ -111,10 +112,10 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Loaded
         : <img className="file-preview-image" src={preview.url} alt={fileName} onError={() => setImageFailed(true)} />;
       break;
     case 'pdf':
-      content = <Suspense fallback={<PreviewLoading />}><PdfPreview bytes={preview.bytes} /></Suspense>;
+      content = <Suspense fallback={<PreviewLoading />}><PdfPreview url={preview.url} /></Suspense>;
       break;
     case 'text':
-      content = <pre className="file-preview-text" dir="auto">{preview.text}</pre>;
+      content = <TextPages first={preview} />;
       break;
     case 'audio':
     case 'video':
@@ -130,7 +131,6 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Loaded
 export default function FilePreview({ file, spaceId, mobile, previous, next, onNavigate, onClose, onDownload, location }: FilePreviewProps) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const titleId = useId();
   const fileNameId = useId();
   const locationId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -138,7 +138,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
   const checkingMedia = 'checking' in preview && preview.checking;
-  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError'].includes(preview.kind);
+  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -175,25 +175,24 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     >
       <header className="file-preview-header">
         <div className="file-preview-heading">
-          <h2 id={titleId}>{t('filePreview.title')}</h2>
+          <Button
+            ref={closeButtonRef}
+            type="text"
+            icon={<ArrowLeftOutlined aria-hidden />}
+              aria-label={t('filePreview.close')}
+              title={t('filePreview.close')}
+              onClick={onClose}
+            />
+          <h2 id={fileNameId} className="file-preview-name" aria-live="polite" title={file.name}><bdi>{file.name}</bdi></h2>
           <div className="file-preview-actions">
             {(canDownload || preview.kind === 'loading') && (
               <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload || checkingMedia}>
                 {t('folderContent.download')}
               </Button>
             )}
-            <Button
-              ref={closeButtonRef}
-              type="text"
-              icon={<CloseOutlined aria-hidden />}
-              aria-label={t('filePreview.close')}
-              title={t('filePreview.close')}
-              onClick={onClose}
-            />
           </div>
         </div>
         <div className="file-preview-filebar">
-          <bdi id={fileNameId} className="file-preview-name" aria-live="polite" title={file.name}>{file.name}</bdi>
           <div className="file-preview-navigation">
             <Button
               type="text"
@@ -243,7 +242,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
       <dialog
         ref={dialogRef}
         className="file-preview-dialog"
-        aria-labelledby={titleId}
+        aria-labelledby={fileNameId}
         aria-modal="true"
         style={colors}
         onDragEnter={(event) => event.stopPropagation()}
@@ -267,5 +266,5 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     );
   }
 
-  return <aside className="file-preview-sidebar" aria-labelledby={titleId} style={colors}>{panel}</aside>;
+  return <article className="file-viewer" aria-labelledby={fileNameId} style={colors}>{panel}</article>;
 }

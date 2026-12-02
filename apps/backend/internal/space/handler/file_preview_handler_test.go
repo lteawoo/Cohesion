@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"taeu.kr/cohesion/internal/space"
@@ -101,42 +100,75 @@ func TestFilePreviewTypesAndHeaders(t *testing.T) {
 func TestFilePreviewLimitsAndDownload(t *testing.T) {
 	root := t.TempDir()
 	_, mux := previewTestRoute(t, root)
-	atTextLimit := bytes.Repeat([]byte("a"), previewTextLimit)
+	atTextLimit := bytes.Repeat([]byte("a"), previewTextPageSize)
 	if err := os.WriteFile(filepath.Join(root, "limit.txt"), atTextLimit, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if rec := requestPreview(mux, http.MethodGet, "limit.txt"); rec.Code != http.StatusOK || rec.Body.Len() != previewTextLimit {
+	if rec := requestPreview(mux, http.MethodGet, "limit.txt"); rec.Code != http.StatusOK || rec.Body.Len() != previewTextPageSize {
 		t.Fatalf("text at limit: status %d, size %d", rec.Code, rec.Body.Len())
 	}
 
-	for _, tc := range []struct {
-		name   string
-		prefix string
-		limit  int64
-	}{
-		{"large.txt", "text", previewTextLimit},
-		{"large.pdf", "%PDF-1.4\n", previewImagePDFLimit},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(root, tc.name)
-			if err := os.WriteFile(path, []byte(tc.prefix+strings.Repeat(" ", 512)), 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Truncate(path, tc.limit+1); err != nil {
-				t.Fatal(err)
-			}
-			rec := requestPreview(mux, http.MethodGet, tc.name)
-			if rec.Code != http.StatusRequestEntityTooLarge {
-				t.Fatalf("preview exceeding limit: status %d, body %q", rec.Code, rec.Body)
-			}
-			req := httptest.NewRequest(http.MethodGet, "/api/spaces/1/files/download?path="+tc.name, nil)
-			req.Header.Set("Range", "bytes=0-3")
-			download := httptest.NewRecorder()
-			mux.ServeHTTP(download, req)
-			if download.Code != http.StatusPartialContent || download.Body.String() != tc.prefix[:4] {
-				t.Fatalf("download: status %d, body %q", download.Code, download.Body)
-			}
-		})
+	data := append(atTextLimit[:previewTextPageSize-1:previewTextPageSize-1], []byte("한글")...)
+	if err := os.WriteFile(filepath.Join(root, "large.txt"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := requestPreview(mux, http.MethodGet, "large.txt")
+	if first.Code != 200 || first.Body.Len() != previewTextPageSize-1 {
+		t.Fatalf("first page: %d, %d bytes", first.Code, first.Body.Len())
+	}
+	target := "/api/spaces/1/preview?path=large.txt&offset=" + first.Header().Get("X-Cohesion-Next-Offset") + "&revision=" + first.Header().Get("X-Cohesion-Revision")
+	second := httptest.NewRecorder()
+	mux.ServeHTTP(second, httptest.NewRequest("GET", target, nil))
+	if second.Code != 200 || second.Body.String() != "한글" || second.Header().Get("X-Cohesion-Next-Offset") != "" {
+		t.Fatal("invalid last page", second.Code)
+	}
+	if err := os.WriteFile(filepath.Join(root, "large.txt"), []byte("edited"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stale := httptest.NewRecorder()
+	mux.ServeHTTP(stale, httptest.NewRequest("GET", target, nil))
+	if stale.Code == 200 {
+		t.Fatal("served stale continuation")
+	}
+	pdf := filepath.Join(root, "large.pdf")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.4"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(pdf, previewOriginalImageLimit+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{"preview?format=pdf&", "files/download?"} {
+		req := httptest.NewRequest("GET", "/api/spaces/1/"+endpoint+"path=large.pdf", nil)
+		req.Header.Set("Range", "bytes=0-3")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != 206 || rec.Body.String() != "%PDF" {
+			t.Fatalf("%s: status %d", endpoint, rec.Code)
+		}
+	}
+
+}
+
+func TestScreenAndThumbnailDimensions(t *testing.T) {
+	root := t.TempDir()
+	_, mux := previewTestRoute(t, root)
+	file, err := os.Create(filepath.Join(root, "wide.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewNRGBA(image.Rect(0, 0, 2048, 64))); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for view, width := range map[string]int{"thumb": 256, "screen": 1920} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/spaces/1/preview?path=wide.png&image="+view, nil))
+		cfg, err := png.DecodeConfig(rec.Body)
+		if err != nil || rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || cfg.Width != width {
+			t.Fatalf("%s: %d %+v %v", view, rec.Code, cfg, err)
+		}
 	}
 }
 

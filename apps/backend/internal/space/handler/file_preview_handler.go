@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -17,9 +18,9 @@ import (
 )
 
 const (
-	previewImagePDFLimit = 20 << 20
-	previewTextLimit     = 1 << 20
-	previewTextMIME      = "text/plain; charset=utf-8"
+	previewOriginalImageLimit = 20 << 20
+	previewTextPageSize       = 1 << 20
+	previewTextMIME           = "text/plain; charset=utf-8"
 )
 
 func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spaceID int64) (webErr *web.Error) {
@@ -73,11 +74,51 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to inspect file")
 	}
-	kind, mediaType, content, webErr := readPreview(file, info)
+	if stream := r.URL.Query().Get("stream"); stream != "" {
+		return h.playback.serve(w, r, file, info, stream)
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if r.URL.Query().Has("offset") && (err != nil || offset < 0 || offset >= info.Size()) {
+		return &web.Error{Code: 400, Message: "Invalid text offset"}
+	}
+	revision := strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
+	if expected := r.URL.Query().Get("revision"); expected != "" && expected != revision {
+		return &web.Error{Code: 409, Message: "File changed"}
+	}
+	kind, mediaType, content, webErr := readPreview(file, info, offset)
 	if webErr != nil {
 		return webErr
 	}
 
+	if r.URL.Query().Get("format") == "pdf" && kind != "pdf" || r.URL.Query().Has("offset") && kind != "text" {
+		return &web.Error{Code: 415, Message: "File type changed"}
+	}
+	view := r.URL.Query().Get("image")
+	if view != "" {
+		if kind != "image" || (view != "screen" && view != "thumb") {
+			return &web.Error{Code: 415, Message: "Unsupported image"}
+		}
+		mediaType, content, webErr = renderPreviewImage(r.Context(), file, info, mediaType, view)
+		if webErr != nil {
+			return webErr
+		}
+	} else if kind == "image" && info.Size() > previewOriginalImageLimit && r.Method != http.MethodHead {
+		return &web.Error{Code: 413, Message: "Request a screen-sized image"}
+	}
+	if kind == "pdf" {
+		w.Header().Set("X-Cohesion-Revision", revision)
+	}
+	if kind == "text" {
+		length, err := content.Seek(0, io.SeekEnd)
+		if err != nil {
+			return storageAccessWebError(err, "File not found", "Failed to inspect text")
+		}
+		content.Seek(0, io.SeekStart)
+		if offset+length < info.Size() {
+			w.Header().Set("X-Cohesion-Next-Offset", strconv.FormatInt(offset+length, 10))
+			w.Header().Set("X-Cohesion-Revision", revision)
+		}
+	}
 	w.Header().Set("X-Cohesion-Preview-Kind", kind)
 	w.Header().Set("Content-Type", mediaType)
 	disposition := "attachment"
@@ -107,13 +148,13 @@ func (w *previewResponseWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker, *web.Error) {
+func readPreview(file *os.File, info os.FileInfo, offset int64) (string, string, io.ReadSeeker, *web.Error) {
 	tooLarge := &web.Error{Code: http.StatusRequestEntityTooLarge, Message: "File is too large to preview"}
 	unsupported := &web.Error{Code: http.StatusUnsupportedMediaType, Message: "File type is not supported for preview"}
 	size := info.Size()
 	switch strings.ToLower(filepath.Ext(info.Name())) {
 	case ".svg", ".svgz", ".html", ".htm", ".xhtml":
-		if size > previewImagePDFLimit {
+		if size > previewOriginalImageLimit {
 			return "", "", nil, tooLarge
 		}
 		return "", "", nil, unsupported
@@ -131,9 +172,6 @@ func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker
 		}
 		return kind, mediaType, io.NewSectionReader(file, 0, size), nil
 	}
-	if size > previewImagePDFLimit {
-		return "", "", nil, tooLarge
-	}
 
 	mediaType := sniffPreviewType(header)
 	switch mediaType {
@@ -142,14 +180,22 @@ func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker
 	case "application/pdf":
 		return "pdf", mediaType, io.NewSectionReader(file, 0, size), nil
 	case previewTextMIME:
-		if size > previewTextLimit {
-			return "", "", nil, tooLarge
+		length := min(size-offset, int64(previewTextPageSize))
+		data, err := io.ReadAll(io.NewSectionReader(file, offset, length))
+		if offset+length < size {
+			// A UTF-8 sequence split by the page boundary belongs to the next page.
+			start := len(data) - 1
+			for start > 0 && !utf8.RuneStart(data[start]) && len(data)-start < utf8.UTFMax {
+				start--
+			}
+			if start >= 0 && !utf8.FullRune(data[start:]) {
+				data = data[:start]
+			}
 		}
-		data, err := io.ReadAll(io.MultiReader(bytes.NewReader(header), content))
 		if err != nil {
 			return "", "", nil, storageAccessWebError(err, "File not found", "Failed to read file")
 		}
-		if !isPreviewText(data) {
+		if !validTextBytes(data) || (offset == 0 && !isPreviewText(data)) {
 			return "", "", nil, unsupported
 		}
 		return "text", mediaType, bytes.NewReader(data), nil
@@ -158,13 +204,13 @@ func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker
 	}
 }
 
-func isPreviewText(data []byte) bool {
-	if !utf8.Valid(data) || bytes.IndexFunc(data, func(r rune) bool {
+func validTextBytes(data []byte) bool {
+	return utf8.Valid(data) && bytes.IndexFunc(data, func(r rune) bool {
 		return unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' && r != '\f'
-	}) >= 0 {
-		return false
-	}
+	}) < 0
+}
 
+func isPreviewText(data []byte) bool {
 	// A leading BOM masks markup signatures in DetectContentType. SVG markup
 	// has no signature there, so exclude its root tag explicitly.
 	probe := bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
