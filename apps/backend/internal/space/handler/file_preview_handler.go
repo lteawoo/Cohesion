@@ -74,6 +74,23 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to inspect file")
 	}
+	if r.URL.Query().Get("format") == "subtitle" {
+		switch strings.ToLower(filepath.Ext(info.Name())) {
+		case ".vtt", ".srt", ".smi", ".sami":
+		default:
+			return &web.Error{Code: 415, Message: "Unsupported subtitle"}
+		}
+		const limit = 4 << 20
+		if !info.Mode().IsRegular() || info.Size() > limit {
+			return &web.Error{Code: 413, Message: "Subtitle too large"}
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		http.ServeContent(w, r, info.Name(), time.Time{}, io.NewSectionReader(file, 0, info.Size()))
+		return nil
+	}
 	if stream := r.URL.Query().Get("stream"); stream != "" {
 		return h.playback.serve(w, r, file, info, stream)
 	}

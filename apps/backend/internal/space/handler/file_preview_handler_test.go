@@ -227,3 +227,34 @@ func TestFilePreviewPathProtection(t *testing.T) {
 		}
 	}
 }
+
+func TestSubtitlePreview(t *testing.T) {
+	root := t.TempDir()
+	_, mux := previewTestRoute(t, root)
+	content := []byte{0xbe, 0xc8, 0xb3, 0xe7}
+	for _, name := range []string{"video.SMI", "other.bin"} {
+		if err := os.WriteFile(filepath.Join(root, name), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "large.vtt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(filepath.Join(root, "large.vtt"), (4<<20)+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		code int
+	}{{"video.SMI", 200}, {"other.bin", 415}, {"large.vtt", 413}, {"../outside.smi", 403}, {"missing.srt", 404}} {
+		req := httptest.NewRequest("GET", "/api/spaces/1/preview?format=subtitle&path="+url.QueryEscape(tc.path), nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Errorf("%s: got %d, want %d", tc.path, rec.Code, tc.code)
+		}
+		if tc.code == 200 && (!bytes.Equal(rec.Body.Bytes(), content) || rec.Header().Get("Content-Type") != "application/octet-stream") {
+			t.Error("invalid subtitle response")
+		}
+	}
+}
