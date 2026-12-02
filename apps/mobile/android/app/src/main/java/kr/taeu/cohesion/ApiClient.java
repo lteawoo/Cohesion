@@ -16,9 +16,15 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import static kr.taeu.cohesion.AccountStore.SESSION_LOCK;
 
@@ -26,15 +32,19 @@ final class ApiClient {
     private static final Object REFRESH_LOCK = new Object();
     private static final String ACCESS = "cohesion_access_token";
     private static final String REFRESH = "cohesion_refresh_token";
+    static final String SESSION_EXPIRED = "세션이 만료되었습니다. 다시 로그인하세요.";
+    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~-]+");
+    private static final Pattern SECONDS = Pattern.compile("[0-9]+");
 
     record Space(long id, String name) {}
     record Folder(String path, String name) {}
     record Session(String id, long offset, String status, String filename) {}
-    private record Response(int code, Object body, Map<String, List<String>> headers) {}
+    record Response(int code, Object body, Map<String, List<String>> headers) {}
     private record Body(byte[] data, int size, String type, long offset) {}
 
     static final class ApiError extends Exception {
         final int code;
+        final long retryAfterMillis;
         private final String reason;
 
         ApiError(int code, String message) {
@@ -42,9 +52,14 @@ final class ApiClient {
         }
 
         ApiError(int code, String message, String reason) {
+            this(code, message, reason, 0);
+        }
+
+        ApiError(int code, String message, String reason, long retryAfterMillis) {
             super(message);
             this.code = code;
             this.reason = reason;
+            this.retryAfterMillis = retryAfterMillis;
         }
 
         boolean retryable() {
@@ -157,7 +172,7 @@ final class ApiClient {
                         } else {
                             if (refreshed.code == 401) {
                                 accounts.clear();
-                                throw signInAgain();
+                                throw new ApiError(401, SESSION_EXPIRED);
                             }
                             check(refreshed);
                             current = account(origin, refreshed);
@@ -169,6 +184,7 @@ final class ApiClient {
                 account = current;
             }
             response = request(origin, method, path, body, ACCESS + "=" + account.access());
+            if (response.code == 401) throw new ApiError(401, SESSION_EXPIRED);
         }
         check(response);
         return response.body;
@@ -176,7 +192,8 @@ final class ApiClient {
 
     private AccountStore.Account bound(String origin, long user) throws ApiError {
         AccountStore.Account account = accounts.read();
-        if (account == null || !account.matches(origin, user)) throw signInAgain();
+        if (account == null) throw new ApiError(401, SESSION_EXPIRED);
+        if (!account.matches(origin, user)) throw signInAgain();
         return account;
     }
 
@@ -184,26 +201,53 @@ final class ApiClient {
         return new ApiError(401, "전송을 계속하려면 처음에 사용한 서버와 계정으로 로그인하세요.");
     }
 
-    private static AccountStore.Account account(String origin, Response response) throws JSONException {
+    static AccountStore.Account account(String origin, Response response) throws JSONException {
         if (!(response.body instanceof JSONObject data)) throw new JSONException("Invalid login response");
         JSONObject user = data.getJSONObject("user");
         long id = user.getLong("id");
         String name = user.getString("username");
         String access = "";
         String refresh = "";
+        Instant now = Instant.now();
         for (Map.Entry<String, List<String>> header : response.headers.entrySet()) {
             if (!"Set-Cookie".equalsIgnoreCase(header.getKey())) continue;
             for (String value : header.getValue()) {
-                String pair = value.split(";", 2)[0].trim();
-                if (origin.startsWith("http://") && value.matches("(?is).*;\\s*Secure\\s*(?:;.*)?$")) continue;
-                if (pair.startsWith(ACCESS + "=")) access = pair.substring(ACCESS.length() + 1);
-                if (pair.startsWith(REFRESH + "=")) refresh = pair.substring(REFRESH.length() + 1);
+                String[] parts = value.split(";");
+                if (parts.length == 0) continue;
+                String pair = parts[0].trim();
+                int separator = pair.indexOf('=');
+                if (separator < 0) continue;
+                String cookie = pair.substring(0, separator);
+                if (!cookie.equals(ACCESS) && !cookie.equals(REFRESH)) continue;
+                String token = pair.substring(separator + 1);
+                if (!TOKEN.matcher(token).matches() || unusableCookie(parts, origin, now)) continue;
+                if (cookie.equals(ACCESS)) access = token;
+                else refresh = token;
             }
         }
-        if (id <= 0 || !access.matches("[A-Za-z0-9._~-]+") || !refresh.matches("[A-Za-z0-9._~-]+")) {
+        if (id <= 0 || access.isEmpty() || refresh.isEmpty()) {
             throw new JSONException("Invalid login cookies");
         }
         return new AccountStore.Account(origin, id, name, access, refresh);
+    }
+
+    private static boolean unusableCookie(String[] parts, String origin, Instant now) {
+        for (int index = 1; index < parts.length; index++) {
+            String[] attribute = parts[index].trim().split("=", 2);
+            if ("Secure".equalsIgnoreCase(attribute[0]) && origin.startsWith("http://")) return true;
+            if (attribute.length != 2) continue;
+            String value = attribute[1].trim();
+            try {
+                if ("Max-Age".equalsIgnoreCase(attribute[0].trim()) && Long.parseLong(value) <= 0) return true;
+                if ("Expires".equalsIgnoreCase(attribute[0].trim()) &&
+                        !ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().isAfter(now)) {
+                    return true;
+                }
+            } catch (NumberFormatException | DateTimeParseException ignored) {
+                // Ignore malformed cookie attributes.
+            }
+        }
+        return false;
     }
 
     private static Body json(JSONObject data) {
@@ -268,16 +312,19 @@ final class ApiClient {
         if (connection != null) new Thread(connection::disconnect, "cohesion-http-cancel").start();
     }
 
-    private static void check(Response response) throws ApiError {
+    static void check(Response response) throws ApiError {
         if (response.code >= 200 && response.code < 300) {
             if (response.body == null) throw new ApiError(0, "서버에서 올바른 응답을 받지 못했습니다.");
             return;
         }
+        long retryAfter = response.code == 429 ? retryAfterSeconds(response.headers) : -1;
         String message = switch (response.code) {
             case 401 -> "로그인 정보를 확인하세요.";
             case 403 -> "서버에서 이 작업에 대한 권한을 허용하지 않았습니다.";
             case 404 -> "업로드 세션이나 폴더를 찾을 수 없습니다.";
             case 428 -> "서버의 초기 설정을 웹에서 완료하세요.";
+            case 429 -> retryAfter < 0 ? "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+                    : "요청이 너무 많습니다. " + retryAfter + "초 후 다시 시도하세요.";
             case 507 -> "대상 스페이스의 저장 공간이 부족합니다.";
             default -> "서버 오류 (HTTP " + response.code + ")";
         };
@@ -285,6 +332,20 @@ final class ApiClient {
             message = "웹 브라우저의 최종 서버 주소를 입력하세요.";
         }
         String reason = response.body instanceof JSONObject object ? object.optString("error") : "";
-        throw new ApiError(response.code, message, reason);
+        throw new ApiError(response.code, message, reason, TimeUnit.SECONDS.toMillis(Math.max(0, retryAfter)));
+    }
+
+    private static long retryAfterSeconds(Map<String, List<String>> headers) {
+        for (Map.Entry<String, List<String>> header : headers.entrySet()) {
+            if (!"Retry-After".equalsIgnoreCase(header.getKey()) || header.getValue().isEmpty()) continue;
+            String value = header.getValue().get(0).trim();
+            if (!SECONDS.matcher(value).matches()) return -1;
+            try {
+                return Long.parseLong(value);
+            } catch (NumberFormatException overflow) {
+                return Long.MAX_VALUE;
+            }
+        }
+        return -1;
     }
 }

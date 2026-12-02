@@ -2,6 +2,8 @@ package kr.taeu.cohesion;
 
 import android.app.job.JobParameters;
 import android.app.job.JobService;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import java.util.HashMap;
@@ -13,6 +15,7 @@ import java.util.concurrent.Executors;
 public final class TransferJob extends JobService {
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private final Map<Integer, UploadRunner> active = new HashMap<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
     public boolean onStartJob(JobParameters parameters) {
@@ -27,9 +30,9 @@ public final class TransferJob extends JobService {
     private void run(JobParameters parameters, UploadRunner runner) {
         int id = parameters.getJobId();
         long[] lastUpdate = {0};
-        boolean retry = false;
+        UploadRunner.Attempt attempt = null;
         try {
-            retry = runner.run((completed, total, percent) -> {
+            attempt = runner.run((completed, total, percent) -> {
                 long now = SystemClock.elapsedRealtime();
                 if (now - lastUpdate[0] < 750) return;
                 lastUpdate[0] = now;
@@ -41,11 +44,17 @@ public final class TransferJob extends JobService {
                 });
             });
         } finally {
-            boolean reschedule = retry;
+            UploadRunner.Attempt result = attempt;
             getMainExecutor().execute(() -> {
-                if (active.get(id) == runner) {
+                if (active.get(id) != runner) return;
+                if (result != null && !result.reschedule() && result.delayMillis() > 0) {
+                    // JobScheduler's backoff can be shorter than Retry-After.
+                    handler.postDelayed(() -> {
+                        if (active.get(id) == runner) executor.execute(() -> run(parameters, runner));
+                    }, result.delayMillis());
+                } else {
                     active.remove(id);
-                    jobFinished(parameters, reschedule);
+                    jobFinished(parameters, result != null && result.reschedule());
                 }
             });
         }
@@ -61,6 +70,7 @@ public final class TransferJob extends JobService {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         for (UploadRunner runner : active.values()) runner.stop();
         active.clear();
         executor.shutdownNow();

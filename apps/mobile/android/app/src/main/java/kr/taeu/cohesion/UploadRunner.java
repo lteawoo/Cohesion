@@ -17,23 +17,23 @@ import javax.net.ssl.SSLException;
 
 final class UploadRunner {
     private static final int CHUNK = 4 * 1024 * 1024;
-    private static final ReentrantLock[] BATCH_LOCKS = new ReentrantLock[16];
-    static {
-        for (int i = 0; i < BATCH_LOCKS.length; i++) BATCH_LOCKS[i] = new ReentrantLock();
-    }
 
     interface Progress {
         void update(int completed, int total, int percent);
     }
 
+    record Attempt(boolean reschedule, long delayMillis) {
+        private static final Attempt DONE = new Attempt(false, 0);
+    }
+
+    private final Context context;
     private final int batchId;
-    private final TransferStore store;
     private final ApiClient api;
     private volatile boolean stopped;
 
     UploadRunner(Context context, int batchId, Network network) {
+        this.context = context.getApplicationContext();
         this.batchId = batchId;
-        store = TransferStore.get(context);
         api = new ApiClient(new AccountStore(context), network);
     }
 
@@ -42,54 +42,67 @@ final class UploadRunner {
         api.disconnectAsync();
     }
 
-    boolean run(Progress progress) {
-        ReentrantLock lock = BATCH_LOCKS[Math.floorMod(batchId, BATCH_LOCKS.length)];
+    Attempt run(Progress progress) {
+        ReentrantLock lock = TransferStore.batchLock(batchId);
         lock.lock();
         try {
-            if (stopped) return false;
-            return uploadBatch(progress);
+            if (stopped) return Attempt.DONE;
+            TransferStore store = TransferStore.get(context);
+            TransferStore.Batch batch = store.batch(batchId);
+            if (batch == null || !batch.phase().equals(TransferStore.QUEUED)) return Attempt.DONE;
+            long remaining = batch.retryAt() - System.currentTimeMillis();
+            if (remaining > 0) return new Attempt(false, remaining);
+            return uploadBatch(store, batch, progress);
         } finally {
             lock.unlock();
         }
     }
 
-    private boolean uploadBatch(Progress progress) {
-        TransferStore.Batch batch = store.batch(batchId);
-        if (batch == null || !batch.phase().equals(TransferStore.QUEUED)) return false;
+    private Attempt uploadBatch(TransferStore store, TransferStore.Batch batch, Progress progress) {
         List<TransferStore.Entry> entries = store.entries(batchId);
         int completed = (int) entries.stream().filter(e -> e.state().equals(TransferStore.COMPLETE)).count();
         int total = entries.size();
-        boolean retry = false;
         for (TransferStore.Entry entry : entries) {
             if (stopped) break;
             if (!entry.pending()) continue;
             final int previous = completed;
             IntConsumer fileProgress = percent -> progress.update(previous, total, percent);
             try {
-                if (upload(batch, entry, fileProgress)) {
+                if (upload(store, batch, entry, fileProgress)) {
                     completed++;
                     progress.update(completed, total, 100);
                 }
             } catch (ApiClient.ApiError error) {
                 if (stopped) break;
-                boolean transientFailure = error.retryable();
-                store.mark(entry.id(), transientFailure ? TransferStore.WAITING : TransferStore.FAILED,
-                        error.getMessage());
-                retry |= transientFailure;
+                if (error.code == 401) {
+                    store.pauseForSignIn(batchId, error.getMessage());
+                    Transfers.notifySignIn(context, error.getMessage());
+                    break;
+                }
+                if (error.retryable()) {
+                    return retry(store, batch, entry, error.retryAfterMillis, error.getMessage());
+                }
+                store.mark(entry.id(), TransferStore.FAILED, error.getMessage());
             } catch (SSLException error) {
                 if (!stopped) store.mark(entry.id(), TransferStore.FAILED, "서버의 TLS 인증서를 확인하세요.");
             } catch (JSONException | ClassCastException | ProtocolException error) {
                 if (!stopped) store.mark(entry.id(), TransferStore.FAILED, "서버의 업로드 응답을 이해할 수 없습니다.");
             } catch (IOException error) {
                 if (stopped) break;
-                store.mark(entry.id(), TransferStore.WAITING, "연결을 다시 시도합니다.");
-                retry = true;
+                return retry(store, batch, entry, 0, "서버에 연결할 수 없습니다. 네트워크를 확인하세요.");
             }
         }
-        return retry;
+        return Attempt.DONE;
     }
 
-    private boolean upload(TransferStore.Batch batch, TransferStore.Entry entry, IntConsumer progress)
+    private Attempt retry(TransferStore store, TransferStore.Batch batch, TransferStore.Entry entry,
+                          long retryAfterMillis, String detail) {
+        long now = System.currentTimeMillis();
+        TransferRetry retry = store.failedAttempt(batch, entry.id(), retryAfterMillis, detail, now);
+        return retry.paused() ? Attempt.DONE : new Attempt(true, retry.at() - now);
+    }
+
+    private boolean upload(TransferStore store, TransferStore.Batch batch, TransferStore.Entry entry, IntConsumer progress)
             throws IOException, ApiClient.ApiError, JSONException {
         ApiClient.Session session;
         if (entry.session().isEmpty()) {
@@ -105,7 +118,7 @@ final class UploadRunner {
                 session = api.create(batch, entry);
             }
         }
-        if (finished(entry, session)) return true;
+        if (finished(store, entry, session)) return true;
         long offset = activeOffset(session, entry);
         store.progress(entry.id(), session.id(), offset);
         File file = store.staged(entry.id());
@@ -120,7 +133,7 @@ final class UploadRunner {
                     int count = (int) Math.min(bytes.length, entry.size() - offset);
                     source.readFully(bytes, 0, count);
                     ApiClient.Session ack = api.append(batch, session.id(), offset, bytes, count);
-                    if (finished(entry, ack)) return true;
+                    if (finished(store, entry, ack)) return true;
                     long next = activeOffset(ack, entry);
                     if (next != offset + count) throw new JSONException("Invalid acknowledged offset");
                     offset = next;
@@ -131,7 +144,7 @@ final class UploadRunner {
         }
         if (stopped) return false;
         store.publishing(entry.id());
-        if (!finished(entry, api.finish(batch, session.id()))) {
+        if (!finished(store, entry, api.finish(batch, session.id()))) {
             throw new JSONException("Missing completion receipt");
         }
         return true;
@@ -144,7 +157,8 @@ final class UploadRunner {
         return session.offset();
     }
 
-    private boolean finished(TransferStore.Entry entry, ApiClient.Session session) throws JSONException {
+    private boolean finished(TransferStore store, TransferStore.Entry entry, ApiClient.Session session)
+            throws JSONException {
         if (!session.status().equals("uploaded")) return false;
         if (session.filename().isEmpty()) throw new JSONException("Missing receipt filename");
         store.complete(entry, session.filename());

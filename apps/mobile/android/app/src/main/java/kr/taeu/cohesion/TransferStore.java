@@ -9,11 +9,13 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 final class TransferStore extends SQLiteOpenHelper {
     static final String PREPARING = "preparing";
     static final String DRAFT = "draft";
     static final String QUEUED = "queued";
+    static final String PAUSED = "paused";
     static final String READY = "ready";
     static final String COPYING = "copying";
     static final String COPY_ERROR = "copy_error";
@@ -21,13 +23,23 @@ final class TransferStore extends SQLiteOpenHelper {
     static final String WAITING = "waiting";
     static final String FAILED = "failed";
     static final String COMPLETE = "complete";
+    private static final String PENDING = "state IN ('ready','uploading','waiting')";
+    private static final String INCOMPLETE = "(state = 'failed' OR " + PENDING + ")";
+    private static final ReentrantLock[] BATCH_LOCKS = new ReentrantLock[16];
+    static {
+        for (int index = 0; index < BATCH_LOCKS.length; index++) BATCH_LOCKS[index] = new ReentrantLock();
+    }
 
     record Batch(int id, String phase, String origin, long userId, long spaceId,
-                 String spaceName, String path) {}
+                 String spaceName, String path, int retryFailures, long retryAt) {}
     record Entry(long id, int batchId, String name, long size, long offset, String state,
                  String session, boolean publishing, String detail, String result) {
         boolean pending() {
             return state.equals(READY) || state.equals(UPLOADING) || state.equals(WAITING);
+        }
+
+        boolean incomplete() {
+            return pending() || state.equals(FAILED);
         }
     }
 
@@ -42,9 +54,14 @@ final class TransferStore extends SQLiteOpenHelper {
         return instance;
     }
 
-    private TransferStore(Context context) {
-        super(context, "native-transfers.db", null, 1);
+    TransferStore(Context context) {
+        super(context, "native-transfers.db", null, 2);
         spool = new File(context.getFilesDir(), "transfer-spool");
+        setWriteAheadLoggingEnabled(true);
+    }
+
+    static ReentrantLock batchLock(int batch) {
+        return BATCH_LOCKS[Math.floorMod(batch, BATCH_LOCKS.length)];
     }
 
     @Override
@@ -52,7 +69,8 @@ final class TransferStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE batch (id INTEGER PRIMARY KEY AUTOINCREMENT, phase TEXT NOT NULL," +
                 " origin TEXT NOT NULL DEFAULT '', user_id INTEGER NOT NULL DEFAULT 0," +
                 " space_id INTEGER NOT NULL DEFAULT 0, space_name TEXT NOT NULL DEFAULT ''," +
-                " path TEXT NOT NULL DEFAULT '')");
+                " path TEXT NOT NULL DEFAULT '', retry_failures INTEGER NOT NULL DEFAULT 0," +
+                " retry_at INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE file (id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL," +
                 " name TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0," +
                 " offset INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, session TEXT NOT NULL DEFAULT ''," +
@@ -63,14 +81,18 @@ final class TransferStore extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Unsupported database version " + oldVersion);
+        if (oldVersion != 1 || newVersion != 2) {
+            throw new IllegalStateException("Unsupported database upgrade " + oldVersion + " to " + newVersion);
+        }
+        db.execSQL("ALTER TABLE batch ADD COLUMN retry_failures INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE batch ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0");
     }
 
     record Draft(int id, List<Long> entryIds) {}
 
     Draft newDraft(int count) {
         SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
+        db.beginTransactionNonExclusive();
         try {
             int batch = (int) db.insertOrThrow("batch", null, values("phase", PREPARING));
             List<Long> ids = new ArrayList<>(count);
@@ -113,13 +135,29 @@ final class TransferStore extends SQLiteOpenHelper {
     }
 
     void discardDraft(int id) {
-        List<Entry> files = entries(id);
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
+        deleteBatch(id, "phase = 'draft'");
+    }
+
+    boolean deleteIncompleteBatch(int id) {
+        ReentrantLock lock = batchLock(id);
+        if (!lock.tryLock()) return false;
         try {
-            int removed = db.delete("batch", "id = ? AND phase = ?", new String[]{Integer.toString(id), DRAFT});
-            if (removed == 0) return;
-            db.delete("file", "batch_id = ?", new String[]{Integer.toString(id)});
+            return deleteBatch(id, "phase IN ('queued','paused') AND EXISTS " +
+                    "(SELECT 1 FROM file WHERE batch_id = batch.id AND " + INCOMPLETE + ")");
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean deleteBatch(int id, String condition) {
+        List<Entry> files;
+        String[] selection = {Integer.toString(id)};
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            if (db.delete("batch", "id = ? AND " + condition, selection) == 0) return false;
+            files = entries(id);
+            db.delete("file", "batch_id = ?", selection);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -128,10 +166,28 @@ final class TransferStore extends SQLiteOpenHelper {
             staged(entry.id()).delete();
             partial(entry.id()).delete();
         }
+        return true;
     }
 
     List<Batch> batches(boolean drafts) {
-        String condition = drafts ? "phase IN ('preparing', 'draft')" : "phase = 'queued'";
+        String condition = drafts ? "phase IN ('preparing','draft')" : "phase IN ('queued','paused')";
+        return batchesWhere(condition);
+    }
+
+    List<Batch> incompleteBatches() {
+        return batchesWhere("phase IN ('queued','paused') AND EXISTS " +
+                "(SELECT 1 FROM file WHERE batch_id = batch.id AND " + INCOMPLETE + ")");
+    }
+
+    boolean hasExpiredTransfers() {
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM file WHERE state = 'waiting' AND detail = ? LIMIT 1",
+                new String[]{ApiClient.SESSION_EXPIRED})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    private List<Batch> batchesWhere(String condition) {
         List<Batch> batches = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().rawQuery("SELECT * FROM batch WHERE " + condition +
                 " ORDER BY id DESC", null)) {
@@ -149,7 +205,7 @@ final class TransferStore extends SQLiteOpenHelper {
 
     private static Batch batch(Cursor cursor) {
         return new Batch(cursor.getInt(0), cursor.getString(1), cursor.getString(2), cursor.getLong(3),
-                cursor.getLong(4), cursor.getString(5), cursor.getString(6));
+                cursor.getLong(4), cursor.getString(5), cursor.getString(6), cursor.getInt(7), cursor.getLong(8));
     }
 
     List<Entry> entries(int id) {
@@ -194,11 +250,73 @@ final class TransferStore extends SQLiteOpenHelper {
         staged(entry.id()).delete();
     }
 
-    void retry(int batch) {
-        ContentValues row = values("state", READY);
-        row.put("detail", "");
-        getWritableDatabase().update("file", row, "batch_id = ? AND state IN ('waiting','failed')",
-                new String[]{Integer.toString(batch)});
+    TransferRetry failedAttempt(Batch batch, long file, long retryAfterMillis, String detail, long now) {
+        TransferRetry retry = TransferRetry.afterFailure(batch.retryFailures(), retryAfterMillis, now);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            ContentValues row = new ContentValues();
+            row.put("retry_failures", retry.failures());
+            row.put("retry_at", retry.at());
+            if (retry.paused()) {
+                row.put("phase", PAUSED);
+                String pause = retry.failures() == TransferRetry.MAX_FAILURES
+                        ? "전송에 " + TransferRetry.MAX_FAILURES + "회 연속 실패했습니다. " : "";
+                waitForResume(db, batch.id(), pause + detail + " 전송 내역에서 이어서 전송하세요.");
+            } else {
+                mark(file, WAITING, detail);
+            }
+            updateBatch(batch.id(), row);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return retry;
+    }
+
+    void pauseForSignIn(int batch, String detail) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            waitForResume(db, batch, detail);
+            updateBatch(batch, values("phase", PAUSED));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void waitForResume(SQLiteDatabase db, int batch, String detail) {
+        ContentValues row = values("state", WAITING);
+        row.put("detail", detail);
+        db.update("file", row, "batch_id = ? AND " + PENDING, new String[]{Integer.toString(batch)});
+    }
+
+    boolean retry(int batch) {
+        ReentrantLock lock = batchLock(batch);
+        if (!lock.tryLock()) return false;
+        try {
+            SQLiteDatabase db = getWritableDatabase();
+            db.beginTransactionNonExclusive();
+            try {
+                ContentValues queued = values("phase", QUEUED);
+                queued.put("retry_failures", 0);
+                queued.put("retry_at", 0);
+                String[] selection = {Integer.toString(batch), Long.toString(System.currentTimeMillis())};
+                if (db.update("batch", queued, "id = ? AND phase IN ('queued','paused') AND retry_at <= ?",
+                        selection) == 0) return false;
+                ContentValues ready = values("state", READY);
+                ready.put("detail", "");
+                db.update("file", ready, "batch_id = ? AND state IN ('waiting','failed')",
+                        new String[]{Integer.toString(batch)});
+                db.setTransactionSuccessful();
+                return true;
+            } finally {
+                db.endTransaction();
+            }
+        } finally {
+            lock.unlock();
+        }
     }
 
     File staged(long id) {

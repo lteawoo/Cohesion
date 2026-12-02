@@ -6,9 +6,12 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Arrays;
 
@@ -34,18 +37,21 @@ final class AccountStore {
 
     Account read() {
         synchronized (SESSION_LOCK) {
-            String blob = prefs.getString("credentials", null);
-            if (blob == null) return null;
             try {
+                String blob = prefs.getString("credentials", null);
+                if (blob == null) return null;
                 byte[] bytes = Base64.decode(blob, Base64.NO_WRAP);
+                if (bytes.length < 12 + 16) throw new IllegalArgumentException("Invalid credential length");
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, bytes, 0, 12));
                 JSONObject data = new JSONObject(new String(
                         cipher.doFinal(bytes, 12, bytes.length - 12), StandardCharsets.UTF_8));
                 return new Account(data.getString("origin"), data.getLong("user"),
                         data.getString("name"), data.getString("access"), data.getString("refresh"));
-            } catch (Exception exception) {
+            } catch (GeneralSecurityException | JSONException | IllegalArgumentException exception) {
                 clear();
+                return null;
+            } catch (IOException | RuntimeException exception) {
                 return null;
             }
         }
@@ -83,13 +89,14 @@ final class AccountStore {
         return prefs.getString("last_origin", "");
     }
 
-    private SecretKey key() throws Exception {
+    private SecretKey key() throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
         if (store.containsAlias(ALIAS)) return (SecretKey) store.getKey(ALIAS, null);
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .build());
