@@ -107,6 +107,12 @@ it.each(['forbidden', 'missing'])('rechecks a same-path file after rapid space c
 it('uses native controls without autoplay and stops old media on file navigation and close', async () => {
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+    });
+  }
   const videoUrl = '/api/spaces/1/preview?path=portrait.mp4';
   const audioUrl = '/api/spaces/1/preview?path=recording.mp3';
   vi.mocked(fetchFilePreview)
@@ -115,9 +121,13 @@ it('uses native controls without autoplay and stops old media on file navigation
 
   const view = render(<FilePreview {...props} file={{ ...props.file, path: 'portrait.mp4', name: 'portrait.mp4' }} />);
   const video = await view.findByLabelText('filePreview.videoPlayer') as HTMLVideoElement;
+  expect(view.getByRole('dialog', { name: 'portrait.mp4' }).contains(video)).toBe(true);
+  expect(view.container.querySelector('.file-preview-header')).toBeNull();
   expect(video.tagName).toBe('VIDEO');
   expect(video.getAttribute('src')).toBe(videoUrl);
-  expect(video.controls).toBe(true);
+  expect(video.controls).toBe(false);
+  expect(view.getByRole('button', { name: 'filePreview.playVideo' })).toBeTruthy();
+  expect(view.getByRole('slider', { name: 'filePreview.seekVideo' })).toBeTruthy();
   expect(video.autoplay).toBe(false);
   expect(video.playsInline).toBe(true);
   expect(video.preload).toBe('metadata');

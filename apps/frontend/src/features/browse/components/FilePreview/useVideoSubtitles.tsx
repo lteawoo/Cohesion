@@ -2,13 +2,31 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listSubtitles, readSubtitles, type SubtitleFile, type SubtitleTrack } from './subtitles';
 
-export function useVideoSubtitles(videoUrl?: string) {
+export function useVideoSubtitles(videoUrl: string | undefined) {
   const { t, i18n } = useTranslation();
   const [files, setFiles] = useState<SubtitleFile[]>([]);
   const [path, setPath] = useState('');
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState<{ file: SubtitleFile; tracks: (Pick<SubtitleTrack, 'language' | 'label'> & { src: string })[] }>();
   const [listFailed, setListFailed] = useState(false);
+  const [languages, setLanguages] = useState<Record<string, Pick<SubtitleTrack, 'language' | 'label'>[]>>({});
+  useEffect(() => {
+    if (!videoUrl) return;
+    const abort = new AbortController();
+    async function inspect(url: string) {
+      for (const item of files.filter(item => /\.(smi|sami)$/i.test(item.path))) {
+        try {
+          const tracks = await readSubtitles(url, item, abort.signal);
+          if (abort.signal.aborted) return;
+          setLanguages(previous => ({ ...previous, [item.path]: tracks.map(({ language, label }) => ({ language, label })) }));
+        } catch {
+          if (abort.signal.aborted) return;
+        }
+      }
+    }
+    void inspect(videoUrl);
+    return () => abort.abort();
+  }, [files, videoUrl]);
   const file = files.find(item => item.path === path);
   useEffect(() => {
     if (!videoUrl) return;
@@ -46,27 +64,31 @@ export function useVideoSubtitles(videoUrl?: string) {
   };
   const controls = files.length > 0 && (
     <div className="subtitle-controls">
-      <label>{t('filePreview.subtitles')}{' '}
-        <select value={path} onChange={event => {
-          setPath(event.target.value);
-          setIndex(0);
-          setLoaded(undefined);
+      <label><span className="caption-icon" aria-hidden="true">CC</span>{' '}
+        <select aria-label={t('filePreview.subtitles')} title={t('filePreview.subtitles')} value={path ? JSON.stringify([path, index]) : ''} onChange={event => {
+          const [nextPath, nextIndex]: [string, number] = event.target.value ? JSON.parse(event.target.value) : ['', 0];
+          if (nextPath !== path) setLoaded(undefined);
+          setPath(nextPath);
+          setIndex(nextIndex);
         }}>
           <option value="">{t('filePreview.subtitlesOff')}</option>
-          {files.map(item => <option key={item.path} value={item.path}>{item.language
-            ? name(item.language, item.label) + ' (' + item.label + ')' : item.label}</option>)}
+          {files.flatMap(item => {
+            const choices = (item === file ? tracks : undefined) ?? languages[item.path];
+            return (choices?.length ? choices : [item]).map((choice, i) => (
+              <option key={JSON.stringify([item.path, i])} value={JSON.stringify([item.path, i])}>
+                {choice.language || choice.label !== item.label
+                  ? name(choice.language, choice.label) + ' · ' + item.label : item.label}
+              </option>
+            ));
+          })}
         </select>
       </label>
-      {tracks && tracks.length > 1 && <label>{t('filePreview.subtitleLanguage')}{' '}
-        <select value={index} onChange={event => setIndex(Number(event.target.value))}>
-          {tracks.map((track, i) => <option key={i} value={i}>{name(track.language, track.label)}</option>)}
-        </select>
-      </label>}
       {tracks?.length === 0 && <span role="status">{t('filePreview.subtitleError')}</span>}
     </div>
   );
   return {
     controls: listFailed ? <span role="status">{t('filePreview.subtitleListError')}</span> : controls,
+    trackKey: current?.src,
     track: current && <track key={current.src} kind="subtitles" default src={current.src}
       srcLang={current.language || 'und'} label={name(current.language, current.label)}
       onLoad={event => { event.currentTarget.track.mode = 'showing'; }} />,
