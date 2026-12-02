@@ -2,9 +2,11 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/golang-jwt/jwt/v5"
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/platform/apiroute"
@@ -18,6 +20,7 @@ var publicAPIPaths = map[string]struct{}{
 	"/api/auth/login":     {},
 	"/api/auth/refresh":   {},
 	"/api/auth/logout":    {},
+	mediaRenewalPath:      {},
 	"/api/setup/status":   {},
 	"/api/setup/admin":    {},
 }
@@ -43,12 +46,17 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 
 		accessCookie, err := r.Cookie(AccessCookieName)
 		if err != nil || accessCookie.Value == "" {
-			writeUnauthorized(w)
+			if !redirectExpiredMediaPreview(w, r) {
+				writeUnauthorized(w)
+			}
 			return
 		}
 
-		claims, err := s.ParseToken(accessCookie.Value, "access")
+		claims, err := s.parseToken(accessCookie.Value, "access")
 		if err != nil {
+			if errors.Is(err, jwt.ErrTokenExpired) && redirectExpiredMediaPreview(w, r) {
+				return
+			}
 			if shouldAuditDenied && deniedRule.AllowUnauthorized {
 				r = s.recordDeniedAudit(r, deniedRule, "", "invalid_token", "auth.invalid_token", http.StatusUnauthorized)
 			}

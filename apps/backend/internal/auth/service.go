@@ -105,14 +105,9 @@ func (s *Service) Logout(ctx context.Context, accessToken, refreshToken string) 
 }
 
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (*TokenPair, *account.User, error) {
-	claims, err := s.ParseToken(refreshToken, "refresh")
+	user, err := s.refreshUser(ctx, refreshToken)
 	if err != nil {
-		return nil, nil, ErrInvalidToken
-	}
-
-	user, err := s.resolveCurrentUserFromClaims(ctx, claims)
-	if err != nil {
-		return nil, nil, ErrInvalidToken
+		return nil, nil, err
 	}
 
 	tokenPair, err := s.IssueTokenPair(user)
@@ -121,6 +116,18 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (*TokenPair,
 	}
 
 	return tokenPair, user, nil
+}
+
+func (s *Service) refreshUser(ctx context.Context, refreshToken string) (*account.User, error) {
+	claims, err := s.ParseToken(refreshToken, "refresh")
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	user, err := s.resolveCurrentUserFromClaims(ctx, claims)
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	return user, nil
 }
 
 func (s *Service) UpdateCurrentUser(ctx context.Context, claims *Claims, req *UpdateProfileRequest) (*account.User, error) {
@@ -231,21 +238,32 @@ func (s *Service) IssueTokenPair(user *account.User) (*TokenPair, error) {
 }
 
 func (s *Service) ParseToken(tokenString string, expectedType string) (*Claims, error) {
+	claims, err := s.parseToken(tokenString, expectedType)
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	return claims, nil
+}
+
+func (s *Service) parseToken(tokenString string, expectedType string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, ErrInvalidToken
 		}
 		return []byte(s.config.Secret), nil
 	})
-	if err != nil {
-		return nil, ErrInvalidToken
+	if token == nil {
+		return nil, err
 	}
 
 	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
+	if !ok || claims.Type != expectedType {
 		return nil, ErrInvalidToken
 	}
-	if claims.Type != expectedType {
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid {
 		return nil, ErrInvalidToken
 	}
 	return claims, nil

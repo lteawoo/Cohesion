@@ -26,6 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/login", web.Handler(h.handleLogin))
 	mux.Handle("POST /api/auth/refresh", web.Handler(h.handleRefresh))
 	mux.Handle("POST /api/auth/logout", web.Handler(h.handleLogout))
+	mux.Handle("GET "+mediaRenewalPath, web.Handler(h.handleMediaRenewal))
 	mux.Handle("GET /api/auth/me", web.Handler(h.handleMe))
 	mux.Handle("PATCH /api/auth/me", web.Handler(h.handleUpdateMe))
 }
@@ -248,16 +249,7 @@ func changedProfileFields(req *UpdateProfileRequest) []string {
 func setAuthCookies(w http.ResponseWriter, r *http.Request, tokenPair *TokenPair) {
 	secure := isSecureRequest(r)
 	now := time.Now()
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     AccessCookieName,
-		Value:    tokenPair.AccessToken,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-		Expires:  now.Add(15 * time.Minute),
-	})
+	setAccessCookie(w, tokenPair.AccessToken, now.Add(15*time.Minute), secure)
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     RefreshCookieName,
@@ -269,6 +261,18 @@ func setAuthCookies(w http.ResponseWriter, r *http.Request, tokenPair *TokenPair
 		Expires:  now.Add(7 * 24 * time.Hour),
 	})
 	clearAuthCookie(w, RefreshCookieName, "/api/auth/refresh", secure)
+}
+
+func setAccessCookie(w http.ResponseWriter, token string, expires time.Time, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     AccessCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expires,
+	})
 }
 
 func clearAuthCookies(w http.ResponseWriter, r *http.Request) {
