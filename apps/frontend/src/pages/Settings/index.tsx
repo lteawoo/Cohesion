@@ -157,6 +157,7 @@ const SettingsPage = () => {
               icon={<MenuOutlined />}
               onClick={() => setIsNavOpen(true)}
               aria-label={t('settingsPage.openMenu')}
+              aria-expanded={isNavOpen}
               title={t('settingsPage.menuTitle')}
             />
           )}
@@ -173,15 +174,16 @@ const SettingsPage = () => {
       <Layout className="layout-body">
         {!isMobile && (
           <Sider
-            className="layout-sider"
-            width={300}
+            className="layout-sider settings-sider"
+            width={224}
             style={{
               background: token.colorBgContainer,
             }}
           >
             <SidePanelShell title={t('settingsPage.sideTitle')}>
               <Menu
-                className="settings-nav-menu settings-nav-menu-full"
+                aria-label={t('settingsPage.sideTitle')}
+                className="settings-nav-menu"
                 mode="inline"
                 selectedKeys={[effectiveSection]}
                 items={menuItems}
@@ -194,7 +196,7 @@ const SettingsPage = () => {
         <Content
           className="layout-content-scroll settings-content"
           style={{
-            background: token.colorBgLayout,
+            background: token.colorBgContainer,
           }}
         >
           {renderContent()}
@@ -202,6 +204,7 @@ const SettingsPage = () => {
 
         <Drawer
           rootClassName="app-drawer app-drawer--no-header app-drawer--nav app-drawer--settings-nav"
+          title={t('settingsPage.sideTitle')}
           placement="left"
           open={isMobile && isNavOpen}
           onClose={() => setIsNavOpen(false)}
@@ -230,7 +233,8 @@ const SettingsPage = () => {
               )}
             >
               <Menu
-                className="settings-nav-menu settings-nav-menu-full"
+                aria-label={t('settingsPage.sideTitle')}
+                className="settings-nav-menu"
                 mode="inline"
                 selectedKeys={[effectiveSection]}
                 items={menuItems}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
-import { App, Button, Card, Checkbox, Input, Popconfirm, Select, Space, Typography } from 'antd';
+import { App, Button, Checkbox, Input, Popconfirm, Select, Space, Spin, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import {
   createRole,
@@ -11,6 +11,7 @@ import {
   type RoleItem,
 } from '@/api/roles';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import { ApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
 import { useTranslation } from 'react-i18next';
@@ -143,17 +144,18 @@ const PermissionSettings = () => {
   };
 
   return (
-    <Space vertical size="small" className="settings-section">
+    <div className="settings-section settings-section--compact">
       <SettingSectionHeader title={t('permissionSettings.sectionTitle')} subtitle={t('permissionSettings.sectionSubtitle')} />
 
-      <Card size="small" loading={loading}>
-        <Space vertical size="small" className="settings-stack-full">
+      <Spin spinning={loading}>
+        <Space orientation="vertical" size="middle" className="settings-stack-full">
           <Space size="small" wrap>
             <Select
               value={selectedRole || undefined}
               options={roleOptions}
               onChange={(value: string) => setSelectedRole(value)}
-              style={{ minWidth: 180 }}
+              className="settings-input-compact"
+              aria-label={t('permissionSettings.selectRolePlaceholder')}
               placeholder={t('permissionSettings.selectRolePlaceholder')}
             />
             <Button
@@ -186,7 +188,6 @@ const PermissionSettings = () => {
 
           {selectedRoleInfo && (
             <Space vertical size={4}>
-              <Text strong>{t('permissionSettings.selectedRole', { role: selectedRoleInfo.name })}</Text>
               <Text type="secondary">
                 {selectedRoleInfo.isSystem
                   ? t('permissionSettings.systemRoleDescription')
@@ -199,30 +200,30 @@ const PermissionSettings = () => {
             disabled={!canWrite}
             value={selectedPermissionKeys}
             onChange={(values) => setSelectedPermissionKeys(values as string[])}
-            style={{ width: '100%' }}
+            className="settings-permission-list"
           >
-            <Space vertical size={8} className="settings-stack-full">
-              {permissions.map((permission) => (
-                <Checkbox key={permission.key} value={permission.key}>
-                  <Space size={6}>
-                    <Text code>{permission.key}</Text>
-                    <Text type="secondary">{permission.description}</Text>
-                  </Space>
-                </Checkbox>
-              ))}
-            </Space>
+            {permissions.map((permission) => (
+              <Checkbox key={permission.key} value={permission.key}>
+                <span className="settings-permission-label">
+                  <Text>{permission.description}</Text>
+                  <Text type="secondary" code>{permission.key}</Text>
+                </span>
+              </Checkbox>
+            ))}
           </Checkbox.Group>
         </Space>
-      </Card>
+      </Spin>
 
-      {canWrite && <Card size="small" title={t('permissionSettings.newRoleCardTitle')}>
+      {canWrite && <SettingGroup title={t('permissionSettings.newRoleCardTitle')}>
         <Space vertical size="small" className="settings-stack-full">
           <Input
+            aria-label={t('permissionSettings.newRoleNamePlaceholder')}
             placeholder={t('permissionSettings.newRoleNamePlaceholder')}
             value={newRoleName}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleName(event.target.value)}
           />
           <Input
+            aria-label={t('permissionSettings.newRoleDescriptionPlaceholder')}
             placeholder={t('permissionSettings.newRoleDescriptionPlaceholder')}
             value={newRoleDescription}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleDescription(event.target.value)}
@@ -236,8 +237,8 @@ const PermissionSettings = () => {
             {t('permissionSettings.addRoleButton')}
           </Button>
         </Space>
-      </Card>}
-    </Space>
+      </SettingGroup>}
+    </div>
   );
 };
 

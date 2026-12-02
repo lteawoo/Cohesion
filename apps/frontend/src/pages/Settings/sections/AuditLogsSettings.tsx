@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { App, Button, Card, Empty, Input, Pagination, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Input, Pagination, Select, Space, Spin, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   cleanupAuditLogs,
@@ -12,6 +12,7 @@ import {
 } from '@/api/audit';
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
@@ -166,13 +167,38 @@ const AuditLogsSettings = () => {
     [t]
   );
 
+  const handleSelectLog = useCallback(async (record: AuditLogItem) => {
+    const request = ++detailRequest.current;
+    setSelectedLog(record);
+    setDetailLoading(true);
+    try {
+      const detail = await getAuditLog(record.id);
+      if (request === detailRequest.current) setSelectedLog(detail);
+    } catch (error) {
+      if (request === detailRequest.current) message.error(error instanceof Error ? error.message : t('auditSettings.loadDetailFailed'));
+    } finally {
+      if (request === detailRequest.current) setDetailLoading(false);
+    }
+  }, [message, t]);
+
   const columns: ColumnsType<AuditLogItem> = useMemo(() => [
     {
       title: t('auditSettings.columnOccurredAt'),
       dataIndex: 'occurredAt',
       key: 'occurredAt',
       width: 180,
-      render: (value: string) => formatDateTime(value),
+      render: (value: string, record: AuditLogItem) => (
+        <button
+          type="button"
+          className="settings-table-link"
+          onClick={(event) => {
+            event.stopPropagation();
+            void handleSelectLog(record);
+          }}
+        >
+          {formatDateTime(value)}
+        </button>
+      ),
     },
     {
       title: t('auditSettings.columnActor'),
@@ -219,7 +245,7 @@ const AuditLogsSettings = () => {
       ellipsis: true,
       render: (value: string) => <Text type="secondary">{value}</Text>,
     },
-  ], [t]);
+  ], [handleSelectLog, t]);
 
   const handleSearch = () => {
     setPage(1);
@@ -231,20 +257,6 @@ const AuditLogsSettings = () => {
     setAppliedFilters(defaultFilterState);
     setPage(1);
     setPageSize(DEFAULT_PAGE_SIZE);
-  };
-
-  const handleSelectLog = async (record: AuditLogItem) => {
-    const request = ++detailRequest.current;
-    setSelectedLog(record);
-    setDetailLoading(true);
-    try {
-      const detail = await getAuditLog(record.id);
-      if (request === detailRequest.current) setSelectedLog(detail);
-    } catch (error) {
-      if (request === detailRequest.current) message.error(error instanceof Error ? error.message : t('auditSettings.loadDetailFailed'));
-    } finally {
-      if (request === detailRequest.current) setDetailLoading(false);
-    }
   };
 
   const handleExport = async () => {
@@ -305,78 +317,80 @@ const AuditLogsSettings = () => {
     : t('auditSettings.retentionDisabled');
 
   return (
-    <Space vertical size="small" className="settings-section">
+    <div className="settings-section">
       <SettingSectionHeader
         title={t('auditSettings.sectionTitle')}
         subtitle={t('auditSettings.sectionSubtitle')}
       />
 
-      <Card size="small">
-        <Space vertical size="small" className="settings-stack-full">
-          <Space size="small" wrap>
+      <Space orientation="vertical" size="middle" className="settings-stack-full">
+        <div className="settings-audit-filters">
+          <label className="settings-label-stack">
+            <span>{t('auditSettings.fromPlaceholder')}</span>
+            <Input
+              type="datetime-local"
+              value={filters.from}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, from: event.target.value }))}
+            />
+          </label>
+          <label className="settings-label-stack">
+            <span>{t('auditSettings.toPlaceholder')}</span>
+            <Input
+              type="datetime-local"
+              value={filters.to}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, to: event.target.value }))}
+            />
+          </label>
           <Input
-            type="datetime-local"
-            value={filters.from}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, from: event.target.value }))}
-            placeholder={t('auditSettings.fromPlaceholder')}
-            aria-label={t('auditSettings.fromPlaceholder')}
-          />
-          <Input
-            type="datetime-local"
-            value={filters.to}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, to: event.target.value }))}
-            placeholder={t('auditSettings.toPlaceholder')}
-            aria-label={t('auditSettings.toPlaceholder')}
-          />
-          <Input
+            aria-label={t('auditSettings.userPlaceholder')}
             value={filters.user}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, user: event.target.value }))}
             placeholder={t('auditSettings.userPlaceholder')}
             allowClear
-            style={{ width: 160 }}
           />
           <Input
+            aria-label={t('auditSettings.actionPlaceholder')}
             value={filters.action}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, action: event.target.value }))}
             placeholder={t('auditSettings.actionPlaceholder')}
             allowClear
-            style={{ width: 180 }}
           />
           <Input
+            aria-label={t('auditSettings.spacePlaceholder')}
             value={filters.spaceId}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setFilters((prev) => ({ ...prev, spaceId: event.target.value }))}
             placeholder={t('auditSettings.spacePlaceholder')}
             allowClear
-            style={{ width: 110 }}
           />
           <Select<AuditResult>
+            aria-label={t('auditSettings.resultPlaceholder')}
             value={filters.result}
             onChange={(value: AuditResult | undefined) => setFilters((prev) => ({ ...prev, result: value }))}
             allowClear
             placeholder={t('auditSettings.resultPlaceholder')}
             options={resultOptions}
-            style={{ width: 140 }}
           />
+        </div>
+        <Space size="small" wrap>
           <Button type="primary" onClick={handleSearch}>
             {t('auditSettings.search')}
           </Button>
           <Button onClick={handleReset}>
             {t('auditSettings.reset')}
           </Button>
-            <Button onClick={() => void handleExport()} loading={exporting}>
-              {t('auditSettings.exportAction')}
+          <Button onClick={() => void handleExport()} loading={exporting}>
+            {t('auditSettings.exportAction')}
+          </Button>
+          {canCleanup && (
+            <Button danger onClick={handleCleanup} loading={cleaning}>
+              {t('auditSettings.cleanupAction')}
             </Button>
-            {canCleanup && (
-              <Button danger onClick={handleCleanup} loading={cleaning}>
-                {t('auditSettings.cleanupAction')}
-              </Button>
-            )}
-          </Space>
-          <Text type="secondary">{retentionMessage}</Text>
+          )}
         </Space>
-      </Card>
+        <Text type="secondary">{retentionMessage}</Text>
+      </Space>
 
-      <Card size="small" title={t('auditSettings.listTitle')}>
+      <SettingGroup title={t('auditSettings.listTitle')}>
         <Table<AuditLogItem>
           rowKey="id"
           size="small"
@@ -394,6 +408,7 @@ const AuditLogsSettings = () => {
           scroll={{ x: 980 }}
         />
         <Pagination
+          className="settings-table-pagination"
           current={page}
           pageSize={pageSize}
           total={total}
@@ -404,49 +419,51 @@ const AuditLogsSettings = () => {
             setPageSize(nextPageSize);
           }}
           showTotal={(value: number) => t('auditSettings.totalCount', { count: value })}
-          style={{ marginTop: 12 }}
+          responsive
         />
-      </Card>
+      </SettingGroup>
 
-      <Card size="small" title={t('auditSettings.detailTitle')} loading={detailLoading}>
-        {selectedLog ? (
-          <Space vertical size="small" className="settings-stack-full">
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnOccurredAt')}:</Text>
-              <Text>{formatDateTime(selectedLog.occurredAt)}</Text>
+      <SettingGroup title={t('auditSettings.detailTitle')}>
+        <Spin spinning={detailLoading}>
+          {selectedLog ? (
+            <Space orientation="vertical" size="small" className="settings-stack-full">
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnOccurredAt')}:</Text>
+                <Text>{formatDateTime(selectedLog.occurredAt)}</Text>
+              </Space>
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnActor')}:</Text>
+                <Text>{selectedLog.actor}</Text>
+              </Space>
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnAction')}:</Text>
+                <Text code>{selectedLog.action}</Text>
+              </Space>
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnResult')}:</Text>
+                <Tag color={resultTagColor[selectedLog.result]}>
+                  {t(`auditSettings.result.${selectedLog.result}`)}
+                </Tag>
+              </Space>
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnTarget')}:</Text>
+                <Text>{selectedLog.target}</Text>
+              </Space>
+              <Space size="small" wrap>
+                <Text strong>{t('auditSettings.columnRequestId')}:</Text>
+                <Text type="secondary">{selectedLog.requestId}</Text>
+              </Space>
+              <Text strong>{t('auditSettings.metadataTitle')}</Text>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {JSON.stringify(selectedLog.metadata, null, 2)}
+              </pre>
             </Space>
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnActor')}:</Text>
-              <Text>{selectedLog.actor}</Text>
-            </Space>
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnAction')}:</Text>
-              <Text code>{selectedLog.action}</Text>
-            </Space>
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnResult')}:</Text>
-              <Tag color={resultTagColor[selectedLog.result]}>
-                {t(`auditSettings.result.${selectedLog.result}`)}
-              </Tag>
-            </Space>
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnTarget')}:</Text>
-              <Text>{selectedLog.target}</Text>
-            </Space>
-            <Space size="small" wrap>
-              <Text strong>{t('auditSettings.columnRequestId')}:</Text>
-              <Text type="secondary">{selectedLog.requestId}</Text>
-            </Space>
-            <Text strong>{t('auditSettings.metadataTitle')}</Text>
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {JSON.stringify(selectedLog.metadata, null, 2)}
-            </pre>
-          </Space>
-        ) : (
-          <Empty description={t('auditSettings.selectRowHint')} />
-        )}
-      </Card>
-    </Space>
+          ) : (
+            <Text type="secondary">{t('auditSettings.selectRowHint')}</Text>
+          )}
+        </Spin>
+      </SettingGroup>
+    </div>
   );
 };
 

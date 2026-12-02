@@ -1,7 +1,8 @@
-import { Card, Select, Typography, Space, Button, Popconfirm, App } from 'antd';
+import { Select, Typography, Button, Popconfirm, App } from 'antd';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { ReloadOutlined } from '@ant-design/icons';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
 
@@ -20,60 +21,47 @@ const GeneralSettings = () => {
   };
 
   return (
-    <Space vertical size="small" className="settings-section">
-      <SettingSectionHeader
-        title={t('generalSettings.sectionTitle')}
-        subtitle={t('generalSettings.sectionSubtitle')}
-      />
+    <div className="settings-section settings-section--compact">
+      <SettingSectionHeader title={t('generalSettings.sectionTitle')} />
 
-      <Card size="small" title={t('generalSettings.baseCardTitle')}>
-        <Space vertical size={4} className="settings-stack-full">
-          <Text type="secondary">{t('generalSettings.baseDescription')}</Text>
-          <SettingRow
-            left={<Text strong>{t('generalSettings.languageLabel')}</Text>}
-            right={(
-              <Select
-                className="settings-select-compact"
-                value={language}
-                onChange={setLanguage}
-                options={[
-                  { value: 'ko', label: t('generalSettings.languageKo') },
-                  { value: 'en', label: t('generalSettings.languageEn') },
-                ]}
-              />
-            )}
-          />
-        </Space>
-      </Card>
+      <div className="settings-row-list">
+        <SettingRow
+          left={t('generalSettings.languageLabel')}
+          right={(
+            <Select
+              className="settings-select-compact"
+              aria-label={t('generalSettings.languageLabel')}
+              value={language}
+              onChange={setLanguage}
+              options={[
+                { value: 'ko', label: t('generalSettings.languageKo') },
+                { value: 'en', label: t('generalSettings.languageEn') },
+              ]}
+            />
+          )}
+        />
+      </div>
 
-      <Card size="small" title={t('generalSettings.dataCardTitle')}>
-        <Space vertical size={4} className="settings-stack-full">
-          <Text type="secondary">{t('generalSettings.dataDescription')}</Text>
-
-          <SettingRow
-            left={<Text strong>{t('generalSettings.resetLabel')}</Text>}
-            right={(
-              <Popconfirm
-                title={t('generalSettings.resetTitle')}
-                description={t('generalSettings.resetDescription')}
-                onConfirm={handleReset}
-                okText={t('generalSettings.resetOk')}
-                cancelText={t('generalSettings.resetCancel')}
-                okButtonProps={{ danger: true }}
-              >
-                <Button
-                  size="small"
-                  icon={<ReloadOutlined />}
-                  danger
-                >
-                  {t('generalSettings.resetButton')}
-                </Button>
-              </Popconfirm>
-            )}
-          />
-        </Space>
-      </Card>
-    </Space>
+      <SettingGroup title={t('generalSettings.dataCardTitle')}>
+        <SettingRow
+          left={<Text type="secondary">{t('generalSettings.dataDescription')}</Text>}
+          right={(
+            <Popconfirm
+              title={t('generalSettings.resetTitle')}
+              description={t('generalSettings.resetDescription')}
+              onConfirm={handleReset}
+              okText={t('generalSettings.resetOk')}
+              cancelText={t('generalSettings.resetCancel')}
+              okButtonProps={{ danger: true }}
+            >
+              <Button icon={<ReloadOutlined />} danger>
+                {t('generalSettings.resetButton')}
+              </Button>
+            </Popconfirm>
+          )}
+        />
+      </SettingGroup>
+    </div>
   );
 };
 
