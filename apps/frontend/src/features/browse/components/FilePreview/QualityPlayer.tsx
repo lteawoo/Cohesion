@@ -167,19 +167,12 @@ export default function QualityPlayer(props: PlayablePreview & {
   const original =
     !originalFailed &&
     (!profile || !!(profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)));
-  const unavailable = profile && !original && !profile.qualities.length;
   const audioIntro = !video && (
     <div className="audio-intro">
       <MdMusicNote aria-hidden="true" />
       {props.audioTitle}
-      {unavailable && <p role="status">{t('filePreview.toolsUnavailable')}</p>}
     </div>
   );
-  if (unavailable) {
-    return video
-      ? <>{props.heading}<p role="status">{t('filePreview.toolsUnavailable')}</p></>
-      : <div className="media-quality-player audio-player">{props.heading}{audioIntro}</div>;
-  }
   const player = (
     <div
       ref={container}

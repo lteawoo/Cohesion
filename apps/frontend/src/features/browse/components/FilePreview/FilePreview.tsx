@@ -78,6 +78,12 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
         imageUrl = URL.createObjectURL(result.blob);
         setPreview({ kind: 'image', url: imageUrl });
       } else if (result.kind === 'audio' || result.kind === 'video') {
+        const { profile } = result;
+        if (profile && !profile.qualities.length &&
+          !(profile.originalMime && document.createElement(result.kind).canPlayType(profile.originalMime))) {
+          setPreview({ kind: 'toolsUnavailable' });
+          return;
+        }
         const media: PlayablePreview = {
           ...result,
           checking: false,

@@ -177,7 +177,7 @@ it('shares manual playback controls between video and audio and stops old media 
   expect(load.mock.contexts).toEqual([video, audio]);
 });
 
-it('preserves the music viewer title when playback is unavailable', async () => {
+it('keeps the file title and actions when playback is unavailable', async () => {
   vi.mocked(fetchFilePreview).mockResolvedValueOnce({
     kind: 'audio',
     url: '/preview',
@@ -189,6 +189,9 @@ it('preserves the music viewer title when playback is unavailable', async () => 
   expect(view.getByRole('dialog', { name: 'recording.flac' })).toBeTruthy();
   expect(view.getByRole('heading', { name: 'recording.flac' })).toBeTruthy();
   expect(view.queryByRole('button', { name: 'filePreview.playVideo' })).toBeNull();
+  act(() => view.getByRole('button', { name: 'folderContent.download' }).click());
+  expect(props.onDownload).toHaveBeenCalledOnce();
+  expect(view.getByRole('button', { name: 'filePreview.next' })).toBeTruthy();
 });
 
 it.each(['mediaError', 'forbidden', 'missing'] as const)(
