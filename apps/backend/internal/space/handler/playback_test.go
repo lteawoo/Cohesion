@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPlaybackQualityAndSegmentBounds(t *testing.T) {
@@ -52,5 +53,33 @@ func TestMediaOutputBound(t *testing.T) {
 	w := limitedOutput{limit: 2}
 	if _, err := w.Write([]byte("tool output")); err == nil || w.buf.Len() != 0 {
 		t.Fatal("output exceeded limit")
+	}
+}
+
+func TestMediaRevisionSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "source.mp4")
+	revision := func(content string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1700000000, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mediaRevision(f, st)
+	}
+	first := revision("first")
+	if revision("first") != first || revision("other") == first {
+		t.Fatal("file version changed on reopen or reused after replacement")
 	}
 }

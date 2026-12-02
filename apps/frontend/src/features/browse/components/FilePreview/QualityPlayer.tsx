@@ -28,6 +28,7 @@ function StreamPlayer({
     const controller = new AbortController();
     let hls: Hls | undefined;
     let refreshed = false;
+    const source = start.seconds > 0 ? url + '&start=' + start.seconds : url;
     const ready = () => {
       if (start.seconds > 0) el.currentTime = start.seconds;
       if (start.playing) void el.play().catch(() => {});
@@ -37,7 +38,7 @@ function StreamPlayer({
     el.addEventListener('error', failed);
     const attach = async () => {
       if (el.canPlayType('application/vnd.apple.mpegurl')) {
-        el.src = url;
+        el.src = source;
         return;
       }
       const { default: HLS } = await import('hls.js');
@@ -54,7 +55,7 @@ function StreamPlayer({
           try {
             const status = await apiFetch(url, { method: 'HEAD', signal: controller.signal });
             if (status.ok && !controller.signal.aborted) {
-              hls?.loadSource(url);
+              hls?.loadSource(source);
               hls?.startLoad(el.currentTime);
               return;
             }
@@ -65,7 +66,7 @@ function StreamPlayer({
         if (data.response?.code === 403) onStatus({ kind: 'forbidden' });
         else if (data.fatal) failed();
       });
-      hls.loadSource(url);
+      hls.loadSource(source);
       hls.attachMedia(el);
     };
     void attach().catch(() => {

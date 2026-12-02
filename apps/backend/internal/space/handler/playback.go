@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"crypto/rand"
+	"net/url"
 	"taeu.kr/cohesion/internal/platform/web"
 )
 
@@ -36,8 +37,9 @@ type playbackInfo struct {
 }
 
 type cachedPart struct {
-	key  string
-	data []byte
+	source os.FileInfo
+	key    string
+	data   []byte
 }
 type playbackService struct {
 	init         sync.Once
@@ -95,6 +97,16 @@ func inputArgs() []string {
 	return []string{"-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg", "-i", "fd:"}
 }
 
+// The revision must survive metadata cache eviction during a long viewing session.
+func mediaRevision(file *os.File, info os.FileInfo) string {
+	digest := sha256.New()
+	fmt.Fprintf(digest, "%s\x00%d/%d", file.Name(), info.Size(), info.ModTime().UnixNano())
+	for _, offset := range []int64{0, max(0, info.Size()-4096)} {
+		io.Copy(digest, io.NewSectionReader(file, offset, 4096))
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil)[:16])
+}
+
 func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.FileInfo) (playbackInfo, error) {
 	for _, p := range s.profiles {
 		if os.SameFile(info, p.source) && info.Size() == p.source.Size() && info.ModTime().Equal(p.source.ModTime()) {
@@ -129,7 +141,7 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 	if err != nil || math.IsNaN(duration) || duration <= 0 || duration > 7*86400 {
 		return playbackInfo{}, fmt.Errorf("invalid duration")
 	}
-	p := playbackInfo{Duration: duration, Revision: rand.Text(), source: info, Qualities: []int{}}
+	p := playbackInfo{Duration: duration, Revision: mediaRevision(file, info), source: info, Qualities: []int{}}
 	audio, video := "", ""
 	for _, track := range probe.Streams {
 		if track.Type == "audio" && audio == "" {
@@ -183,7 +195,7 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 func (s *playbackService) segment(ctx context.Context, file *os.File, p playbackInfo, quality, index int) ([]byte, error) {
 	key := fmt.Sprintf("%s/%d/%d", p.Revision, quality, index)
 	for _, part := range s.parts {
-		if part.key == key {
+		if part.key == key && os.SameFile(part.source, p.source) {
 			return part.data, nil
 		}
 	}
@@ -212,7 +224,7 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 		s.parts[0] = cachedPart{}
 		s.parts = s.parts[1:]
 	}
-	s.parts = append(s.parts, cachedPart{key, data})
+	s.parts = append(s.parts, cachedPart{source: p.source, key: key, data: data})
 	s.cachedBytes += len(data)
 	return data, nil
 }
@@ -273,8 +285,10 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 			return nil
 		}
 		fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n", segmentSeconds)
-		q.Set("stream", "segment")
-		q.Del("media_renewed")
+		if start, err := strconv.ParseFloat(q.Get("start"), 64); err == nil && start > 0 && start < p.Duration {
+			fmt.Fprintf(w, "#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=YES\n", start)
+		}
+		q = url.Values{"path": {q.Get("path")}, "stream": {"segment"}, "quality": {strconv.Itoa(quality)}, "revision": {p.Revision}}
 		for i := 0; i < count; i++ {
 			q.Set("part", strconv.Itoa(i))
 			fmt.Fprintf(w, "#EXTINF:%.6f,\n?%s\n", min(float64(segmentSeconds), p.Duration-float64(i*segmentSeconds)), q.Encode())
