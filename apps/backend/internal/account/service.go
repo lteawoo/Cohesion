@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -35,7 +36,8 @@ type Storer interface {
 }
 
 type Service struct {
-	store Storer
+	store        Storer
+	managementMu sync.Mutex
 }
 
 var (
@@ -148,6 +150,17 @@ func (s *Service) CreateUser(ctx context.Context, req *CreateUserRequest) (*User
 	if err := validateCreateUser(req); err != nil {
 		return nil, err
 	}
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, keys, err := s.restrictedActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if actor != nil {
+		if err := s.checkManagedRole(ctx, keys, req.Role); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := s.store.GetRoleByName(ctx, string(req.Role)); err != nil {
 		return nil, errors.New("Role does not exist")
 	}
@@ -167,6 +180,27 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, req *UpdateUserReque
 		return nil, errors.New("request is required")
 	}
 
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, keys, err := s.restrictedActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if actor != nil {
+		if err := s.checkManagedUser(ctx, keys, id); err != nil {
+			return nil, err
+		}
+		if req.Role != nil {
+			if err := s.checkManagedRole(ctx, keys, *req.Role); err != nil {
+				return nil, err
+			}
+		}
+		if req.Password != nil && id != actor.ID {
+			if err := s.checkPasswordReset(ctx, actor.ID, id); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if req.Role != nil {
 		if _, err := s.store.GetRoleByName(ctx, string(*req.Role)); err != nil {
 			return nil, errors.New("Role does not exist")
@@ -220,6 +254,17 @@ func ValidateNewPassword(password string) error {
 }
 
 func (s *Service) DeleteUser(ctx context.Context, id int64) error {
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, keys, err := s.restrictedActor(ctx)
+	if err != nil {
+		return err
+	}
+	if actor != nil {
+		if err := s.checkManagedUser(ctx, keys, id); err != nil {
+			return err
+		}
+	}
 	return s.store.DeleteUser(ctx, id)
 }
 
@@ -245,7 +290,17 @@ func (s *Service) ReplaceUserPermissions(ctx context.Context, userID int64, perm
 	if userID <= 0 {
 		return errors.New("invalid user id")
 	}
-	if _, err := s.store.GetUserByID(ctx, userID); err != nil {
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, keys, err := s.restrictedActor(ctx)
+	if err != nil {
+		return err
+	}
+	if actor != nil {
+		if err := s.checkManagedUser(ctx, keys, userID); err != nil {
+			return err
+		}
+	} else if _, err := s.store.GetUserByID(ctx, userID); err != nil {
 		return err
 	}
 	for _, permission := range permissions {
@@ -261,6 +316,15 @@ func (s *Service) ReplaceUserPermissions(ctx context.Context, userID int64, perm
 			return errors.New("permission must be read, write, or manage")
 		}
 	}
+	if actor != nil {
+		current, err := s.store.GetUserPermissions(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkMembershipChanges(ctx, actor.ID, current, permissions, false); err != nil {
+			return err
+		}
+	}
 	return s.store.ReplaceUserPermissions(ctx, userID, permissions)
 }
 
@@ -274,6 +338,13 @@ func (s *Service) ListSpaceMembers(ctx context.Context, spaceID int64) ([]*Space
 func (s *Service) ReplaceSpaceMembers(ctx context.Context, spaceID int64, permissions []*UserSpacePermission) error {
 	if spaceID <= 0 {
 		return errors.New("invalid space id")
+	}
+
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, _, err := s.restrictedActor(ctx)
+	if err != nil {
+		return err
 	}
 
 	seenUsers := make(map[int64]struct{}, len(permissions))
@@ -301,6 +372,19 @@ func (s *Service) ReplaceSpaceMembers(ctx context.Context, spaceID int64, permis
 		}
 	}
 
+	if actor != nil {
+		members, err := s.store.ListSpaceMembers(ctx, spaceID)
+		if err != nil {
+			return err
+		}
+		current := make([]*UserSpacePermission, 0, len(members))
+		for _, member := range members {
+			current = append(current, &UserSpacePermission{UserID: member.UserID, SpaceID: spaceID, Permission: member.Permission})
+		}
+		if err := s.checkMembershipChanges(ctx, actor.ID, current, permissions, true); err != nil {
+			return err
+		}
+	}
 	return s.store.ReplaceSpacePermissions(ctx, spaceID, permissions)
 }
 
@@ -396,7 +480,17 @@ func (s *Service) DeleteRole(ctx context.Context, name string) error {
 }
 
 func (s *Service) ReplaceRolePermissions(ctx context.Context, roleName string, permissionKeys []string) error {
-	if _, err := s.store.GetRoleByName(ctx, roleName); err != nil {
+	s.managementMu.Lock()
+	defer s.managementMu.Unlock()
+	actor, keys, err := s.restrictedActor(ctx)
+	if err != nil {
+		return err
+	}
+	if actor != nil && roleName == string(RoleAdmin) {
+		return ErrManagementForbidden
+	}
+	role, err := s.store.GetRoleByName(ctx, roleName)
+	if err != nil {
 		return errors.New("Role does not exist")
 	}
 	permissionDefs, err := s.store.ListPermissionDefinitions(ctx)
@@ -425,9 +519,15 @@ func (s *Service) ReplaceRolePermissions(ctx context.Context, roleName string, p
 		normalized = append(normalized, trimmed)
 	}
 
-	role, err := s.store.GetRoleByName(ctx, roleName)
-	if err != nil {
-		return err
+	if roleName == string(RoleAdmin) {
+		if err := checkPermissionSubset(normalized, requiredAdminPermissions[:]); err != nil {
+			return ErrRequiredAdminPermissions
+		}
+	}
+	if actor != nil {
+		if err := checkPermissionSubset(keys, normalized); err != nil {
+			return err
+		}
 	}
 	if role.IsSystem && len(normalized) == 0 {
 		return errors.New("System Role must keep at least one permission")

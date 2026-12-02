@@ -60,7 +60,9 @@ var (
 )
 
 type prewarmedSecrets struct {
-	jwtSecret string
+	jwtSecret       string
+	jwtSecretPath   string
+	sftpHostKeyPath string
 }
 
 type jwtSecretResult struct {
@@ -241,6 +243,9 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 
 	prewarmed, err := prewarmRequiredSecrets()
 	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := configureInternalStorage(context.Background(), db, spaceService, config.ConfigDir(), prewarmed); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	if err := accountService.EnsureDefaultAdmin(context.Background()); err != nil {
@@ -807,7 +812,9 @@ func prewarmRequiredSecrets() (prewarmedSecrets, error) {
 	}
 	logSecretPrewarm("sftp_host_key", sftpResult.Source, sftpResult.Path)
 
-	return prewarmedSecrets{jwtSecret: jwtResult.value}, nil
+	return prewarmedSecrets{
+		jwtSecret: jwtResult.value, jwtSecretPath: jwtResult.path, sftpHostKeyPath: sftpResult.Path,
+	}, nil
 }
 
 func logSecretPrewarm(secretName, source, path string) {

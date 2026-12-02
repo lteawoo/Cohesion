@@ -65,7 +65,7 @@ func NewTransferRuntime(ctx context.Context, db *sql.DB, spaceService *space.Ser
 		return nil, err
 	}
 	if spaceService != nil {
-		spaceService.SetDownloadStorage(filepath.Dir(snapshots.dir))
+		spaceService.SetDownloadStorage(root)
 	}
 	transferStore := spaceStore.NewTransferStore(db)
 	if err := transferStore.RecoverUploadTransfers(ctx); err != nil {

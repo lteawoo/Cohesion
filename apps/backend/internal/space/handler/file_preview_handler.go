@@ -29,7 +29,7 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 	}
 
-	spaceData, webErr := h.getSpace(r, spaceID)
+	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
 		return webErr
 	}
@@ -41,19 +41,9 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if err != nil {
 		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
 	}
-	if err := ensurePathOutsideTrash(relativePath); err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
-	}
-	absPath, err := resolveAbsPath(spaceData.SpacePath, relativePath)
-	if err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
-	}
-	overlapsStorage, err := h.spaceService.OverlapsDownloadStorage(absPath)
-	if err != nil {
-		return storageAccessWebError(err, "File not found", "Failed to access file")
-	}
-	if overlapsStorage {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
+	absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, relativePath)
+	if webErr != nil {
+		return webErr
 	}
 
 	file, err := spaceTree(spaceData.SpacePath).openFile(absPath)

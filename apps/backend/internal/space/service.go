@@ -24,7 +24,9 @@ type metadataUpdatable interface {
 }
 
 type Service struct {
+	storageMu       sync.RWMutex
 	downloadStorage string
+	internalStorage []string
 	store           Storer
 	writeLocks      sync.Map // space ID -> *sync.Mutex
 }

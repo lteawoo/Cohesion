@@ -19,18 +19,15 @@ import (
 
 // handleFileDownload: GET /api/spaces/{id}/files/download?path={relativePath}
 func (h *Handler) handleFileDownload(w http.ResponseWriter, r *http.Request, spaceID int64) *web.Error {
-	spaceData, webErr := h.getSpace(r, spaceID)
+	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
 		return webErr
 	}
 
 	relativePath := r.URL.Query().Get("path")
-	if err := ensurePathOutsideTrash(relativePath); err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
-	}
-	absPath, err := resolveAbsPath(spaceData.SpacePath, relativePath)
-	if err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
+	absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, relativePath)
+	if webErr != nil {
+		return webErr
 	}
 
 	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
@@ -128,7 +125,7 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 	}
 
-	spaceData, webErr := h.getSpace(r, spaceID)
+	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
 		return webErr
 	}
@@ -147,13 +144,9 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 	if strings.TrimSpace(req.Path) == "" {
 		return &web.Error{Code: http.StatusBadRequest, Message: "path is required"}
 	}
-	if err := ensurePathOutsideTrash(req.Path); err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
-	}
-
-	absPath, err := resolveAbsPath(spaceData.SpacePath, req.Path)
-	if err != nil {
-		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
+	absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, req.Path)
+	if webErr != nil {
+		return webErr
 	}
 
 	fileInfo, err := spaceTree(spaceData.SpacePath).stat(absPath)
@@ -168,6 +161,9 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 	removeAfterUse := false
 
 	if fileInfo.IsDir() {
+		if webErr := h.checkDownloadStorage(spaceData.SpacePath); webErr != nil {
+			return webErr
+		}
 		zipFileName := fileInfo.Name() + ".zip"
 		zipTempPath, zipSize, zipErr := h.buildZipTempArchive(func(zipWriter *zip.Writer) *web.Error {
 			return folderZIP(r.Context(), spaceTree(spaceData.SpacePath), absPath, zipWriter)
@@ -247,7 +243,7 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 	}
 
-	spaceData, webErr := h.getSpace(r, spaceID)
+	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
 		return webErr
 	}
@@ -264,12 +260,9 @@ func (h *Handler) handleFileDownloadMultiple(w http.ResponseWriter, r *http.Requ
 
 	absPaths := make([]string, 0, len(req.Paths))
 	for _, relPath := range req.Paths {
-		if err := ensurePathOutsideTrash(relPath); err != nil {
-			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath), Err: err}
-		}
-		absPath, err := resolveAbsPath(spaceData.SpacePath, relPath)
-		if err != nil {
-			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
+		absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, relPath)
+		if webErr != nil {
+			return webErr
 		}
 		if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 			if os.IsNotExist(err) {
@@ -422,12 +415,9 @@ func (h *Handler) handleFileDownloadMultipleTicket(w http.ResponseWriter, r *htt
 
 	absPaths := make([]string, 0, len(req.Paths))
 	for _, relPath := range req.Paths {
-		if err := ensurePathOutsideTrash(relPath); err != nil {
-			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath), Err: err}
-		}
-		absPath, err := resolveAbsPath(spaceData.SpacePath, relPath)
-		if err != nil {
-			return &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
+		absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, relPath)
+		if webErr != nil {
+			return webErr
 		}
 		if _, err := spaceTree(spaceData.SpacePath).stat(absPath); err != nil {
 			if os.IsNotExist(err) {

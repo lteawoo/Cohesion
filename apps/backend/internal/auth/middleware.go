@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/platform/apiroute"
 )
@@ -67,7 +68,8 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		claims.Nickname = currentUser.Nickname
 		claims.Role = currentUser.Role
 
-		if requiredPermission, ok := requiredPermissionForRequest(r); ok {
+		requiredPermission, requiresPermission := requiredPermissionForRequest(r)
+		if requiresPermission {
 			allowed, err := s.HasPermission(r.Context(), claims.Role, requiredPermission)
 			if err != nil {
 				writeInternalServerError(w)
@@ -97,7 +99,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		}
 
 		r.Header.Set("X-Cohesion-Actor", claims.Username)
-		next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), claims)))
+		ctx := WithClaims(r.Context(), claims)
+		if requiredPermission == PermissionAccountWrite {
+			ctx = account.WithManagementActor(ctx, currentUser.ID)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

@@ -45,6 +45,9 @@ func (h *Handler) handleAccounts(w http.ResponseWriter, r *http.Request) *web.Er
 		_ = json.NewEncoder(w).Encode(users)
 		return nil
 	case http.MethodPost:
+		if _, ok := managementActorID(r.Context()); !ok {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+		}
 		var req CreateUserRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body", Err: err}
@@ -59,7 +62,7 @@ func (h *Handler) handleAccounts(w http.ResponseWriter, r *http.Request) *web.Er
 					"reason": "create_failed",
 				},
 			})
-			return &web.Error{Code: http.StatusBadRequest, Message: "Failed to create user", Err: err}
+			return managementWebError(err, "Failed to create user")
 		}
 		h.recordAudit(r, audit.Event{
 			Action: "account.create",
@@ -98,6 +101,9 @@ func (h *Handler) handleAccountByID(w http.ResponseWriter, r *http.Request) *web
 
 	switch r.Method {
 	case http.MethodPatch:
+		if _, ok := managementActorID(r.Context()); !ok {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+		}
 		var req UpdateUserRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body", Err: err}
@@ -113,7 +119,7 @@ func (h *Handler) handleAccountByID(w http.ResponseWriter, r *http.Request) *web
 					"reason": "update_failed",
 				},
 			})
-			return &web.Error{Code: http.StatusBadRequest, Message: "Failed to update user", Err: err}
+			return managementWebError(err, "Failed to update user")
 		}
 		h.recordAudit(r, audit.Event{
 			Action: "account.update",
@@ -130,6 +136,9 @@ func (h *Handler) handleAccountByID(w http.ResponseWriter, r *http.Request) *web
 		_ = json.NewEncoder(w).Encode(user)
 		return nil
 	case http.MethodDelete:
+		if _, ok := managementActorID(r.Context()); !ok {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+		}
 		if err := h.service.DeleteUser(r.Context(), id); err != nil {
 			h.recordAudit(r, audit.Event{
 				Action: "account.delete",
@@ -140,7 +149,7 @@ func (h *Handler) handleAccountByID(w http.ResponseWriter, r *http.Request) *web
 					"reason": "delete_failed",
 				},
 			})
-			return &web.Error{Code: http.StatusBadRequest, Message: "Failed to delete user", Err: err}
+			return managementWebError(err, "Failed to delete user")
 		}
 		h.recordAudit(r, audit.Event{
 			Action: "account.delete",
@@ -168,6 +177,9 @@ func (h *Handler) handlePermissions(w http.ResponseWriter, r *http.Request, user
 		_ = json.NewEncoder(w).Encode(permissions)
 		return nil
 	case http.MethodPut:
+		if _, ok := managementActorID(r.Context()); !ok {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+		}
 		var req struct {
 			Permissions []*UserSpacePermission `json:"permissions"`
 		}
@@ -190,7 +202,7 @@ func (h *Handler) handlePermissions(w http.ResponseWriter, r *http.Request, user
 					"reason": "replace_permissions_failed",
 				},
 			})
-			return &web.Error{Code: http.StatusBadRequest, Message: "Failed to update permissions", Err: err}
+			return managementWebError(err, "Failed to update permissions")
 		}
 		spaceIDs := make([]int64, 0, len(req.Permissions))
 		permissions := make([]string, 0, len(req.Permissions))
@@ -276,6 +288,9 @@ func (h *Handler) handleRoleByName(w http.ResponseWriter, r *http.Request) *web.
 		if r.Method != http.MethodPut {
 			return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 		}
+		if _, ok := managementActorID(r.Context()); !ok {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+		}
 		var req struct {
 			Permissions []string `json:"permissions"`
 		}
@@ -293,7 +308,7 @@ func (h *Handler) handleRoleByName(w http.ResponseWriter, r *http.Request) *web.
 					"reason": "replace_role_permissions_failed",
 				},
 			})
-			return &web.Error{Code: http.StatusBadRequest, Message: "Failed to update Role permissions", Err: err}
+			return managementWebError(err, "Failed to update Role permissions")
 		}
 		h.recordAudit(r, audit.Event{
 			Action: "role.permissions.replace",
@@ -407,4 +422,11 @@ func changedUserFields(req *UpdateUserRequest) []string {
 		fields = append(fields, "role")
 	}
 	return fields
+}
+
+func managementWebError(err error, message string) *web.Error {
+	if errors.Is(err, ErrManagementForbidden) || errors.Is(err, ErrRequiredAdminPermissions) {
+		return &web.Error{Code: http.StatusForbidden, Message: err.Error()}
+	}
+	return &web.Error{Code: http.StatusBadRequest, Message: message, Err: err}
 }

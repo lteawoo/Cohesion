@@ -423,6 +423,9 @@ func (h *Handler) handleArchiveDownloadStatus(w http.ResponseWriter, r *http.Req
 	if job.SpaceID != spaceID {
 		return &web.Error{Code: http.StatusForbidden, Message: "Archive job access denied"}
 	}
+	if _, webErr := h.getSpace(r, spaceID); webErr != nil {
+		return webErr
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -459,6 +462,9 @@ func (h *Handler) handleArchiveDownloadTicket(w http.ResponseWriter, r *http.Req
 	}
 	if job.SpaceID != spaceID {
 		return &web.Error{Code: http.StatusForbidden, Message: "Archive job access denied"}
+	}
+	if _, webErr := h.getSpace(r, spaceID); webErr != nil {
+		return webErr
 	}
 	if job.State == archiveDownloadStateExpired {
 		return &web.Error{Code: http.StatusGone, Message: "Archive job expired"}
@@ -533,12 +539,9 @@ func (h *Handler) resolveArchiveDownloadSources(spaceRoot string, paths []string
 
 	sources := make([]archiveDownloadSource, 0, len(paths))
 	for _, relPath := range paths {
-		if err := ensurePathOutsideTrash(relPath); err != nil {
-			return nil, "", &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath), Err: err}
-		}
-		absPath, err := resolveAbsPath(spaceRoot, relPath)
-		if err != nil {
-			return nil, "", &web.Error{Code: http.StatusForbidden, Message: fmt.Sprintf("Access denied: invalid path %s", relPath)}
+		absPath, webErr := h.resolveDownloadPath(spaceRoot, relPath)
+		if webErr != nil {
+			return nil, "", webErr
 		}
 		info, err := spaceTree(spaceRoot).stat(absPath)
 		if err != nil {

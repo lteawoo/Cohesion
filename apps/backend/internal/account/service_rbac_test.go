@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,23 +169,70 @@ func TestReplaceRolePermissions_DeniesEmptySystemRole(t *testing.T) {
 	}
 }
 
-func TestMigratePreservesSelectedRoleGrants(t *testing.T) {
+func TestReplaceRolePermissionsKeepsEveryRequiredAdminGrant(t *testing.T) {
 	svc, db := setupRBACService(t)
 	defer db.Close()
 	ctx := t.Context()
-	for _, role := range []string{"admin", "user"} {
-		if err := svc.ReplaceRolePermissions(ctx, role, []string{"profile.read"}); err != nil {
-			t.Fatal(err)
-		}
+	admin := createAdministrator(t, svc, "administrator")
+	ctx = account.WithManagementActor(ctx, admin.ID)
+	required := []string{
+		"account.read", "account.write", "file.read", "file.write", "profile.read", "profile.write",
+		"server.config.read", "server.config.write", "space.read", "space.write",
+	}
+	for _, missing := range required {
+		t.Run(missing, func(t *testing.T) {
+			permissions := slices.DeleteFunc(slices.Clone(required), func(key string) bool { return key == missing })
+			if err := svc.ReplaceRolePermissions(ctx, "admin", permissions); !errors.Is(err, account.ErrRequiredAdminPermissions) {
+				t.Fatalf("removing %s: got %v", missing, err)
+			}
+			stored, err := svc.GetRolePermissionKeys(ctx, "admin")
+			if err != nil || !slices.Equal(stored, required) {
+				t.Fatalf("admin grants after rejected change: %v, %v", stored, err)
+			}
+		})
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO permissions(key, description) VALUES ('custom.read', 'Custom')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ReplaceRolePermissions(ctx, "admin", append(slices.Clone(required), "custom.read")); err != nil {
+		t.Fatalf("adding an optional grant: %v", err)
+	}
+	if err := svc.ReplaceRolePermissions(ctx, "admin", required); err != nil {
+		t.Fatalf("removing an optional grant: %v", err)
+	}
+}
+
+func TestMigrateRestoresAdminGrantsAndPreservesOtherSelections(t *testing.T) {
+	svc, db := setupRBACService(t)
+	defer db.Close()
+	ctx := t.Context()
+	required, err := svc.GetRolePermissionKeys(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM role_permissions WHERE role_name = 'admin' AND permission_key <> 'profile.read';
+		INSERT INTO permissions(key, description) VALUES ('custom.read', 'Custom');
+		INSERT INTO role_permissions(role_name, permission_key) VALUES ('admin', 'custom.read')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ReplaceRolePermissions(ctx, "user", []string{"profile.read"}); err != nil {
+		t.Fatal(err)
 	}
 	if err := database.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"admin", "user"} {
-		got, err := svc.GetRolePermissionKeys(ctx, role)
-		if err != nil || len(got) != 1 || got[0] != "profile.read" {
-			t.Errorf("role %s after migration: %v, %v", role, got, err)
+	admin, err := svc.GetRolePermissionKeys(ctx, "admin")
+	if err != nil || len(admin) != len(required)+1 {
+		t.Fatalf("admin permissions after migration: %v, %v", admin, err)
+	}
+	for _, key := range append(required, "custom.read") {
+		if !slices.Contains(admin, key) {
+			t.Errorf("missing admin permission %q", key)
 		}
+	}
+	user, err := svc.GetRolePermissionKeys(ctx, "user")
+	if err != nil || !slices.Equal(user, []string{"profile.read"}) {
+		t.Errorf("user permissions after migration: %v, %v", user, err)
 	}
 }
 

@@ -141,6 +141,9 @@ func (h *Handler) activeFileRequest(r *http.Request) (*store.FileRequest, *web.E
 	if err != nil || !allowed {
 		return nil, fileRequestUnavailable()
 	}
+	if h.checkDownloadStorage(f.Root) != nil {
+		return nil, fileRequestUnavailable()
+	}
 	available, err := h.transferRuntime.checkRequestFolder(r.Context(), f)
 	if err != nil {
 		return nil, uploadIOError(err)

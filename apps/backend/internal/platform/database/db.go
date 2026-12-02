@@ -186,3 +186,11 @@ func resolveSQLiteDBPath(dbPath, configDir string) string {
 
 	return dbPath
 }
+
+// FilePath returns the on-disk path opened by SQLite, or an empty string for
+// in-memory databases. SQLite resolves any URI options and relative paths.
+func FilePath(ctx context.Context, db *sql.DB) (string, error) {
+	var path string
+	err := db.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path)
+	return path, err
+}

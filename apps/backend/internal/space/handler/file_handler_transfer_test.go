@@ -614,12 +614,45 @@ func TestTicketRequiresCurrentSpaceReadPermission(t *testing.T) {
 	}
 }
 
+func TestTicketRedemptionRejectsNewlyProtectedStorage(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "report.txt")
+	if err := os.WriteFile(source, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := int64(1)
+	st := &fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{id: {ID: id, SpacePath: root}}}
+	spaces := space.NewService(st)
+	h := NewHandler(spaces, nil, &allowAllSpaceAccessService{})
+	direct, err := h.issueDownloadTicket("tester", source, "report.txt", "file.download-ticket", &id, "text/plain", 7, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := filepath.Join(t.TempDir(), "report.zip")
+	archive, err := h.issueDownloadTicket("tester", artifact, "report.zip", "file.archive-download-ticket", &id, "application/zip", 10, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spaces.SetInternalStorageRoots(root)
+	for _, ticket := range []*downloadTicket{direct, archive} {
+		req := withClaims(httptest.NewRequest(http.MethodGet, "/api/downloads/"+ticket.Token, nil), "tester")
+		if err := h.handleDownloadByTicket(httptest.NewRecorder(), req); err == nil || err.Code != http.StatusForbidden {
+			t.Fatalf("%s must reject protected storage: %v", ticket.Action, err)
+		}
+	}
+}
+
 func TestTicketSurvivesHTTPHandlerReplacementUntilExpiry(t *testing.T) {
 	root := t.TempDir()
 	db := openTransferTestDB(t, filepath.Join(root, "db"))
+	id := int64(1)
+	files := filepath.Join(root, "files")
+	store := &fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{id: {ID: id, SpacePath: files}}}
+	spaces := space.NewService(store)
 	runtime := openTransferTestRuntime(t, db, nil, filepath.Join(root, "state"))
 	handler := func() *Handler {
-		h := NewHandler(nil, nil, &allowAllSpaceAccessService{})
+		h := NewHandler(spaces, nil, &allowAllSpaceAccessService{})
 		h.SetTransferRuntime(runtime)
 		return h
 	}
@@ -628,7 +661,6 @@ func TestTicketSurvivesHTTPHandlerReplacementUntilExpiry(t *testing.T) {
 	if webErr != nil {
 		t.Fatal(webErr)
 	}
-	id := int64(1)
 	name := "Quarterly report.zip "
 	ticket, err := first.issueDownloadTicket("tester", artifact, name, "file.download-multiple-ticket", &id, "application/zip", 0, true)
 	if err != nil {

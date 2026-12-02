@@ -99,6 +99,10 @@ func (h *Handler) handleSearchFiles(w http.ResponseWriter, r *http.Request) *web
 		if !allowed {
 			continue
 		}
+		overlap, err := h.spaceService.OverlapsDownloadStorage(item.SpacePath)
+		if overlap || err != nil {
+			continue
+		}
 		readableSpaces = append(readableSpaces, item)
 		readableSpaceIDs = append(readableSpaceIDs, item.ID)
 	}
