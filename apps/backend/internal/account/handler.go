@@ -376,7 +376,14 @@ func (h *Handler) handleSetupStatus(w http.ResponseWriter, r *http.Request) *web
 	return nil
 }
 
-func (h *Handler) handleSetupAdmin(w http.ResponseWriter, r *http.Request) *web.Error {
+func (h *Handler) handleSetupAdmin(w http.ResponseWriter, r *http.Request) (webErr *web.Error) {
+	event := audit.Event{Action: "setup.admin", Target: "setup", Actor: "unknown", Result: audit.ResultFailure}
+	defer func() {
+		if webErr != nil {
+			event.Metadata = map[string]any{"reason": webErr.Message, "status": webErr.Code}
+		}
+		h.recordAudit(r, event)
+	}()
 	var req CreateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body", Err: err}
@@ -390,6 +397,10 @@ func (h *Handler) handleSetupAdmin(w http.ResponseWriter, r *http.Request) *web.
 		return &web.Error{Code: http.StatusBadRequest, Message: "Failed to setup admin account", Err: err}
 	}
 
+	event.Actor = user.Username
+	event.Result = audit.ResultSuccess
+	event.Target = "user:" + strconv.FormatInt(user.ID, 10)
+	event.Metadata = map[string]any{"userId": user.ID, "username": user.Username}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(user)
@@ -400,7 +411,9 @@ func (h *Handler) recordAudit(r *http.Request, event audit.Event) {
 	if h.auditRecorder == nil {
 		return
 	}
-	event.Actor = strings.TrimSpace(r.Header.Get("X-Cohesion-Actor"))
+	if event.Actor == "" {
+		event.Actor = strings.TrimSpace(r.Header.Get("X-Cohesion-Actor"))
+	}
 	if event.RequestID == "" {
 		event.RequestID = strings.TrimSpace(r.Header.Get("X-Request-Id"))
 	}

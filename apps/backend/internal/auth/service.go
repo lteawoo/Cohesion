@@ -13,11 +13,12 @@ import (
 )
 
 type Claims struct {
-	UserID   int64        `json:"userId"`
-	Username string       `json:"username"`
-	Nickname string       `json:"nickname"`
-	Role     account.Role `json:"role"`
-	Type     string       `json:"type"`
+	UserID       int64        `json:"userId"`
+	Username     string       `json:"username"`
+	Nickname     string       `json:"nickname"`
+	Role         account.Role `json:"role"`
+	Type         string       `json:"type"`
+	TokenVersion int64        `json:"tv"`
 	jwt.RegisteredClaims
 }
 
@@ -66,16 +67,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (*TokenP
 		return nil, nil, ErrSetupRequired
 	}
 
-	authed, err := s.accountService.Authenticate(ctx, username, password)
+	user, err := s.accountService.AuthenticateUser(ctx, username, password)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !authed {
-		return nil, nil, ErrInvalidCredentials
-	}
-
-	user, err := s.accountService.GetUserByUsername(ctx, username)
-	if err != nil {
+	if user == nil {
 		return nil, nil, ErrInvalidCredentials
 	}
 
@@ -85,6 +81,27 @@ func (s *Service) Login(ctx context.Context, username, password string) (*TokenP
 	}
 
 	return tokenPair, user, nil
+}
+
+func (s *Service) Logout(ctx context.Context, accessToken, refreshToken string) (*account.User, error) {
+	for _, candidate := range []struct{ token, kind string }{{accessToken, "access"}, {refreshToken, "refresh"}} {
+		if candidate.token == "" {
+			continue
+		}
+		claims, err := s.ParseToken(candidate.token, candidate.kind)
+		if err != nil {
+			continue
+		}
+		user, err := s.resolveCurrentUserFromClaims(ctx, claims)
+		if errors.Is(err, ErrInvalidToken) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return user, s.accountService.RevokeSessions(ctx, user.ID, user.TokenVersion)
+	}
+	return nil, nil
 }
 
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (*TokenPair, *account.User, error) {
@@ -119,7 +136,7 @@ func (s *Service) UpdateCurrentUser(ctx context.Context, claims *Claims, req *Up
 		return nil, err
 	}
 
-	updateReq := &account.UpdateUserRequest{}
+	updateReq := &account.UpdateUserRequest{ExpectedTokenVersion: &currentUser.TokenVersion}
 	hasChanges := false
 
 	if req.Nickname != nil {
@@ -139,12 +156,15 @@ func (s *Service) UpdateCurrentUser(ctx context.Context, claims *Claims, req *Up
 		if req.CurrentPassword == nil || strings.TrimSpace(*req.CurrentPassword) == "" {
 			return nil, errors.New("current password is required")
 		}
-		authed, err := s.accountService.Authenticate(ctx, currentUser.Username, *req.CurrentPassword)
+		authed, err := s.accountService.AuthenticateUser(ctx, currentUser.Username, *req.CurrentPassword)
 		if err != nil {
 			return nil, err
 		}
-		if !authed {
+		if authed == nil {
 			return nil, errors.New("current password is incorrect")
+		}
+		if authed.ID != currentUser.ID || authed.TokenVersion != currentUser.TokenVersion {
+			return nil, ErrInvalidToken
 		}
 
 		if err := account.ValidateNewPassword(*req.NewPassword); err != nil {
@@ -160,12 +180,22 @@ func (s *Service) UpdateCurrentUser(ctx context.Context, claims *Claims, req *Up
 		return currentUser, nil
 	}
 
-	return s.accountService.UpdateUser(ctx, currentUser.ID, updateReq)
+	user, err := s.accountService.UpdateUser(ctx, currentUser.ID, updateReq)
+	if errors.Is(err, account.ErrSessionRevoked) {
+		return nil, ErrInvalidToken
+	}
+	return user, err
 }
 
 func (s *Service) resolveCurrentUserFromClaims(ctx context.Context, claims *Claims) (*account.User, error) {
 	user, err := s.accountService.GetUserByID(ctx, claims.UserID)
 	if err != nil {
+		if !errors.Is(err, account.ErrUserNotFound) {
+			return nil, err
+		}
+		return nil, ErrInvalidToken
+	}
+	if claims.TokenVersion != user.TokenVersion {
 		return nil, ErrInvalidToken
 	}
 
@@ -224,11 +254,12 @@ func (s *Service) ParseToken(tokenString string, expectedType string) (*Claims, 
 func (s *Service) signToken(user *account.User, tokenType string, ttl time.Duration) (string, error) {
 	now := time.Now()
 	claims := Claims{
-		UserID:   user.ID,
-		Username: user.Username,
-		Nickname: user.Nickname,
-		Role:     user.Role,
-		Type:     tokenType,
+		UserID:       user.ID,
+		Username:     user.Username,
+		Nickname:     user.Nickname,
+		Role:         user.Role,
+		Type:         tokenType,
+		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.config.Issuer,
 			Subject:   user.Username,

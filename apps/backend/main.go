@@ -229,6 +229,22 @@ func registerWebDAVRoutes(mux *http.ServeMux, handler http.Handler) {
 	mux.Handle("/dav/", handler)
 }
 
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers := w.Header()
+		if headers.Get("X-Content-Type-Options") == "" {
+			headers.Set("X-Content-Type-Options", "nosniff")
+		}
+		if headers.Get("X-Frame-Options") == "" {
+			headers.Set("X-Frame-Options", "DENY")
+		}
+		if headers.Get("Referrer-Policy") == "" {
+			headers.Set("Referrer-Policy", "same-origin")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func resolveTransferRootDir() (string, error) {
 	dataDir := filepath.Join(config.ConfigDir(), "..", "dist", "data")
 	if goEnv == "production" {
@@ -353,6 +369,8 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 		}))
 	}
 
+	mux.Handle("/api", web.Handler(spa.NotFound))
+	mux.Handle("/api/", web.Handler(spa.NotFound))
 	if goEnv == "production" {
 		spaHandler, err := spa.NewSPAHandler(WebDist, "dist/web")
 		if err != nil {
@@ -365,7 +383,15 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	hlogHandler := hlog.NewHandler(log.Logger)
 
 	// hlog.AccessHandler는 요청 및 응답에 대한 로그를 기록
-	finalHandler := authService.Middleware(mux)
+	authenticated := authService.Middleware(mux)
+	finalHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Keep requests without an API route out of authentication and the SPA.
+		if _, route := mux.Handler(r); route == "/api/" || route == "/api" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		authenticated.ServeHTTP(w, r)
+	})
 
 	finalLogHandler := hlogHandler(hlog.AccessHandler(func(r *http.Request, status, size int, duration time.Duration) {
 		emitAccessLog(r, status, size, duration)
@@ -373,8 +399,10 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 
 	port := ":" + serverConfig.Port
 	server := &http.Server{
-		Addr:    port,
-		Handler: finalLogHandler,
+		Addr:              port,
+		Handler:           withSecurityHeaders(finalLogHandler),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	cleanupCtx, stopCleanup := context.WithCancel(context.Background())
 	server.RegisterOnShutdown(stopCleanup)

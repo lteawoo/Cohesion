@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"taeu.kr/cohesion/internal/account"
 	accountStore "taeu.kr/cohesion/internal/account/store"
 	"taeu.kr/cohesion/internal/auth"
@@ -174,6 +176,11 @@ func TestResetAdministratorPassword(t *testing.T) {
 		}
 	})
 
+	signIn := auth.NewService(accounts, auth.Config{Secret: strings.Repeat("x", 32), AccessTokenTTL: time.Minute, RefreshTTL: time.Minute})
+	beforeReset, previousAdmin, err := signIn.Login(ctx, adminUsername, oldPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
 	terminal := &recoveryTestTerminal{}
 	var prompts []string
 	terminal.password = func(prompt string) (string, error) {
@@ -193,13 +200,18 @@ func TestResetAdministratorPassword(t *testing.T) {
 		t.Fatal("unexpected password reset output")
 	}
 
-	signIn := auth.NewService(accounts, auth.Config{Secret: strings.Repeat("x", 32)})
+	if _, _, err := signIn.Refresh(ctx, beforeReset.RefreshToken); !errors.Is(err, auth.ErrInvalidToken) {
+		t.Fatalf("expected pre-reset refresh token to be revoked, got %v", err)
+	}
 	if _, _, err := signIn.Login(ctx, adminUsername, oldPassword); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("expected old password to fail, got %v", err)
 	}
 	_, signedIn, err := signIn.Login(ctx, adminUsername, newPassword)
 	if err != nil || signedIn.ID != admin.ID || signedIn.Nickname != admin.Nickname || signedIn.Role != admin.Role {
 		t.Fatalf("expected original administrator to sign in with the new password: %v", err)
+	}
+	if signedIn.TokenVersion != previousAdmin.TokenVersion+1 {
+		t.Fatalf("password recovery changed version from %d to %d", previousAdmin.TokenVersion, signedIn.TokenVersion)
 	}
 	if _, _, err := signIn.Login(ctx, member.Username, userPassword); err != nil {
 		t.Fatalf("existing member credentials changed: %v", err)
@@ -243,6 +255,42 @@ func TestResetAdministratorPassword(t *testing.T) {
 	}
 	if _, _, err := signIn.Login(ctx, admin.Username, newPassword); err != nil {
 		t.Fatalf("unselected administrator credentials changed: %v", err)
+	}
+}
+
+func TestResetAdministratorPasswordOnLegacyDatabase(t *testing.T) {
+	root := configureRecoveryTest(t, "'legacy.db'")
+	db, err := sql.Open("sqlite3", filepath.Join(root, "config", "legacy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TABLE users (
+			id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT, updated_at TIMESTAMP
+		);
+		INSERT INTO users VALUES (1, 'legacy-admin', 'old-hash', 'admin', CURRENT_TIMESTAMP);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	const password = "legacy-new-password"
+	terminal := &recoveryTestTerminal{password: func(string) (string, error) { return password, nil }}
+	if err := resetAdministratorPassword("production", terminal); err != nil {
+		t.Fatal(err)
+	}
+	var hash string
+	var hasVersion bool
+	if err := db.QueryRow(`
+		SELECT password_hash, EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name = 'token_version')
+		FROM users WHERE id = 1
+	`).Scan(&hash, &hasVersion); err != nil {
+		t.Fatal(err)
+	}
+	if hasVersion {
+		t.Fatal("recovery ran a schema migration")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		t.Fatalf("legacy admin password was not updated: %v", err)
 	}
 }
 

@@ -2,6 +2,8 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,10 +15,11 @@ import (
 
 type Handler struct {
 	service *Service
+	logins  *loginLimiter
 }
 
 func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+	return &Handler{service: service, logins: newLoginLimiter(20, 5*time.Minute, time.Now)}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -40,13 +43,34 @@ type authUserResponse struct {
 	Permissions []string `json:"permissions"`
 }
 
-func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) *web.Error {
+func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) (webErr *web.Error) {
 	var req loginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	event := audit.Event{Action: "auth.login", Target: "login", Result: audit.ResultFailure, Actor: "unknown"}
+	defer func() {
+		if webErr != nil {
+			event.Metadata = map[string]any{"status": webErr.Code, "reason": webErr.Message}
+			if req.Username != "" {
+				event.Metadata["username"] = req.Username
+			}
+		}
+		h.service.RecordBestEffort(r, event)
+	}()
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body", Err: err}
 	}
 
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	bucket, retryAfter := h.logins.begin(ip)
+	if bucket == nil {
+		seconds := (retryAfter + time.Second - 1) / time.Second
+		w.Header().Set("Retry-After", strconv.FormatInt(int64(seconds), 10))
+		return &web.Error{Code: http.StatusTooManyRequests, Message: "Too many login attempts"}
+	}
 	tokenPair, user, err := h.service.Login(r.Context(), req.Username, req.Password)
+	h.logins.finish(ip, bucket, err)
 	if err != nil {
 		if err == ErrInvalidCredentials {
 			return &web.Error{Code: http.StatusUnauthorized, Message: "Invalid credentials", Err: err}
@@ -57,6 +81,10 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) *web.Error
 		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to login", Err: err}
 	}
 
+	event.Actor = user.Username
+	event.Result = audit.ResultSuccess
+	event.Target = "user:" + strconv.FormatInt(user.ID, 10)
+	event.Metadata = map[string]any{"userId": user.ID, "username": user.Username}
 	setAuthCookies(w, r, tokenPair)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -99,6 +127,30 @@ func (h *Handler) handleRefresh(w http.ResponseWriter, r *http.Request) *web.Err
 }
 
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) *web.Error {
+	access, _ := r.Cookie(AccessCookieName)
+	refresh, _ := r.Cookie(RefreshCookieName)
+	var accessToken, refreshToken string
+	if access != nil {
+		accessToken = access.Value
+	}
+	if refresh != nil {
+		refreshToken = refresh.Value
+	}
+	user, err := h.service.Logout(r.Context(), accessToken, refreshToken)
+	event := audit.Event{Action: "auth.logout", Actor: "unknown", Target: "logout", Result: audit.ResultSuccess}
+	if user != nil {
+		event.Actor = user.Username
+		event.Target = "user:" + strconv.FormatInt(user.ID, 10)
+		event.Metadata = map[string]any{"userId": user.ID, "username": user.Username}
+	}
+	if err != nil {
+		event.Result = audit.ResultFailure
+		event.Metadata = map[string]any{"reason": "revocation_failed"}
+	}
+	h.service.RecordBestEffort(r, event)
+	if err != nil {
+		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to logout", Err: err}
+	}
 	clearAuthCookies(w, r)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -143,7 +195,18 @@ func (h *Handler) handleUpdateMe(w http.ResponseWriter, r *http.Request) *web.Er
 				"reason": "update_failed",
 			},
 		})
+		if errors.Is(err, ErrInvalidToken) {
+			return &web.Error{Code: http.StatusUnauthorized, Message: "Unauthorized", Err: err}
+		}
 		return &web.Error{Code: http.StatusBadRequest, Message: err.Error(), Err: err}
+	}
+
+	if req.NewPassword != nil {
+		tokenPair, err := h.service.IssueTokenPair(user)
+		if err != nil {
+			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to issue tokens", Err: err}
+		}
+		setAuthCookies(w, r, tokenPair)
 	}
 
 	h.service.RecordBestEffort(r, audit.Event{
@@ -199,37 +262,30 @@ func setAuthCookies(w http.ResponseWriter, r *http.Request, tokenPair *TokenPair
 	http.SetCookie(w, &http.Cookie{
 		Name:     RefreshCookieName,
 		Value:    tokenPair.RefreshToken,
-		Path:     "/api/auth/refresh",
+		Path:     "/api/auth",
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 		Expires:  now.Add(7 * 24 * time.Hour),
 	})
+	clearAuthCookie(w, RefreshCookieName, "/api/auth/refresh", secure)
 }
 
 func clearAuthCookies(w http.ResponseWriter, r *http.Request) {
 	secure := isSecureRequest(r)
-	expired := time.Unix(0, 0)
+	clearAuthCookie(w, AccessCookieName, "/", secure)
+	clearAuthCookie(w, RefreshCookieName, "/api/auth", secure)
+	clearAuthCookie(w, RefreshCookieName, "/api/auth/refresh", secure)
+}
 
+func clearAuthCookie(w http.ResponseWriter, name, path string, secure bool) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     AccessCookieName,
-		Value:    "",
-		Path:     "/",
+		Name:     name,
+		Path:     path,
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
-		Expires:  expired,
-		MaxAge:   -1,
-	})
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     RefreshCookieName,
-		Value:    "",
-		Path:     "/api/auth/refresh",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-		Expires:  expired,
+		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
 	})
 }

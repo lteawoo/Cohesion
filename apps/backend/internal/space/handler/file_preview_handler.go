@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/platform/web"
 )
 
@@ -21,13 +22,30 @@ const (
 	previewTextMIME      = "text/plain; charset=utf-8"
 )
 
-func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spaceID int64) *web.Error {
+func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spaceID int64) (webErr *web.Error) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 	}
+
+	event := audit.Event{
+		Action: "file.preview",
+		Target: r.URL.Query().Get("path"),
+		Result: audit.ResultSuccess,
+	}
+	defer func() {
+		if webErr != nil {
+			if webErr.Code == http.StatusUnauthorized || webErr.Code == http.StatusForbidden {
+				h.recordDeniedFileActionAudit(r, "preview", spaceID, webErr)
+				return
+			}
+			event.Result = audit.ResultFailure
+			event.Metadata = map[string]any{"status": webErr.Code}
+		}
+		h.recordSpaceAudit(r, event, spaceID)
+	}()
 
 	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
@@ -69,8 +87,24 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": info.Name()}))
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
-	http.ServeContent(w, r, info.Name(), time.Time{}, content)
+	event.Metadata = map[string]any{"path": paths[0], "kind": kind, "size": info.Size()}
+	response := &previewResponseWriter{ResponseWriter: w}
+	http.ServeContent(response, r, info.Name(), time.Time{}, content)
+	if response.status >= http.StatusBadRequest {
+		event.Result = audit.ResultFailure
+		event.Metadata["status"] = response.status
+	}
 	return nil
+}
+
+type previewResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *previewResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
 }
 
 func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker, *web.Error) {
