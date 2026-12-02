@@ -50,6 +50,8 @@ beforeEach(() => {
       this.callback([size], this as unknown as ResizeObserver);
     }
 
+    unobserve() {}
+
     disconnect() {}
   });
 });

@@ -1,5 +1,5 @@
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
+import { Button, Tooltip } from 'antd';
 import { AnnotationMode, getDocument, PasswordException, PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
@@ -101,19 +101,23 @@ function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
     <div className="file-preview-pdf">
       {pdf.numPages > 1 && (
         <div className="file-preview-pdf-navigation">
-          <Button
-            aria-label={t('filePreview.pdfPreviousPage')}
-            icon={<LeftOutlined />}
-            aria-disabled={pageNumber === 1}
-            onClick={() => setPageNumber((page) => Math.max(1, page - 1))}
-          />
+          <Tooltip title={t('filePreview.pdfPreviousPage')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
+            <Button
+              aria-label={t('filePreview.pdfPreviousPage')}
+              icon={<LeftOutlined />}
+              aria-disabled={pageNumber === 1}
+              onClick={() => setPageNumber((page) => Math.max(1, page - 1))}
+            />
+          </Tooltip>
           <span aria-live="polite">{t('filePreview.pdfPageNumber', { page: pageNumber, total: pdf.numPages })}</span>
-          <Button
-            aria-label={t('filePreview.pdfNextPage')}
-            icon={<RightOutlined />}
-            aria-disabled={pageNumber === pdf.numPages}
-            onClick={() => setPageNumber((page) => Math.min(pdf.numPages, page + 1))}
-          />
+          <Tooltip title={t('filePreview.pdfNextPage')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
+            <Button
+              aria-label={t('filePreview.pdfNextPage')}
+              icon={<RightOutlined />}
+              aria-disabled={pageNumber === pdf.numPages}
+              onClick={() => setPageNumber((page) => Math.min(pdf.numPages, page + 1))}
+            />
+          </Tooltip>
         </div>
       )}
       <div className="file-preview-pdf-page" ref={pageContainer}>
