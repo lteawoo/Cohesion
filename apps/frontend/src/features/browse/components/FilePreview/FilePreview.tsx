@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
 import type { FileNode } from '../../types';
-import MediaPreview from './MediaPreview';
+import MediaPreview from './QualityPlayer';
 import type { PlayablePreview } from './MediaPreview';
 import './filePreview.css';
 
@@ -138,7 +138,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
   const checkingMedia = 'checking' in preview && preview.checking;
-  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError'].includes(preview.kind);
+  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

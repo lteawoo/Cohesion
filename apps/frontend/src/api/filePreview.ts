@@ -1,3 +1,4 @@
+import { getPlaybackInfo, PlaybackRequestError, type PlaybackInfo } from './playback';
 import { apiFetch } from './client';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -5,7 +6,7 @@ const mib = 1024 * 1024;
 
 type PreviewFailure = { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missing' | 'error' };
 
-export type MediaFilePreview = { kind: 'audio'; url: string } | { kind: 'video'; url: string };
+export type MediaFilePreview = ({ kind: 'audio' } | { kind: 'video' }) & { url: string; profile?: PlaybackInfo };
 export type MediaPreviewFailure = PreviewFailure | { kind: 'mediaError' };
 
 export type FilePreviewResult =
@@ -13,6 +14,7 @@ export type FilePreviewResult =
   | { kind: 'pdf'; bytes: ArrayBuffer }
   | { kind: 'text'; text: string }
   | MediaFilePreview
+  | { kind: 'mediaError' | 'toolsUnavailable' }
   | PreviewFailure;
 
 function requestPreview(url: string, method: 'HEAD' | 'GET', signal: AbortSignal) {
@@ -49,7 +51,19 @@ export async function checkMediaPreview(
 export async function fetchFilePreview(spaceId: number, path: string, signal: AbortSignal): Promise<FilePreviewResult> {
   const url = `/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`;
   const metadata = await requestPreview(url, 'HEAD', signal);
-  if (!metadata.ok) return previewFailure(metadata.status);
+  if (!metadata.ok) {
+    if ([413, 415].includes(metadata.status) && /\.(mp4|mov|m4v|mkv|webm|avi|ts|flac|m4a|aac|ogg|opus|wav|mp3)$/i.test(path)) {
+      try {
+        const profile = await getPlaybackInfo(url, signal);
+        return { kind: profile.kind, url, profile };
+      } catch (error) {
+        if (!(error instanceof PlaybackRequestError)) throw error;
+        if (error.status === 503) return { kind: 'toolsUnavailable' };
+        return previewFailure(error.status);
+      }
+    }
+    return previewFailure(metadata.status);
+  }
 
   const { kind, mime } = previewType(metadata);
   if (kind === 'audio' && (mime === 'audio/mpeg' || mime === 'audio/wav')) return { kind, url };
