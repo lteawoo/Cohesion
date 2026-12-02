@@ -445,25 +445,25 @@ const ServerSettings = () => {
       </div>
 
       <SettingGroup title={t('serverSettings.auditCard')}>
-          <SettingRow
-            left={(
-              <div className="settings-label-stack">
-                <label htmlFor="audit-retention-days">{t('serverSettings.auditRetentionDaysLabel')}</label>
-                <Text type="secondary">{t('serverSettings.auditRetentionDaysHelp')}</Text>
-              </div>
-            )}
-            right={(
-              <InputNumber
-                id="audit-retention-days"
-                size="small"
-                min={0}
-                value={config.auditLogRetentionDays}
-                onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
-                disabled={!canWriteServerSettings}
-                className="settings-port-input"
-              />
-            )}
-          />
+        <SettingRow
+          left={(
+            <div className="settings-label-stack">
+              <label htmlFor="audit-retention-days">{t('serverSettings.auditRetentionDaysLabel')}</label>
+              <Text type="secondary">{t('serverSettings.auditRetentionDaysHelp')}</Text>
+            </div>
+          )}
+          right={(
+            <InputNumber
+              id="audit-retention-days"
+              size="small"
+              min={0}
+              value={config.auditLogRetentionDays}
+              onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
+              disabled={!canWriteServerSettings}
+              className="settings-port-input"
+            />
+          )}
+        />
       </SettingGroup>
     </div>
   );
