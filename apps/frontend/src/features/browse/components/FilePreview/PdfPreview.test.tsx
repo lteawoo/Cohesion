@@ -83,7 +83,7 @@ describe('PdfPreview', () => {
       }),
     });
 
-    const { findByRole, queryByRole, unmount } = render(<PdfPreview bytes={new ArrayBuffer(8)} />);
+    const { findByRole, queryByRole, unmount } = render(<PdfPreview url="/first.pdf" />);
     const next = await findByRole('button', { name: 'filePreview.pdfNextPage' });
     await firstRenderStarted.promise;
     next.focus();
@@ -114,8 +114,8 @@ describe('PdfPreview', () => {
         promise: Promise.reject(new pdfjs.PasswordException()),
       }));
 
-    const { findByRole, getByRole, rerender } = render(<PdfPreview bytes={new ArrayBuffer(8)} />);
-    rerender(<PdfPreview bytes={new ArrayBuffer(16)} />);
+    const { findByRole, getByRole, rerender } = render(<PdfPreview url="/first.pdf" />);
+    rerender(<PdfPreview url="/second.pdf" />);
     const alert = await findByRole('alert');
     expect(alert.textContent).toBe('filePreview.pdfPasswordProtected');
     expect(destroyFirst).toHaveBeenCalledOnce();

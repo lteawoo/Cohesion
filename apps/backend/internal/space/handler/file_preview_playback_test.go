@@ -102,7 +102,7 @@ func TestFilePreviewLargeVideoWithMetadataAtEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { file.Close() })
 	typeBox := playbackTestBox("ftyp", []byte("isom\x00\x00\x02\x00isommp41"))
-	const dataSize = previewImagePDFLimit + 16384
+	const dataSize = previewOriginalImageLimit + 16384
 	var dataHeader [16]byte
 	binary.BigEndian.PutUint32(dataHeader[:4], 1)
 	copy(dataHeader[4:8], "mdat")

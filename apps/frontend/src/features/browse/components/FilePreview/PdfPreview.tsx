@@ -14,7 +14,7 @@ const LOAD_TIMEOUT_MS = 20_000;
 const WORKER_SHUTDOWN_TIMEOUT_MS = 1_000;
 
 type PdfError = 'pdfError' | 'pdfPasswordProtected';
-type DocumentResult = { bytes: ArrayBuffer } & ({ pdf: PDFDocumentProxy } | { error: PdfError });
+type DocumentResult = { url: string } & ({ pdf: PDFDocumentProxy } | { error: PdfError });
 type PageRequest = { number: number; width: number };
 type PageResult = { request: PageRequest; status: 'rendered' | 'error' };
 
@@ -135,7 +135,7 @@ function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
   );
 }
 
-export default function PdfPreview({ bytes }: { bytes: ArrayBuffer }) {
+export default function PdfPreview({ url }: { url: string }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<DocumentResult>();
 
@@ -163,7 +163,7 @@ export default function PdfPreview({ bytes }: { bytes: ArrayBuffer }) {
 
     const fail = (error: PdfError) => {
       if (disposed) return;
-      setResult({ bytes, error });
+      setResult({ url, error });
       dispose();
     };
 
@@ -174,8 +174,9 @@ export default function PdfPreview({ bytes }: { bytes: ArrayBuffer }) {
       pdfWorker = PDFWorker.create({ port: worker });
       const resources = new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.href).href;
       task = getDocument({
-        // PDF.js transfers the buffer. Keep the caller's bytes reusable during a remount.
-        data: bytes.slice(0),
+        url,
+        disableAutoFetch: true,
+        disableStream: true,
         worker: pdfWorker,
         cMapUrl: `${resources}cmaps/`,
         iccUrl: `${resources}iccs/`,
@@ -193,7 +194,7 @@ export default function PdfPreview({ bytes }: { bytes: ArrayBuffer }) {
         (pdf) => {
           if (disposed) return;
           window.clearTimeout(loadTimer);
-          setResult({ bytes, pdf });
+          setResult({ url, pdf });
         },
         (error: unknown) => fail(error instanceof PasswordException ? 'pdfPasswordProtected' : 'pdfError'),
       );
@@ -203,9 +204,9 @@ export default function PdfPreview({ bytes }: { bytes: ArrayBuffer }) {
     }
 
     return dispose;
-  }, [bytes]);
+  }, [url]);
 
-  const current = result?.bytes === bytes ? result : undefined;
+  const current = result?.url === url ? result : undefined;
   if (!current) {
     return <p className="file-preview-pdf-status" role="status">{t('filePreview.pdfLoading')}</p>;
   }

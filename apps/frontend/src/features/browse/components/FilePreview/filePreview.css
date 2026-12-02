@@ -54,14 +54,12 @@
   justify-content: space-between;
 }
 
-.file-preview-heading h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--file-preview-muted);
+.file-preview-filebar {
+  justify-content: flex-end;
 }
 
 .file-preview-name {
+  margin: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Empty, App, Grid, Button, Menu, theme, Breadcrumb, Spin, Alert } from 'antd';
-import { DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { FolderOpenOutlined, DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, ViewMode, SortConfig } from '../types';
@@ -245,6 +245,11 @@ const FolderContent: React.FC = () => {
     });
     return next;
   }, [sortedContent]);
+  const openItem = useCallback((record: FileNode) => {
+    if (record.isDir) handleNavigate(record.path);
+    else openPreview(record.path);
+  }, [handleNavigate, openPreview]);
+  const selectedItem = selectedItems.size === 1 ? contentByPath.get(Array.from(selectedItems)[0]) : undefined;
   const selectedFiles = Array.from(selectedItems, path => contentByPath.get(path))
     .filter((item): item is FileNode => !!item && !item.isDir);
   const shareSelected = selectedSpace && openFileLinks && selectedFiles.length > 0 && selectedFiles.length === selectedItems.size
@@ -264,6 +269,7 @@ const FolderContent: React.FC = () => {
     canWriteFiles,
     onSetSelection: setSelection,
     callbacks: {
+      onOpen: openItem,
       onShare: openFileLinks,
       onBulkShare: shareSelected,
       onDownload: (path: string) => {
@@ -478,6 +484,17 @@ const FolderContent: React.FC = () => {
     suppressTapUntilRef.current = Date.now() + 700;
   }, []);
 
+  const openSelectionButton = selectedItem && (
+    <Button size="small" icon={<FolderOpenOutlined aria-hidden />} onClick={() => {
+      if (isTouchInteraction) {
+        armToolbarInteractionGuard();
+        handleClearSelection();
+      }
+      openItem(selectedItem);
+    }}>
+      {t('browseMenu.open')}
+    </Button>
+  );
   const showMobileSelectionBar =
     !isSearchMode && isTouchInteraction && selectedItems.size > 0;
   const showDesktopSelectionBar = !isSearchMode && !isTouchInteraction && selectedItems.size > 0;
@@ -584,13 +601,8 @@ const FolderContent: React.FC = () => {
       return;
     }
 
-    if (record.isDir) {
-      handleNavigate(path);
-      return;
-    }
-
-    openPreview(path);
-  }, [contentByPath, handleNavigate, isAnyModalOpen, isMobileSelectionMode, isTouchInteraction, openPreview]);
+    openItem(record);
+  }, [contentByPath, isAnyModalOpen, isMobileSelectionMode, isTouchInteraction, openItem]);
 
   const handleItemDoubleClick = useCallback((path: string) => {
     const guard = desktopTouchDoubleClickGuardRef.current;
@@ -949,6 +961,7 @@ const FolderContent: React.FC = () => {
             <span style={{ fontWeight: 600, color: token.colorText, whiteSpace: 'nowrap' }}>
               {t('folderContent.selectedCount', { count: selectedItems.size })}
             </span>
+            {openSelectionButton}
             <Button
               size="small"
               icon={<DownloadOutlined />}
@@ -1021,6 +1034,7 @@ const FolderContent: React.FC = () => {
             <span style={{ fontWeight: 600, color: token.colorText, whiteSpace: 'nowrap' }}>
               {t('folderContent.selectedCount', { count: selectedItems.size })}
             </span>
+            {openSelectionButton}
             <Button size="small" icon={<DownloadOutlined />} onClick={() => handleBulkDownload(Array.from(selectedItems))}>
               {t('folderContent.download')}
             </Button>

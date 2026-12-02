@@ -10,8 +10,8 @@ export type MediaPreviewFailure = PreviewFailure | { kind: 'mediaError' };
 
 export type FilePreviewResult =
   | { kind: 'image'; blob: Blob }
-  | { kind: 'pdf'; bytes: ArrayBuffer }
-  | { kind: 'text'; text: string }
+  | { kind: 'pdf'; url: string }
+  | { kind: 'text'; text: string; next?: string }
   | MediaFilePreview
   | PreviewFailure;
 
@@ -46,6 +46,32 @@ export async function checkMediaPreview(
   return previewFailure(response.status);
 }
 
+async function readTextPage(response: Response, url: string): Promise<Extract<FilePreviewResult, {kind: 'text'}> | PreviewFailure> {
+  if (!response.ok) return previewFailure(response.status);
+  const { kind, mime } = previewType(response);
+  if (kind !== 'text' || mime !== 'text/plain') {
+    await response.body?.cancel();
+    return { kind: 'error' };
+  }
+  if (Number(response.headers.get('Content-Length')) > mib) {
+    await response.body?.cancel();
+    return { kind: 'tooLarge' };
+  }
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > mib) return { kind: 'tooLarge' };
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: url.includes('&offset=') }).decode(bytes);
+  const offset = response.headers.get('X-Cohesion-Next-Offset');
+  if (!offset) return { kind: 'text', text };
+  const revision = response.headers.get('X-Cohesion-Revision');
+  if (!revision || !/^\d+$/.test(offset)) return { kind: 'error' };
+  const base = url.split('&offset=')[0];
+  return { kind: 'text', text, next: base + '&offset=' + offset + '&revision=' + encodeURIComponent(revision) };
+}
+
+export async function fetchTextPage(url: string, signal: AbortSignal) {
+  return readTextPage(await requestPreview(url, 'GET', signal), url);
+}
+
 export async function fetchFilePreview(spaceId: number, path: string, signal: AbortSignal): Promise<FilePreviewResult> {
   const url = `/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`;
   const metadata = await requestPreview(url, 'HEAD', signal);
@@ -54,10 +80,14 @@ export async function fetchFilePreview(spaceId: number, path: string, signal: Ab
   const { kind, mime } = previewType(metadata);
   if (kind === 'audio' && (mime === 'audio/mpeg' || mime === 'audio/wav')) return { kind, url };
   if (kind === 'video' && mime === 'video/mp4') return { kind, url };
-  if (kind !== 'image' && kind !== 'text' && kind !== 'pdf') return { kind: 'error' };
-
   signal.throwIfAborted();
-  const response = await requestPreview(url, 'GET', signal);
+  if (kind === 'pdf' && mime === 'application/pdf') {
+    const revision = metadata.headers.get('X-Cohesion-Revision');
+    return { kind, url: url + '&format=pdf' + (revision ? '&revision=' + encodeURIComponent(revision) : '') };
+  }
+  if (kind === 'text' && mime === 'text/plain') return fetchTextPage(url, signal);
+  if (kind !== 'image' || !mime || !imageTypes.has(mime)) return { kind: 'error' };
+  const response = await requestPreview(url + '&image=screen', 'GET', signal);
   if (!response.ok) return previewFailure(response.status);
 
   const actual = previewType(response);
@@ -67,20 +97,15 @@ export async function fetchFilePreview(spaceId: number, path: string, signal: Ab
     return { kind: 'error' };
   }
 
-  const limit = (kind === 'text' ? 1 : 20) * mib;
+  const limit = 20 * mib;
   if (Number(response.headers.get('Content-Length')) > limit) {
     await response.body?.cancel();
     return { kind: 'tooLarge' };
   }
 
-  if (kind === 'image' && actual.mime && imageTypes.has(actual.mime)) {
+  if (actual.mime && imageTypes.has(actual.mime)) {
     const blob = await response.blob();
     return blob.size > limit ? { kind: 'tooLarge' } : { kind, blob };
-  }
-  if ((kind === 'text' && actual.mime === 'text/plain') || (kind === 'pdf' && actual.mime === 'application/pdf')) {
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength > limit) return { kind: 'tooLarge' };
-    return kind === 'text' ? { kind, text: new TextDecoder().decode(bytes) } : { kind, bytes };
   }
   await response.body?.cancel();
   return { kind: 'error' };

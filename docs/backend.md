@@ -175,7 +175,7 @@ pnpm release:check
 
 `GET /api/spaces/{id}/preview?path={relativePath}`는 계정 역할에 `file.read`가 있고 해당 스페이스를 읽을 수 있는 로그인 사용자에게 파일 내용을 반환한다. 같은 경로의 `HEAD`는 본문 없이 응답 헤더를 반환한다. 재생 중 이어지는 범위 요청을 포함해 요청할 때마다 현재 권한을 확인한다. 탐색기와 같은 상대 경로를 사용하며, 심볼릭 링크와 내부 휴지통·업로드 임시 파일은 차단한다.
 
-응답의 `X-Cohesion-Preview-Kind`는 `image`, `pdf`, `text`, `audio`, `video` 중 하나다. 파일 시그니처로 판별한 JPEG·PNG·GIF·WebP와 PDF는 최대 20 MiB, UTF-8 일반 텍스트는 최대 1 MiB로 제공한다. 이 응답에는 `Content-Disposition: attachment`를 설정한다.
+응답의 `X-Cohesion-Preview-Kind`는 `image`, `pdf`, `text`, `audio`, `video` 중 하나다. PDF는 권한을 확인할 때마다 Range 요청에 응답한다. UTF-8 텍스트는 최대 1 MiB 구간과 다음 바이트 위치를 반환하고, 다음 요청에서 원본 수정 시각과 크기를 대조한다. 사진은 `image=thumb`(256px)과 `image=screen`(1920px)을 지원한다. 이미지 디코딩은 2,400만 픽셀, 서버당 동시 변환 1건으로 제한한다. 이 응답에는 `Content-Disposition: attachment`를 설정한다.
 
 오디오·비디오는 MP3(`audio/mpeg`), RIFF 정수 PCM WAV(`audio/wav`), H.264 영상과 AAC 오디오 트랙을 담은 MP4(`video/mp4`)를 지원한다. 오디오 트랙이 없는 H.264 MP4도 지원한다. 서버는 컨테이너 메타데이터로 형식을 판별하고 `Content-Disposition: inline`으로 원본을 스트리밍한다. 오디오·비디오에는 이미지·PDF 크기 제한이 적용되지 않는다. 유효한 바이트 범위 요청에는 206과 `Content-Range`를 반환한다. 실제 재생은 브라우저의 디코더 지원과 파일 상태에 따라 달라질 수 있다.
 

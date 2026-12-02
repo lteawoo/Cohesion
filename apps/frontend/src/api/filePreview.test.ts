@@ -30,6 +30,14 @@ describe('fetchFilePreview', () => {
     });
   });
 
+  it('hands a revision-bound PDF URL to the range reader', async () => {
+    const metadata = previewResponse('pdf', 'application/pdf');
+    metadata.headers.set('X-Cohesion-Revision', 'abc-123');
+    vi.mocked(apiFetch).mockResolvedValueOnce(metadata);
+    await expect(fetchFilePreview(2, path, signal)).resolves.toEqual({kind: 'pdf', url: url + '&format=pdf&revision=abc-123'});
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
   it.each([['audio', 'audio/mpeg'], ['audio', 'audio/wav'], ['video', 'video/mp4']])(
     'hands %s %s to the browser without reading the response body', async (kind: string, mime: string) => {
       const metadata = previewResponse(kind, mime);
@@ -58,9 +66,6 @@ describe('fetchFilePreview', () => {
     ['image', 'image/svg+xml'], ['text', 'text/html'], ['pdf', 'text/html'], ['audio', 'text/html'], ['video', 'text/html'],
   ])('rejects the kind %s and type %s combination', async (kind: string, type: string) => {
     vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse(kind, type));
-    if (['image', 'text', 'pdf'].includes(kind)) {
-      vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse(kind, type, '<svg/>'));
-    }
     await expect(fetchFilePreview(2, 'file', signal)).resolves.toEqual({ kind: 'error' });
   });
 

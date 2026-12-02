@@ -19,7 +19,7 @@ afterEach(() => { api.mockReset(); vi.unstubAllGlobals(); });
 
 it('offers sharing for individual files when the space grants the management action', () => {
   const callbacks: ContextMenuCallbacks = {
-    onDownload: vi.fn(), onCopy: vi.fn(), onMove: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(),
+    onOpen: vi.fn(), onDownload: vi.fn(), onCopy: vi.fn(), onMove: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(),
     onBulkDownload: vi.fn(), onBulkDelete: vi.fn(), onCreateFolder: vi.fn(),
   };
   const record = { ...file, isDir: false, modTime: '' };
