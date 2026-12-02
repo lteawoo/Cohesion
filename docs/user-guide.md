@@ -20,6 +20,12 @@ Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)
 
 If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
+## Open a file
+
+Open a file from a space or search result. Use the back arrow to return to your place in the list. Images have zoom and fit controls. PDFs have page navigation, zoom, fit, and rotation. Text files have word wrap and type size controls. For large text files, use the section arrows to read more.
+
+In the music or video player, use the timeline to seek and open playback settings to change speed. Videos with matching subtitle files in the same folder show captions automatically. For example, place `Film.en.srt` beside `Film.mp4`. Use **CC** to choose another language or turn subtitles off for that video. Manual video resolution selection requires FFmpeg and ffprobe on the server.
+
 ## Connect a file client
 
 Use the same host and HTTP port as the web interface for WebDAV, with `/dav` appended to the URL. For FTP or SFTP, enable the protocol on the server and connect to its configured port. Browser and client writes count toward the same space quota. Files deleted through these protocols can be restored from the web trash.

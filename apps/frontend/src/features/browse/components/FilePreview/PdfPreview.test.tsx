@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PdfPreview from './PdfPreview';
 
@@ -46,7 +47,7 @@ beforeEach(() => {
     }
 
     observe() {
-      const size = { contentRect: { width: 720 } } as ResizeObserverEntry;
+      const size = { contentRect: { width: 720, height: 600 } } as ResizeObserverEntry;
       this.callback([size], this as unknown as ResizeObserver);
     }
 
@@ -67,11 +68,11 @@ describe('PdfPreview', () => {
       width: 120_000 * scale,
       height: 1_200_000 * scale,
     });
-    const firstPage = { getViewport, cleanup: vi.fn(), render: vi.fn(() => {
+    const firstPage = { rotate: 0, getViewport, cleanup: vi.fn(), render: vi.fn(() => {
       firstRenderStarted.resolve();
       return { cancel, promise: firstRender.promise };
     }) };
-    const secondPage = { getViewport, cleanup: vi.fn(), render: vi.fn(() => ({
+    const secondPage = { rotate: 0, getViewport, cleanup: vi.fn(), render: vi.fn(() => ({
       cancel: vi.fn(),
       promise: Promise.resolve(),
     })) };
@@ -103,6 +104,51 @@ describe('PdfPreview', () => {
     await act(async () => unmount());
     expect(terminate).toHaveBeenCalledOnce();
     expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it('jumps by page number and re-renders the document for zoom, fit and rotation', async () => {
+    const user = userEvent.setup();
+    const getViewport = vi.fn(({ scale, rotation }: { scale: number; rotation: number }) => ({
+      width: scale * (rotation % 180 === 90 ? 600 : 900),
+      height: scale * (rotation % 180 === 90 ? 900 : 600),
+    }));
+    const page = {
+      rotate: 90,
+      getViewport,
+      cleanup: vi.fn(),
+      render: vi.fn(() => ({ cancel: vi.fn(), promise: Promise.resolve() })),
+    };
+    pdfjs.getDocument.mockReturnValue({
+      destroy: vi.fn(() => Promise.resolve()),
+      promise: Promise.resolve({
+        loadingTask: { docId: 'document' },
+        numPages: 12,
+        getPage: async () => page,
+      }),
+    });
+
+    const { findByRole, getByRole } = render(<PdfPreview url="/document.pdf" />);
+    await findByRole('img', { name: 'filePreview.pdfCanvasLabel 1' });
+    const input = getByRole('textbox', { name: 'filePreview.pdfPageInput' }) as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, '12{Enter}');
+    const findPage = () => findByRole('img', { name: 'filePreview.pdfCanvasLabel 12' });
+    const canvas = await findPage();
+    expect(parseFloat(canvas.style.width)).toBeCloseTo(400);
+
+    await user.click(getByRole('button', { name: 'filePreview.pdfZoomIn' }));
+    expect(parseFloat((await findPage()).style.width)).toBeCloseTo(500);
+    await user.click(getByRole('button', { name: 'filePreview.pdfFitWidth' }));
+    expect(parseFloat((await findPage()).style.width)).toBeCloseTo(720);
+    await user.click(getByRole('button', { name: 'filePreview.pdfRotate' }));
+    await findPage();
+    expect(getViewport).toHaveBeenLastCalledWith(expect.objectContaining({ rotation: 180 }));
+
+    const viewport = getByRole('region', { name: 'filePreview.pdfPageViewport' });
+    viewport.focus();
+    await user.keyboard('{ArrowLeft}');
+    await findByRole('img', { name: 'filePreview.pdfCanvasLabel 11' });
+    expect(input.value).toBe('11');
   });
 
   it('releases a superseded document and reports a password-protected replacement', async () => {

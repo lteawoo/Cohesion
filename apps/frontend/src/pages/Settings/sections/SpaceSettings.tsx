@@ -1,5 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -16,10 +16,11 @@ import { toApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
 import { useSpaceStore } from '@/stores/spaceStore';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import { SpaceCapacity, type SpaceUsageItem } from '../components/SpaceCapacity';
 import { useTranslation } from 'react-i18next';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 const BYTES_PER_MB = 1024 * 1024;
 
 interface SpaceMemberRow {
@@ -425,20 +426,21 @@ const SpaceSettings = () => {
   ];
 
   return (
-    <Space orientation="vertical" size="middle" className="settings-section" lang={i18n?.resolvedLanguage} style={{ width: '100%' }}>
+    <div className="settings-section" lang={i18n?.resolvedLanguage}>
       <SettingSectionHeader title={t('spaceSettings.sectionTitle')} subtitle={t('spaceSettings.sectionSubtitle')} />
 
-      <section className="space-settings-usage" aria-labelledby="space-usage-title">
-        <div className="space-settings-usage-header">
-          <Title level={5} id="space-usage-title">{t('spaceSettings.usageTitle')}</Title>
+      <SettingGroup
+        title={t('spaceSettings.usageTitle')}
+        action={(
           <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
             {t('spaceSettings.refresh')}
           </Button>
-        </div>
+        )}
+      >
         <div className="space-settings-usage-list" aria-busy={usageLoading}>
           {spaceUsages.map((item) => (
             <article key={item.spaceId} className="space-settings-usage-item" aria-labelledby={`space-usage-${item.spaceId}`}>
-              <h6 id={`space-usage-${item.spaceId}`}>{item.spaceName}</h6>
+              <h3 id={`space-usage-${item.spaceId}`}>{item.spaceName}</h3>
               <SpaceCapacity item={item} />
               {canWriteSpaceSettings && (
                 <details className="space-settings-editor">
@@ -450,20 +452,18 @@ const SpaceSettings = () => {
           ))}
           {spaceUsages.length === 0 && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
         </div>
-      </section>
+      </SettingGroup>
 
       {canReadSpaceMembers ? (
-        <Card
-          size="small"
-          className="space-settings-members"
-          extra={(
+        <SettingGroup title={t('spaceSettings.memberTitle')}>
+          <Space orientation="vertical" size="middle" className="settings-stack-full">
             <Space size={8} wrap>
               <Select<number>
-                size="small"
                 disabled={memberSaving}
                 value={activeMemberSpaceId ?? undefined}
                 placeholder={t('spaceSettings.memberSpacePlaceholder')}
-                style={{ minWidth: 180 }}
+                aria-label={t('spaceSettings.memberSpacePlaceholder')}
+                className="settings-input-compact"
                 options={spaceUsages.map((item) => ({
                   value: item.spaceId,
                   label: item.spaceName,
@@ -471,7 +471,6 @@ const SpaceSettings = () => {
                 onChange={(value: number | undefined) => setSelectedMemberSpaceId(value ?? null)}
               />
               <Button
-                size="small"
                 icon={<ReloadOutlined />}
                 onClick={() => activeMemberSpaceId != null ? void loadMembers(activeMemberSpaceId) : undefined}
                 loading={memberLoading}
@@ -481,7 +480,6 @@ const SpaceSettings = () => {
               </Button>
               {canWriteSpaceMembers ? (
                 <Button
-                  size="small"
                   type="primary"
                   onClick={() => void handleSaveMembers()}
                   loading={memberSaving}
@@ -491,9 +489,6 @@ const SpaceSettings = () => {
                 </Button>
               ) : null}
             </Space>
-          )}
-        >
-          <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
             <Text type="secondary">
               {canWriteSpaceMembers ? t('spaceSettings.memberDescription') : t('spaceSettings.memberReadOnlyDescription')}
             </Text>
@@ -512,9 +507,9 @@ const SpaceSettings = () => {
               />
             )}
           </Space>
-        </Card>
+        </SettingGroup>
       ) : null}
-    </Space>
+    </div>
   );
 };
 

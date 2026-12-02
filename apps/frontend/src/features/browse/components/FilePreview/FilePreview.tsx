@@ -1,7 +1,7 @@
 import { ArrowLeftOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Tooltip, Button, Spin, theme } from 'antd';
+import { Tooltip, Spin, theme } from 'antd';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
@@ -10,7 +10,8 @@ import { getFileCategory } from '../../utils/fileTypeUtils';
 import type { FileNode } from '../../types';
 import MediaPreview from './QualityPlayer';
 import type { PlayablePreview } from './MediaPreview';
-import TextPages from './TextPages';
+import TextViewer from './TextViewer';
+import ImageViewer from './ImageViewer';
 import './filePreview.css';
 
 const PdfPreview = lazy(() => import('./PdfPreview').catch(() => ({ default: PreviewRenderError })));
@@ -23,13 +24,25 @@ type LoadedPreview = Exclude<FilePreviewResult, { kind: 'image' } | MediaFilePre
 interface FilePreviewProps {
   file: FileNode;
   spaceId: number;
-  mobile: boolean;
   previous?: FileNode;
   next?: FileNode;
   onNavigate: (path: string) => void;
   onClose: () => void;
   onDownload: () => void;
   location?: { label: string; onOpenFolder: () => void };
+}
+
+function ViewerAction({ label, icon, onClick, disabled, unavailable }: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  unavailable?: boolean;
+}) {
+  return <Tooltip title={label} getPopupContainer={node => node.parentElement!} trigger={['hover', 'focus']}>
+    <button type="button" aria-label={label} disabled={disabled} aria-disabled={unavailable}
+      onClick={unavailable ? undefined : onClick}>{icon}</button>
+  </Tooltip>;
 }
 
 function PreviewLoading() {
@@ -65,6 +78,12 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
         imageUrl = URL.createObjectURL(result.blob);
         setPreview({ kind: 'image', url: imageUrl });
       } else if (result.kind === 'audio' || result.kind === 'video') {
+        const { profile } = result;
+        if (profile && !profile.qualities.length &&
+          !(profile.originalMime && document.createElement(result.kind).canPlayType(profile.originalMime))) {
+          setPreview({ kind: 'toolsUnavailable' });
+          return;
+        }
         const media: PlayablePreview = {
           ...result,
           checking: false,
@@ -98,9 +117,8 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   return loaded?.fileKey === fileKey ? loaded.preview : { kind: 'loading' };
 }
 
-function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Exclude<LoadedPreview, {kind: 'video'}>; fileName: string; fileNameId: string }) {
+function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Exclude<LoadedPreview, PlayablePreview>; fileName: string; fileNameId: string }) {
   const { t } = useTranslation();
-  const [imageFailed, setImageFailed] = useState(false);
   let content;
 
   switch (preview.kind) {
@@ -108,47 +126,43 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Exclud
       content = <PreviewLoading />;
       break;
     case 'image':
-      content = imageFailed
-        ? <PreviewRenderError />
-        : <img className="file-preview-image" src={preview.url} alt={fileName} onError={() => setImageFailed(true)} />;
+      content = <ImageViewer key={preview.url} url={preview.url} fileName={fileName} />;
       break;
     case 'pdf':
       content = <Suspense fallback={<PreviewLoading />}><PdfPreview url={preview.url} /></Suspense>;
       break;
     case 'text':
-      content = <TextPages first={preview} />;
-      break;
-    case 'audio':
-      content = <MediaPreview {...preview} />;
+      content = <TextViewer first={preview} />;
       break;
     default:
       content = <p className="file-preview-status" role="status">{t(`filePreview.${preview.kind}`)}</p>;
   }
 
-  return <div className="file-preview-body" role="region" aria-labelledby={fileNameId} tabIndex={0}>{content}</div>;
+  return <div className={`file-preview-body file-preview-body--${preview.kind}`} role="region" aria-labelledby={fileNameId}>{content}</div>;
 }
 
-export default function FilePreview({ file, spaceId, mobile, previous, next, onNavigate, onClose, onDownload, location }: FilePreviewProps) {
+export default function FilePreview({ file, spaceId, previous, next, onNavigate, onClose, onDownload, location }: FilePreviewProps) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
   const fileNameId = useId();
-  const locationId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
-  const video = preview.kind === 'video';
-  const openingVideo = preview.kind === 'loading' && getFileCategory(file.name) === 'video';
-  const modal = mobile || video || openingVideo;
+  const isMedia = preview.kind === 'video' || preview.kind === 'audio';
+  const openingMedia = preview.kind === 'loading' && ['audio', 'video'].includes(getFileCategory(file.name));
   const checkingMedia = 'checking' in preview && preview.checking;
   const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     dialog?.showModal();
-    closeButtonRef.current?.focus({ preventScroll: true });
     return () => dialog?.close();
-  }, [modal, video]);
+  }, []);
+
+  useLayoutEffect(() => {
+    closeButtonRef.current?.focus({ preventScroll: true });
+  }, [isMedia, openingMedia]);
 
   const colors = {
     '--file-preview-bg': token.colorBgContainer,
@@ -158,11 +172,12 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     '--file-preview-muted': token.colorTextSecondary,
   } as CSSProperties;
 
-  const videoHeading = (
+  const mediaTitle = <h2 id={fileNameId} title={file.name}><bdi>{file.name}</bdi></h2>;
+  const mediaHeading = (
     <header className="video-heading">
       <button ref={closeButtonRef} type="button" aria-label={t('filePreview.close')}
         title={t('filePreview.close')} onClick={onClose}><ArrowLeftOutlined /></button>
-      <h2 id={fileNameId} title={file.name}><bdi>{file.name}</bdi></h2>
+      {preview.kind !== 'audio' && mediaTitle}
     </header>
   );
 
@@ -184,9 +199,10 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
         onNavigate(file.path);
       }}
     >
-      {preview.kind === 'video' ? (
+      {isMedia ? (
         <MediaPreview key={fileKey} {...preview}
-          heading={videoHeading}
+          heading={mediaHeading}
+          audioTitle={preview.kind === 'audio' ? mediaTitle : undefined}
           fileActions={<div className="video-file-actions">
             <button disabled={!previous} onClick={() => previous && onNavigate(previous.path)}>{t('filePreview.previous')}</button>
             <button disabled={!next} onClick={() => next && onNavigate(next.path)}>{t('filePreview.next')}</button>
@@ -194,104 +210,61 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
             {location && <button title={location.label} onClick={location.onOpenFolder}>{t('filePreview.openFolderLocation')}</button>}
           </div>}
         />
-      ) : openingVideo ? <>{videoHeading}<PreviewLoading /></> : <>
-      <header className="file-preview-header">
-        <div className="file-preview-heading">
-          <Tooltip title={t('filePreview.close')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
-            <Button
-              ref={closeButtonRef}
-              type="text"
-              icon={<ArrowLeftOutlined aria-hidden />}
-              aria-label={t('filePreview.close')}
-              onClick={onClose}
-            />
-          </Tooltip>
-          <h2 id={fileNameId} className="file-preview-name" aria-live="polite" title={file.name}><bdi>{file.name}</bdi></h2>
-          <div className="file-preview-actions">
-            {(canDownload || preview.kind === 'loading') && (
-              <Button icon={<DownloadOutlined aria-hidden />} onClick={onDownload} disabled={!canDownload || checkingMedia}>
-                {t('folderContent.download')}
-              </Button>
-            )}
+      ) : openingMedia ? <>{mediaHeading}<PreviewLoading /></> : <>
+        <header className="file-preview-header">
+          <button type="button" ref={closeButtonRef} title={t('filePreview.close')} aria-label={t('filePreview.close')} onClick={onClose}>
+            <ArrowLeftOutlined />
+          </button>
+          <div className="file-preview-heading">
+            <h2 id={fileNameId} className="file-preview-name" title={file.name}><bdi>{file.name}</bdi></h2>
+            {location && <small title={location.label}>{location.label}</small>}
           </div>
-        </div>
-        <div className="file-preview-filebar">
-          <div className="file-preview-navigation">
-            <Tooltip title={t('filePreview.previous')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
-              <Button
-                type="text"
-                icon={<LeftOutlined aria-hidden />}
-                aria-label={t('filePreview.previous')}
-                aria-disabled={!previous}
-                onClick={previous ? () => onNavigate(previous.path) : undefined}
-              />
-            </Tooltip>
-            <Tooltip title={t('filePreview.next')} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
-              <Button
-                type="text"
-                icon={<RightOutlined aria-hidden />}
-                aria-label={t('filePreview.next')}
-                aria-disabled={!next}
-                onClick={next ? () => onNavigate(next.path) : undefined}
-              />
-            </Tooltip>
-          </div>
-        </div>
-        {location && (
-          <div className="file-preview-location">
-            <bdi id={locationId} className="file-preview-location-label" title={location.label} aria-live="polite">
-              {location.label}
-            </bdi>
-            <Button
-              type="text"
-              icon={<FolderOpenOutlined aria-hidden />}
-              aria-describedby={locationId}
-              onClick={location.onOpenFolder}
-            >
-              {t('filePreview.openFolderLocation')}
-            </Button>
-          </div>
-        )}
-      </header>
-      <FilePreviewContent
-        key={fileKey}
-        preview={preview}
-        fileName={file.name}
-        fileNameId={fileNameId}
-      />
+          {location && <ViewerAction label={t('filePreview.openFolderLocation')} onClick={location.onOpenFolder} icon={<FolderOpenOutlined />} />}
+          {(canDownload || preview.kind === 'loading') && <ViewerAction label={t('folderContent.download')} disabled={!canDownload || checkingMedia} onClick={onDownload} icon={<DownloadOutlined />} />}
+          <ViewerAction label={t('filePreview.previous')} unavailable={!previous} onClick={() => previous && onNavigate(previous.path)} icon={<LeftOutlined />} />
+          <ViewerAction label={t('filePreview.next')} unavailable={!next} onClick={() => next && onNavigate(next.path)} icon={<RightOutlined />} />
+        </header>
+        <FilePreviewContent
+          key={fileKey}
+          preview={preview}
+          fileName={file.name}
+          fileNameId={fileNameId}
+        />
       </>}
     </div>
   );
 
-  if (modal) {
-    return createPortal(
-      <dialog
-        ref={dialogRef}
-        className={video || openingVideo ? "file-preview-dialog video-dialog" : "file-preview-dialog"}
-        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-        aria-labelledby={fileNameId}
-        aria-modal="true"
-        style={colors}
-        onDragEnter={(event) => event.stopPropagation()}
-        onDragLeave={(event) => event.stopPropagation()}
-        onDragOver={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        onCancel={(event) => {
-          event.preventDefault();
-          onClose();
-        }}
-      >
-        {panel}
-      </dialog>,
-      document.body,
-    );
-  }
-
-  return <article className="file-viewer" aria-labelledby={fileNameId} style={colors}>{panel}</article>;
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      className={isMedia || openingMedia ? "file-preview-dialog video-dialog" : "file-preview-dialog"}
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        if (event.defaultPrevented || document.fullscreenElement) return;
+        event.preventDefault();
+        onClose();
+      }}
+      aria-labelledby={fileNameId}
+      aria-modal="true"
+      style={colors}
+      onDragEnter={(event) => event.stopPropagation()}
+      onDragLeave={(event) => event.stopPropagation()}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      {panel}
+    </dialog>,
+    document.body,
+  );
 }

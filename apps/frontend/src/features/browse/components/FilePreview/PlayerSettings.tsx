@@ -7,9 +7,10 @@ type Props = {
   open: boolean;
   setOpen: (open: boolean) => void;
   children: ReactNode;
+  allowFullscreen?: boolean;
 };
 
-export default function PlayerSettings({ player, open, setOpen, children }: Props) {
+export default function PlayerSettings({ player, open, setOpen, children, allowFullscreen = true }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const actions = useRef<HTMLDivElement>(null);
@@ -20,10 +21,11 @@ export default function PlayerSettings({ player, open, setOpen, children }: Prop
   const fullscreen = full || expanded;
 
   useEffect(() => {
+    if (!allowFullscreen) return;
     const sync = () => setFull(!!player.current && document.fullscreenElement === player.current);
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
-  }, [player]);
+  }, [allowFullscreen, player]);
 
   useEffect(() => {
     const node = player.current;
@@ -76,10 +78,12 @@ export default function PlayerSettings({ player, open, setOpen, children }: Prop
         aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
         <SettingOutlined />
       </button>
-      <button type="button" title={t(fullscreen ? 'filePreview.exitFullscreen' : 'filePreview.fullscreen')}
-        aria-label={t(fullscreen ? 'filePreview.exitFullscreen' : 'filePreview.fullscreen')} onClick={() => void toggleFullscreen()}>
-        {fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-      </button>
+      {allowFullscreen && (
+        <button type="button" title={t(fullscreen ? 'filePreview.exitFullscreen' : 'filePreview.fullscreen')}
+          aria-label={t(fullscreen ? 'filePreview.exitFullscreen' : 'filePreview.fullscreen')} onClick={() => void toggleFullscreen()}>
+          {fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+        </button>
+      )}
     </div>
   );
 }

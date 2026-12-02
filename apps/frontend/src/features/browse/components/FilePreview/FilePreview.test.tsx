@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkMediaPreview, fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult } from '@/api/filePreview';
@@ -10,10 +11,16 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+    });
+  }
+
 const props = {
   file: { path: 'a.png', name: 'a.png', isDir: false, modTime: '', size: 2 },
   spaceId: 1,
-  mobile: false,
   onNavigate: vi.fn(),
   onClose: vi.fn(),
   onDownload: vi.fn(),
@@ -57,7 +64,7 @@ it('displays markup as selectable text and hides download when access is denied'
 
   const view = render(<FilePreview {...props} />);
   expect((await view.findByText(text)).tagName).toBe('PRE');
-  expect(view.container.querySelector('.file-preview-text img, script')).toBeNull();
+  expect(view.getByRole('dialog').querySelector('pre img, pre script')).toBeNull();
   view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'forbidden.txt', name: 'forbidden.txt' }} />);
   expect(await view.findByText('filePreview.forbidden')).toBeTruthy();
 
@@ -71,7 +78,7 @@ it('navigates the folder preview using arrow keys without capturing keys outside
   const next = { ...props.file, path: 'next.txt' };
   const view = render(<><input aria-label="Outside preview" /><FilePreview {...props} previous={previous} next={next} /></>);
   const close = view.getByRole('button', { name: 'filePreview.close' });
-  const body = await view.findByRole('region');
+  const body = await view.findByRole('region', { name: props.file.name });
 
   act(() => {
     close.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
@@ -104,15 +111,11 @@ it.each(['forbidden', 'missing'])('rechecks a same-path file after rapid space c
   expect(view.queryByRole('button', { name: 'folderContent.download' })).toBeNull();
 });
 
-it('uses native controls without autoplay and stops old media on file navigation and close', async () => {
+it('shares manual playback controls between video and audio and stops old media on navigation and close', async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-  if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
-    Object.defineProperties(HTMLDialogElement.prototype, {
-      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
-      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
-    });
-  }
   const videoUrl = '/api/spaces/1/preview?path=portrait.mp4';
   const audioUrl = '/api/spaces/1/preview?path=recording.mp3';
   vi.mocked(fetchFilePreview)
@@ -134,10 +137,35 @@ it('uses native controls without autoplay and stops old media on file navigation
 
   view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'recording.mp3', name: 'recording.mp3' }} />);
   const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
+  expect(view.getByRole('dialog', { name: 'recording.mp3' }).contains(audio)).toBe(true);
+  expect(view.getAllByRole('heading', { name: 'recording.mp3' })).toHaveLength(1);
   expect(audio.tagName).toBe('AUDIO');
   expect(audio.getAttribute('src')).toBe(audioUrl);
-  expect(audio.controls).toBe(true);
+  expect(audio.controls).toBe(false);
   expect(audio.autoplay).toBe(false);
+  expect(play).not.toHaveBeenCalled();
+  await user.click(view.getByRole('button', { name: 'filePreview.playVideo' }));
+  expect(play.mock.contexts).toEqual([audio]);
+
+  Object.defineProperty(audio, 'duration', { value: 90 });
+  act(() => audio.dispatchEvent(new Event('durationchange')));
+  const setSlider = (name: string, value: string) => {
+    const slider = view.getByRole('slider', { name });
+    // Use the native setter so React observes the browser's input change.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, value);
+    act(() => slider.dispatchEvent(new Event('input', { bubbles: true })));
+  };
+  setSlider('filePreview.seekVideo', '30');
+  expect(audio.currentTime).toBe(30);
+  setSlider('filePreview.videoVolume', '0.4');
+  expect(audio.volume).toBe(0.4);
+  await user.click(view.getByRole('button', { name: 'filePreview.muteVideo' }));
+  expect(audio.muted).toBe(true);
+  expect(view.queryByRole('button', { name: 'filePreview.fullscreen' })).toBeNull();
+  await user.click(view.getByRole('button', { name: 'filePreview.playerSettings' }));
+  await user.selectOptions(view.getByRole('combobox', { name: 'filePreview.playbackSpeed' }), '1.5');
+  expect(audio.playbackRate).toBe(1.5);
+
   expect(video.isConnected).toBe(false);
   expect(video.hasAttribute('src')).toBe(false);
   expect(pause.mock.contexts).toEqual([video]);
@@ -147,6 +175,23 @@ it('uses native controls without autoplay and stops old media on file navigation
   expect(audio.hasAttribute('src')).toBe(false);
   expect(pause.mock.contexts).toEqual([video, audio]);
   expect(load.mock.contexts).toEqual([video, audio]);
+});
+
+it('keeps the file title and actions when playback is unavailable', async () => {
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({
+    kind: 'audio',
+    url: '/preview',
+    profile: { kind: 'audio', duration: 10, originalMime: '', edge: 0, qualities: [], revision: '1' },
+  });
+  const view = render(<FilePreview {...props} file={{ ...props.file, path: 'recording.flac', name: 'recording.flac' }} />);
+
+  await view.findByText('filePreview.toolsUnavailable');
+  expect(view.getByRole('dialog', { name: 'recording.flac' })).toBeTruthy();
+  expect(view.getByRole('heading', { name: 'recording.flac' })).toBeTruthy();
+  expect(view.queryByRole('button', { name: 'filePreview.playVideo' })).toBeNull();
+  act(() => view.getByRole('button', { name: 'folderContent.download' }).click());
+  expect(props.onDownload).toHaveBeenCalledOnce();
+  expect(view.getByRole('button', { name: 'filePreview.next' })).toBeTruthy();
 });
 
 it.each(['mediaError', 'forbidden', 'missing'] as const)(
@@ -159,6 +204,7 @@ it.each(['mediaError', 'forbidden', 'missing'] as const)(
 
     const view = render(<FilePreview {...props} />);
     const audio = await view.findByLabelText('filePreview.audioPlayer');
+    act(() => view.getByRole('button', { name: 'filePreview.playerSettings' }).click());
     act(() => { audio.dispatchEvent(new Event('error')); });
     expect((view.getByRole('button', { name: 'folderContent.download' }) as HTMLButtonElement).disabled).toBe(true);
     expect(await view.findByText(`filePreview.${kind}`)).toBeTruthy();

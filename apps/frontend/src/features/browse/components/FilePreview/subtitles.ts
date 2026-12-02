@@ -3,6 +3,42 @@ import type { FileNode } from '../../types';
 
 export type SubtitleFile = { path: string; label: string; language: string };
 export type SubtitleTrack = { label: string; language: string; vtt: string };
+export type SubtitleChoice = { file: SubtitleFile; index: number };
+
+export function isSamiSubtitle(file: SubtitleFile) {
+  return /\.(sami|smi)$/i.test(file.path);
+}
+
+function parseLanguage(tag: string) {
+  if (!tag) return undefined;
+  try {
+    return new Intl.Locale(tag.replaceAll('_', '-'));
+  } catch {
+    return undefined;
+  }
+}
+
+export function orderSubtitleChoices(
+  files: SubtitleFile[],
+  sami: ReadonlyMap<string, SubtitleTrack[]> | undefined,
+  preferredLanguages: readonly string[],
+) {
+  const preferences = preferredLanguages.map(parseLanguage).filter(language => language !== undefined);
+  function rank(tag: string) {
+    const candidate = parseLanguage(tag);
+    if (!candidate) return preferences.length * 3 + 1;
+    const preference = preferences.findIndex(language => language.language === candidate.language);
+    if (preference === -1) return preferences.length * 3 + 1;
+    const language = preferences[preference];
+    const specificity = candidate.baseName === language.baseName ? 0 : candidate.baseName === language.language ? 1 : 2;
+    return preference * 3 + specificity;
+  }
+
+  return files.flatMap(file => {
+    const tracks = sami?.get(file.path) ?? [file];
+    return tracks.map((track, index) => ({ file, index, rank: rank(track.language) }));
+  }).sort((first, second) => first.rank - second.rank);
+}
 
 export async function listSubtitles(url: string, signal: AbortSignal): Promise<SubtitleFile[]> {
   const preview = new URL(url, window.location.origin);
@@ -71,6 +107,11 @@ function samiTracks(source: string, file: SubtitleFile): SubtitleTrack[] {
   });
 }
 
+function hasWebVttCue(source: string) {
+  const timing = /^[ \t]*(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}(?:[ \t]|$)/m;
+  return source.split(/\n[ \t]*\n+/).some(block => !/^NOTE(?:[ \t\n]|$)/.test(block) && timing.test(block));
+}
+
 export function parseSubtitles(bytes: ArrayBuffer, file: SubtitleFile): SubtitleTrack[] {
   let source: string;
   try {
@@ -79,7 +120,7 @@ export function parseSubtitles(bytes: ArrayBuffer, file: SubtitleFile): Subtitle
     source = new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
   }
   source = source.replace(/\r\n?/g, '\n').trim();
-  if (/\.(sami|smi)$/i.test(file.path)) return samiTracks(source, file);
+  if (isSamiSubtitle(file)) return samiTracks(source, file);
   let vtt = source;
   if (/\.srt$/i.test(file.path)) {
     const cues = source.split(/\n[ \t]*\n/).flatMap(block => {
@@ -88,7 +129,7 @@ export function parseSubtitles(bytes: ArrayBuffer, file: SubtitleFile): Subtitle
     });
     if (!cues.length) return [];
     vtt = 'WEBVTT\n\n' + cues.join('\n\n') + '\n';
-  } else if (!/^WEBVTT(?:[ \t\n]|$)/.test(vtt)) return [];
+  } else if (!/^WEBVTT(?:[ \t\n]|$)/.test(vtt) || !hasWebVttCue(vtt)) return [];
   return [{ label: file.label, language: file.language, vtt }];
 }
 

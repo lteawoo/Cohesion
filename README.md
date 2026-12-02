@@ -19,7 +19,7 @@ For Windows, macOS, or Linux, you can also download a release archive, extract i
 
 ## Working with files
 
-- **Browse and open.** Search across your files, open images, PDFs, and text in the browser, or play audio and video. The video player supports original quality, selectable resolutions with FFmpeg, and external SMI, SRT, and VTT subtitles.
+- **Browse and open.** Zoom into an image, rotate a PDF, or adjust line wrapping and type size while reading text. Music and video share playback, seeking, and speed controls. The video player automatically displays matching SMI, SRT, or VTT subtitles and offers selectable resolutions with FFmpeg.
 - **Send and collect.** Share a file or a bundle through an expiring download link. Send a file request when someone needs to upload into your folder. Recipients can use either link without an account.
 - **Control access.** Give people access by space and role. Browser and protocol clients share the same storage quotas and trash.
 

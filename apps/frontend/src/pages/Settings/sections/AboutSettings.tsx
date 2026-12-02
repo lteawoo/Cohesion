@@ -1,8 +1,9 @@
 import { useAuth } from '@/features/auth/useAuth';
-import { App, Button, Card, Descriptions, Space, Typography } from 'antd';
+import { App, Button, Descriptions, Space, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import { useUpdateCheck } from '@/features/status/hooks/useUpdateCheck';
 import { useSystemVersion } from '@/features/status/hooks/useSystemVersion';
 import { useSelfUpdate } from '@/features/status/hooks/useSelfUpdate';
@@ -51,10 +52,10 @@ export default function AboutSettings() {
   };
 
   return (
-    <Space vertical size="small" className="settings-section">
-      <SettingSectionHeader title={t('aboutSettings.sectionTitle')} subtitle={t('aboutSettings.sectionSubtitle')} />
+    <div className="settings-section settings-section--compact">
+      <SettingSectionHeader title={t('aboutSettings.sectionTitle')} />
 
-      <Card size="small" title={t('aboutSettings.cohesionCardTitle')}>
+      <SettingGroup title={t('aboutSettings.cohesionCardTitle')}>
         <Space vertical size="small" className="settings-stack-full">
           <Text type="secondary">{t('aboutSettings.cohesionDescription')}</Text>
           <Descriptions
@@ -76,9 +77,9 @@ export default function AboutSettings() {
             ]}
           />
         </Space>
-      </Card>
+      </SettingGroup>
 
-      <Card size="small" title={t('aboutSettings.cardTitle')}>
+      <SettingGroup title={t('aboutSettings.cardTitle')}>
         <Space vertical size="small" className="settings-stack-full">
           <Descriptions
             size="small"
@@ -142,7 +143,7 @@ export default function AboutSettings() {
             </Button>
           )}
         </Space>
-      </Card>
-    </Space>
+      </SettingGroup>
+    </div>
   );
 }

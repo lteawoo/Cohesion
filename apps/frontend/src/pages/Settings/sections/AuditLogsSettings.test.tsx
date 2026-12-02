@@ -144,6 +144,18 @@ describe('AuditLogsSettings', () => {
     expect(view.getByText(/ROLE_INVALID/)).toBeTruthy();
   });
 
+  it('opens a log entry with the keyboard from its timestamp button', async () => {
+    const user = userEvent.setup();
+    const view = renderSection();
+    const timestamp = await view.findByRole('button', { name: /2026/ });
+
+    timestamp.focus();
+    await user.keyboard('{Enter}');
+
+    expect(getAuditLog).toHaveBeenCalledExactlyOnceWith(1);
+    expect(await view.findByText('auditSettings.metadataTitle')).toBeTruthy();
+  });
+
   it('exports csv with the currently applied filters', async () => {
     const user = userEvent.setup();
     const view = renderSection();

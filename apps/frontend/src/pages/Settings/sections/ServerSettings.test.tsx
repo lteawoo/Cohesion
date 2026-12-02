@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ServerSettings from './ServerSettings';
@@ -207,6 +208,19 @@ describe('ServerSettings', () => {
     await vi.waitFor(() => {
       expect(h.messageApi.error).toHaveBeenCalledWith('serverSettings.loadFailed');
     });
+  });
+
+  it('keeps the public address guidance collapsed until help is opened', async () => {
+    const user = userEvent.setup();
+    const view = render(<ServerSettings />);
+    const help = await view.findByText('serverSettings.originHelp');
+    const disclosure = help.closest('details');
+
+    expect(view.getByRole('textbox', { name: 'serverSettings.publicOrigin' })).toBeTruthy();
+    expect(disclosure?.open).toBe(false);
+    await user.click(help);
+    expect(disclosure?.open).toBe(true);
+    expect(view.getByText('serverSettings.originHint')).toBeTruthy();
   });
 
   it('shows validation feedback and blocks actions for an invalid config', async () => {

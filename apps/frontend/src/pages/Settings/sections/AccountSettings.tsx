@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Button, Card, Grid, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Grid, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import type { ChangeEvent } from 'react';
@@ -327,10 +327,10 @@ const AccountSettings = () => {
   ];
 
   return (
-    <Space vertical size="small" className="settings-section">
+    <div className="settings-section">
       <SettingSectionHeader title={t('accountSettings.sectionTitle')} subtitle={t('accountSettings.sectionSubtitle')} />
 
-      <Space size="small">
+      <Space size="small" wrap>
         <Button icon={<ReloadOutlined />} onClick={() => void loadUsers()} size="small">
           {t('accountSettings.refresh')}
         </Button>
@@ -345,18 +345,16 @@ const AccountSettings = () => {
         </Button>
       </Space>
 
-      <Card size="small">
-        <Table<AccountUser>
-          rowKey="id"
-          size="small"
-          loading={loading}
-          columns={columns}
-          dataSource={users}
-          pagination={false}
-          scroll={{ x: isMobile ? 580 : undefined }}
-          locale={{ emptyText: t('accountSettings.emptyAccounts') }}
-        />
-      </Card>
+      <Table<AccountUser>
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={columns}
+        dataSource={users}
+        pagination={false}
+        scroll={{ x: isMobile ? 580 : undefined }}
+        locale={{ emptyText: t('accountSettings.emptyAccounts') }}
+      />
 
       <Modal
         title={t('accountSettings.createModalTitle')}
@@ -493,7 +491,7 @@ const AccountSettings = () => {
           )}
         </Space>
       </Modal>
-    </Space>
+    </div>
   );
 };
 

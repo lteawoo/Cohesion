@@ -186,4 +186,21 @@ describe('SettingsPage', () => {
     await user.click(view.getByText('settingsPage.sections.auditLogs'));
     expect(view.getByTestId('auditLogs-section')).toBeTruthy();
   });
+
+  it('opens mobile navigation and closes it when a settings section is selected', async () => {
+    h.breakpointState.lg = false;
+    h.authState.permissions = ['server.config.read'];
+    const user = userEvent.setup();
+    const view = render(<SettingsPage />);
+    const openMenu = view.getByRole('button', { name: 'settingsPage.openMenu' });
+
+    expect(openMenu.getAttribute('aria-expanded')).toBe('false');
+    await user.click(openMenu);
+    expect(openMenu.getAttribute('aria-expanded')).toBe('true');
+
+    await user.click(view.getByRole('button', { name: 'settingsPage.sections.server' }));
+    expect(view.getByTestId('server-section')).toBeTruthy();
+    expect(openMenu.getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByRole('button', { name: 'settingsPage.sections.server' })).toBeNull();
+  });
 });

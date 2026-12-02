@@ -1,4 +1,4 @@
-import { Card, Switch, Input, InputNumber, Typography, Space, Alert, Divider, Button, App } from 'antd';
+import { Switch, Input, InputNumber, Typography, Space, Alert, Button, App } from 'antd';
 import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/api/config';
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
 
@@ -244,20 +245,13 @@ const ServerSettings = () => {
   const serverPortValue = parsePortValue(server.port);
 
   return (
-    <Space vertical size="small" className="settings-section">
-      <SettingSectionHeader title={t('serverSettings.sectionTitle')} subtitle={t('serverSettings.sectionSubtitle')} />
+    <div className="settings-section settings-section--compact">
+      <SettingSectionHeader title={t('serverSettings.sectionTitle')} />
       {restartDestination && (
         <a href={restartDestination.href}>
           {t('serverSettings.openRestartPort', { port: restartDestination.port || '80' })}
         </a>
       )}
-
-      <Alert
-        title={t('serverSettings.restartRequired')}
-        type="warning"
-        showIcon
-        className="settings-alert-compact"
-      />
 
       {validationError && (
         <Alert
@@ -272,34 +266,36 @@ const ServerSettings = () => {
         <Text type="secondary">{t('serverSettings.readOnlyHint')}</Text>
       )}
 
-      <Space size="small">
-        <Button
-          icon={<SaveOutlined />}
-          onClick={handleSave}
-          loading={saving}
-          disabled={!canWriteServerSettings || !hasChanges || Boolean(validationError)}
-          size="small"
-          type="primary"
-        >
-          {t('serverSettings.save')}
-        </Button>
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={handleRestart}
-          loading={restarting}
-          disabled={!canWriteServerSettings || Boolean(validationError)}
-          size="small"
-        >
-          {t('serverSettings.restartButton')}
-        </Button>
+      <Space orientation="vertical" size="small">
+        <Space size="small" wrap>
+          <Button
+            icon={<SaveOutlined />}
+            onClick={handleSave}
+            loading={saving}
+            disabled={!canWriteServerSettings || !hasChanges || Boolean(validationError)}
+            type="primary"
+          >
+            {t('serverSettings.save')}
+          </Button>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={handleRestart}
+            loading={restarting}
+            disabled={!canWriteServerSettings || Boolean(validationError)}
+          >
+            {t('serverSettings.restartButton')}
+          </Button>
+        </Space>
+        <Text type="secondary">{t('serverSettings.restartRequired')}</Text>
       </Space>
 
-      <Card title={t('serverSettings.webServerCard')} size="small">
-        <Space vertical size="small" className="settings-stack-full">
+      <SettingGroup title={t('serverSettings.webServerCard')}>
+        <div className="settings-row-list">
           <SettingRow
-            left={<Text strong>{t('serverSettings.portLabel')}</Text>}
+            left={<label htmlFor="web-server-port">{t('serverSettings.portLabel')}</label>}
             right={(
               <InputNumber
+                id="web-server-port"
                 size="small"
                 min={1}
                 max={65535}
@@ -314,27 +310,41 @@ const ServerSettings = () => {
               />
             )}
           />
-        </Space>
-      </Card>
+          <div className="settings-public-origin">
+            <SettingRow
+              left={<label htmlFor="public-origin">{t('serverSettings.publicOrigin')}</label>}
+              right={(
+                <Input
+                  id="public-origin"
+                  type="url"
+                  className="settings-input-compact"
+                  allowClear
+                  aria-label={t('serverSettings.publicOrigin')}
+                  value={config.publicOrigin ?? ''}
+                  placeholder="https://files.example.com"
+                  disabled={!canWriteServerSettings}
+                  onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                    setConfig({ ...config, publicOrigin: event.target.value });
+                    setHasChanges(true);
+                  }}
+                />
+              )}
+            />
+            <details className="settings-disclosure">
+              <summary>{t('serverSettings.originHelp')}</summary>
+              <p>{t('serverSettings.originHint')}</p>
+            </details>
+          </div>
+        </div>
+      </SettingGroup>
 
-      <Card title={t('serverSettings.publicOrigin')} size="small">
-        <Space vertical size="small" style={{ width: '100%' }}>
-          <Input type="url" allowClear aria-label={t('serverSettings.publicOrigin')} value={config.publicOrigin ?? ''}
-            placeholder="https://files.example.com" disabled={!canWriteServerSettings}
-            onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-              setConfig({ ...config, publicOrigin: event.target.value });
-              setHasChanges(true);
-            }} />
-          <Text type="secondary">{t('serverSettings.originHint')}</Text>
-        </Space>
-      </Card>
-
-      <Card title="WebDAV" size="small">
-        <Space vertical size="small" className="settings-stack-full">
+      <div className="settings-row-list">
+        <div>
           <SettingRow
-            left={<Text strong>{t('serverSettings.enabledLabel')}</Text>}
+            left="WebDAV"
             right={(
               <Switch
+                aria-label="WebDAV"
                 checked={server.webdavEnabled}
                 onChange={(checked: boolean) => updateServerConfig('webdavEnabled', checked)}
                 disabled={!canWriteServerSettings}
@@ -343,26 +353,24 @@ const ServerSettings = () => {
           />
 
           {server.webdavEnabled && (
-            <>
-              <Divider className="settings-divider-compact" />
+            <div className="settings-row-details">
               <SettingRow
-                left={<Text strong>{t('serverSettings.pathLabel')}</Text>}
+                left={t('serverSettings.pathLabel')}
                 right={<Text code>/dav/</Text>}
               />
-              <Text type="secondary" className="settings-text-xs">
+              <Text type="secondary">
                 {t('serverSettings.httpPortInUse', { port: server.port })}
               </Text>
-            </>
+            </div>
           )}
-        </Space>
-      </Card>
+        </div>
 
-      <Card title={t('serverSettings.ftpServerCard')} size="small">
-        <Space vertical size="small" className="settings-stack-full">
+        <div>
           <SettingRow
-            left={<Text strong>{t('serverSettings.enabledLabel')}</Text>}
+            left={t('serverSettings.ftpServerCard')}
             right={(
               <Switch
+                aria-label={t('serverSettings.ftpServerCard')}
                 checked={server.ftpEnabled}
                 onChange={(checked: boolean) => updateServerConfig('ftpEnabled', checked)}
                 disabled={!canWriteServerSettings}
@@ -371,12 +379,12 @@ const ServerSettings = () => {
           />
 
           {server.ftpEnabled && (
-            <>
-              <Divider className="settings-divider-compact" />
+            <div className="settings-row-details">
               <SettingRow
-                left={<Text strong>{t('serverSettings.portLabel')}</Text>}
+                left={<label htmlFor="ftp-server-port">{t('serverSettings.portLabel')}</label>}
                 right={(
                   <InputNumber
+                    id="ftp-server-port"
                     size="small"
                     min={1}
                     max={65535}
@@ -391,20 +399,19 @@ const ServerSettings = () => {
                   />
                 )}
               />
-              <Text type="warning" className="settings-text-xs">
+              <Text type="warning">
                 {t('serverSettings.ftpSecurityWarning')}
               </Text>
-            </>
+            </div>
           )}
-        </Space>
-      </Card>
+        </div>
 
-      <Card title={t('serverSettings.sftpServerCard')} size="small">
-        <Space vertical size="small" className="settings-stack-full">
+        <div>
           <SettingRow
-            left={<Text strong>{t('serverSettings.enabledLabel')}</Text>}
+            left={t('serverSettings.sftpServerCard')}
             right={(
               <Switch
+                aria-label={t('serverSettings.sftpServerCard')}
                 checked={server.sftpEnabled}
                 onChange={(checked: boolean) => updateServerConfig('sftpEnabled', checked)}
                 disabled={!canWriteServerSettings}
@@ -413,12 +420,12 @@ const ServerSettings = () => {
           />
 
           {server.sftpEnabled && (
-            <>
-              <Divider className="settings-divider-compact" />
+            <div className="settings-row-details">
               <SettingRow
-                left={<Text strong>{t('serverSettings.portLabel')}</Text>}
+                left={<label htmlFor="sftp-server-port">{t('serverSettings.portLabel')}</label>}
                 right={(
                   <InputNumber
+                    id="sftp-server-port"
                     size="small"
                     min={1}
                     max={65535}
@@ -433,33 +440,33 @@ const ServerSettings = () => {
                   />
                 )}
               />
-            </>
+            </div>
           )}
-        </Space>
-      </Card>
+        </div>
+      </div>
 
-      <Card title={t('serverSettings.auditCard')} size="small">
-        <Space vertical size="small" className="settings-stack-full">
-          <SettingRow
-            left={<Text strong>{t('serverSettings.auditRetentionDaysLabel')}</Text>}
-            right={(
-              <InputNumber
-                size="small"
-                min={0}
-                value={config.auditLogRetentionDays}
-                onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
-                disabled={!canWriteServerSettings}
-                className="settings-port-input"
-              />
-            )}
-          />
-          <Text type="secondary" className="settings-text-xs">
-            {t('serverSettings.auditRetentionDaysHelp')}
-          </Text>
-        </Space>
-      </Card>
-
-    </Space>
+      <SettingGroup title={t('serverSettings.auditCard')}>
+        <SettingRow
+          left={(
+            <div className="settings-label-stack">
+              <label htmlFor="audit-retention-days">{t('serverSettings.auditRetentionDaysLabel')}</label>
+              <Text type="secondary">{t('serverSettings.auditRetentionDaysHelp')}</Text>
+            </div>
+          )}
+          right={(
+            <InputNumber
+              id="audit-retention-days"
+              size="small"
+              min={0}
+              value={config.auditLogRetentionDays}
+              onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
+              disabled={!canWriteServerSettings}
+              className="settings-port-input"
+            />
+          )}
+        />
+      </SettingGroup>
+    </div>
   );
 };
 
