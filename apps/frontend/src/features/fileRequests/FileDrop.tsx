@@ -44,8 +44,11 @@ function SubmissionForm({ token }: { token: string }) {
             setOffset(state.offset);
           }
         } catch (err) {
-          // The first POST may never have reached the server. Reselecting reuses its key.
           if (!(err instanceof SubmissionError && err.status === 404)) throw err;
+          if (signal.aborted) return;
+          rememberSubmission(token, null);
+          setPending(null);
+          setOffset(0);
         }
       }
       if (!signal.aborted) setAvailability('open');
@@ -71,12 +74,13 @@ function SubmissionForm({ token }: { token: string }) {
     if (!pending) setOffset(0);
     const controller = new AbortController();
     transfer.current = controller;
-    save(submission);
     setError('');
     setDone('');
     setBusy(true);
     try {
-      await sendSubmission(token, submission.key, file, setOffset, controller.signal);
+      await sendSubmission(token, submission.key, file, setOffset, controller.signal, () => {
+        if (!pending && !controller.signal.aborted) save(submission);
+      });
       if (!controller.signal.aborted) {
         save(null);
         setDone(file.name);

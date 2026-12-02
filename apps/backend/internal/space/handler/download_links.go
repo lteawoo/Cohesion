@@ -234,7 +234,9 @@ func (h *Handler) handleSharedFile(w http.ResponseWriter, r *http.Request) *web.
 	}
 	link, file, e := h.openDownloadLink(r, token)
 	if e != nil {
-		if e.Code == 404 && r.Method == http.MethodPost && r.Header.Get("Sec-Fetch-Mode") == "navigate" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		mode := r.Header.Get("Sec-Fetch-Mode")
+		if e.Code == 404 && r.Method == http.MethodPost && (mode == "" || mode == "navigate") &&
+			strings.Contains(r.Header.Get("Accept"), "text/html") && r.Header.Get("X-Download-Link") == "" {
 			http.Redirect(w, r, "/share", http.StatusSeeOther)
 			return nil
 		}

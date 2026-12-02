@@ -1,4 +1,5 @@
 import { apiFetch } from './client';
+import { toAccountManagementError } from './accountManagementError';
 
 export interface RoleItem {
   name: string;
@@ -12,22 +13,10 @@ export interface PermissionItem {
   description: string;
 }
 
-async function parseError(response: Response): Promise<Error> {
-  try {
-    const data = await response.json() as { message?: string };
-    if (data.message) {
-      return new Error(data.message);
-    }
-  } catch {
-    // noop
-  }
-  return new Error(`Request failed: ${response.status}`);
-}
-
 export async function listRoles(): Promise<RoleItem[]> {
   const response = await apiFetch('/api/roles');
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'accountSettings.loadRolesFailed');
   }
   return response.json();
 }
@@ -39,7 +28,7 @@ export async function createRole(name: string, description: string): Promise<Rol
     body: JSON.stringify({ name, description }),
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'permissionSettings.roleCreateFailed');
   }
   return response.json();
 }
@@ -47,14 +36,14 @@ export async function createRole(name: string, description: string): Promise<Rol
 export async function deleteRole(name: string): Promise<void> {
   const response = await apiFetch(`/api/roles/${encodeURIComponent(name)}`, { method: 'DELETE' });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'permissionSettings.roleDeleteFailed');
   }
 }
 
 export async function listPermissionDefinitions(): Promise<PermissionItem[]> {
   const response = await apiFetch('/api/permissions');
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'permissionSettings.loadFailed');
   }
   return response.json();
 }
@@ -66,6 +55,6 @@ export async function updateRolePermissions(roleName: string, permissions: strin
     body: JSON.stringify({ permissions }),
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await toAccountManagementError(response, 'permissionSettings.savePermissionsFailed');
   }
 }

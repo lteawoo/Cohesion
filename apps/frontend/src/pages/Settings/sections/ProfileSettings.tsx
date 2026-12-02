@@ -138,7 +138,7 @@ const ProfileSettings = () => {
                     ? t('profileSettings.roleAdmin')
                     : user?.role === 'user'
                       ? t('profileSettings.roleUser')
-                      : '-'}
+                      : user?.role ?? '-'}
                 </Tag>
               ),
             },

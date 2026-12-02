@@ -7,9 +7,11 @@ import type { MediaFilePreview, MediaPreviewFailure } from '@/api/filePreview';
 const playbackBufferSeconds = 0.25;
 
 function isPositionBuffered(media: HTMLMediaElement, secondsAhead = 0): boolean {
-  const { buffered, currentTime } = media;
+  const { buffered, currentTime, duration } = media;
   for (let index = 0; index < buffered.length; index++) {
-    if (buffered.start(index) <= currentTime && currentTime + secondsAhead < buffered.end(index)) return true;
+    const end = buffered.end(index);
+    const reachesEnd = Number.isFinite(duration) && duration > 0 && currentTime <= duration && end >= duration - 0.05;
+    if (buffered.start(index) <= currentTime && (currentTime + secondsAhead < end || reachesEnd)) return true;
   }
   return false;
 }
@@ -52,7 +54,7 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
     const rememberPosition = () => { position = media.currentTime; };
     const onMetadata = () => {
       if (restorePosition === undefined) return;
-      if (restorePosition > 0) {
+      if (restorePosition > 0 && Number.isFinite(media.duration) && media.duration > 0) {
         media.currentTime = Math.min(restorePosition, media.duration);
       }
       restorePosition = undefined;
@@ -71,6 +73,8 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
     const diagnose = async () => {
       if (pendingCheck) return;
       pendingCheck = true;
+      const failedAtStart = mediaFailed;
+      let recheck = false;
       try {
         const status = await checkMediaPreview(url, controller.signal, suspendForRefresh);
         if (controller.signal.aborted) return;
@@ -92,6 +96,9 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
           } else {
             media.load();
           }
+        } else if (mediaFailed && !failedAtStart && !suspended) {
+          // A stall probe may have succeeded before the native request failed.
+          recheck = true;
         } else if (mediaFailed || suspended) {
           onStatus({ kind: 'mediaError' });
         }
@@ -99,6 +106,7 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
         if ((mediaFailed || suspended) && !controller.signal.aborted) onStatus({ kind: 'error' });
       } finally {
         pendingCheck = false;
+        if (recheck && !controller.signal.aborted) void diagnose();
       }
     };
 
@@ -110,6 +118,7 @@ export default function MediaPreview({ kind, url, onStatus }: PlayablePreview) {
     };
     const onStall = () => {
       if (suspended || mediaFailed || waitingAt !== undefined) return;
+      if (media.currentTime + playbackBufferSeconds >= media.duration && isPositionBuffered(media, playbackBufferSeconds)) return;
       waitingAt = media.currentTime;
       void diagnose();
     };

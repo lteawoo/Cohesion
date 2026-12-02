@@ -53,7 +53,7 @@ const HeaderSearch = memo(function HeaderSearch({
   const hasConnectedSpaces = spaces.length > 0;
 
   const [headerSearchQuery, setHeaderSearchQuery] = useState("");
-  const [headerSearchResults, setHeaderSearchResults] = useState<SearchFileResult[]>([]);
+  const [headerSearchResults, setHeaderSearchResults] = useState<SearchFileResult[] | null>(null);
   const [isHeaderSearchLoading, setIsHeaderSearchLoading] = useState(false);
   const [headerSearchError, setHeaderSearchError] = useState<string | null>(null);
   const [isHeaderSearchOpen, setIsHeaderSearchOpen] = useState(false);
@@ -66,7 +66,7 @@ const HeaderSearch = memo(function HeaderSearch({
   const showHeaderSearchDropdown =
     isHeaderSearchOpen &&
     normalizedHeaderSearchQuery.length >= HEADER_SEARCH_SUGGEST_MIN_QUERY_LENGTH &&
-    (isHeaderSearchLoading || headerSearchError !== null || headerSearchResults.length > 0);
+    (isHeaderSearchLoading || headerSearchError !== null || headerSearchResults !== null);
 
   const clearHeaderSearchTimer = useCallback(() => {
     if (headerSearchTimerRef.current !== undefined) {
@@ -83,7 +83,7 @@ const HeaderSearch = memo(function HeaderSearch({
   }, []);
 
   const resetHeaderSearchState = useCallback(() => {
-    setHeaderSearchResults([]);
+    setHeaderSearchResults(null);
     setIsHeaderSearchLoading(false);
     setHeaderSearchError(null);
   }, []);
@@ -135,7 +135,7 @@ const HeaderSearch = memo(function HeaderSearch({
       if (requestSeq !== headerSearchRequestSeqRef.current) {
         return;
       }
-      setHeaderSearchResults([]);
+      setHeaderSearchResults(null);
       setHeaderSearchError(error instanceof Error ? error.message : t("mainLayout.searchLoadFailed"));
     } finally {
       if (headerSearchAbortControllerRef.current === controller) {
@@ -274,7 +274,7 @@ const HeaderSearch = memo(function HeaderSearch({
             <div className="layout-header-search-status layout-header-search-status-error">
               {headerSearchError}
             </div>
-          ) : headerSearchResults.length > 0 ? (
+          ) : headerSearchResults?.length ? (
             <div className="layout-header-search-result-list">
               {headerSearchResults.map((item) => (
                 <button

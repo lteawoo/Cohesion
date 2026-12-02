@@ -16,10 +16,10 @@ import {
   updateAccountPermissions,
   updateAccount,
 } from '@/api/accounts';
+import { ApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
 import { listRoles } from '@/api/roles';
 import SettingSectionHeader from '../components/SettingSectionHeader';
-import type { Space as SpaceItem } from '@/features/space/types';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
@@ -48,6 +48,7 @@ const AccountSettings = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canWrite = user?.permissions.includes('account.write') ?? false;
+  const canReadSpaces = user?.permissions?.includes('space.read') ?? false;
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   const { message } = App.useApp();
@@ -65,7 +66,7 @@ const AccountSettings = () => {
     role: 'user',
   });
   const [permissionTarget, setPermissionTarget] = useState<AccountUser | null>(null);
-  const [spaceList, setSpaceList] = useState<SpaceItem[]>([]);
+  const [spaceList, setSpaceList] = useState<{ id: number; name: string }[]>([]);
   const [spacePermissionMap, setSpacePermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [permissionSaving, setPermissionSaving] = useState(false);
@@ -85,7 +86,7 @@ const AccountSettings = () => {
       const data = await listAccounts();
       setUsers(data);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.loadAccountsFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.loadAccountsFailed'));
     } finally {
       setLoading(false);
     }
@@ -103,7 +104,7 @@ const AccountSettings = () => {
         label: role.name,
       })));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.loadRolesFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.loadRolesFailed'));
     }
   }, [message, t]);
 
@@ -145,7 +146,7 @@ const AccountSettings = () => {
       setCreateForm(defaultCreateForm);
       await loadUsers();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.createFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.createFailed'));
     } finally {
       setCreating(false);
     }
@@ -188,7 +189,7 @@ const AccountSettings = () => {
       setEditTarget(null);
       await loadUsers();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.editFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.editFailed'));
     } finally {
       setUpdatingId(null);
     }
@@ -201,18 +202,18 @@ const AccountSettings = () => {
       message.success(t('accountSettings.deleteSuccess'));
       await loadUsers();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.deleteFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
   };
 
-  const loadAccountPermissions = useCallback(async (user: AccountUser) => {
+  const loadAccountPermissions = useCallback(async (account: AccountUser) => {
     setPermissionLoading(true);
     try {
       const [spaces, permissions] = await Promise.all([
-        listSpaces(),
-        listAccountPermissions(user.id),
+        canReadSpaces ? listSpaces() : undefined,
+        listAccountPermissions(account.id),
       ]);
 
       const permissionMap: Record<number, SpacePermission | undefined> = {};
@@ -220,15 +221,16 @@ const AccountSettings = () => {
         permissionMap[item.spaceId] = item.permission;
       });
 
-      setSpaceList(spaces);
+      setSpaceList(spaces?.map((space) => ({ id: space.id, name: space.space_name }))
+        ?? permissions.map(({ spaceId: id }) => ({ id, name: t('accountSettings.spaceId', { id }) })));
       setSpacePermissionMap(permissionMap);
-      setPermissionTarget(user);
+      setPermissionTarget(account);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.loadSpacePermissionsFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.loadSpacePermissionsFailed'));
     } finally {
       setPermissionLoading(false);
     }
-  }, [message, t]);
+  }, [canReadSpaces, message, t]);
 
   const handleSavePermissions = async () => {
     if (!permissionTarget) return;
@@ -248,7 +250,7 @@ const AccountSettings = () => {
       setSpacePermissionMap({});
       setSpaceList([]);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : t('accountSettings.saveSpacePermissionsFailed'));
+      message.error(error instanceof ApiError ? error.message : t('accountSettings.saveSpacePermissionsFailed'));
     } finally {
       setPermissionSaving(false);
     }
@@ -461,11 +463,13 @@ const AccountSettings = () => {
         <Space orientation="vertical" size="small" className="settings-stack-full">
           {permissionLoading ? (
             <Text type="secondary">{t('accountSettings.loading')}</Text>
+          ) : spaceList.length === 0 ? (
+            <Text type="secondary">{t('accountSettings.noSpacePermissions')}</Text>
           ) : (
             spaceList.map((space) => (
                 <div key={space.id} style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <Text strong>{space.space_name}</Text>
+                    <Text strong>{space.name}</Text>
                   </div>
                   <Select
                   style={{ width: 140 }}

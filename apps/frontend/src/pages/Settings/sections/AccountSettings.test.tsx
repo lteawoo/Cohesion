@@ -20,6 +20,9 @@ const h = vi.hoisted(() => {
     if (options?.username) {
       return `${key}:${String(options.username)}`;
     }
+    if (options?.id) {
+      return `${key}:${String(options.id)}`;
+    }
     return key;
   };
 
@@ -112,15 +115,18 @@ vi.mock('antd', () => {
     ) : null,
     Popconfirm: ({ children }: { children: ReactNode }) => <>{children}</>,
     Select: ({
+      disabled,
       value,
       onChange,
       options,
     }: {
+      disabled?: boolean;
       value?: string | number;
       onChange?: (value: string | number) => void;
       options?: Array<{ value: string | number; label: ReactNode }>;
     }) => (
       <select
+        disabled={disabled}
         value={value ?? ''}
         onChange={(event) => onChange?.(event.target.value)}
       >
@@ -203,7 +209,7 @@ const spaceItem = {
 describe('AccountSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    h.permissions = ['account.write'];
+    h.permissions = ['account.write', 'space.read'];
     vi.mocked(listAccounts).mockResolvedValue([accountUser]);
     vi.mocked(listRoles).mockResolvedValue([
       { name: 'admin', description: 'admin', isSystem: true, permissions: [] },
@@ -221,6 +227,24 @@ describe('AccountSettings', () => {
     const view = render(<AccountSettings />);
     const add = await view.findByRole('button', { name: 'accountSettings.addAccount' });
     expect((add as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows existing space grants without requesting the space list for an account-only viewer', async () => {
+    h.permissions = ['account.read'];
+    const user = userEvent.setup();
+    const view = render(<AccountSettings />);
+
+    await view.findByText('member');
+    expect(listSpaces).not.toHaveBeenCalled();
+    await user.click(view.getByRole('button', { name: 'accountSettings.spacePermissionsButton' }));
+
+    expect(await view.findByText('accountSettings.spaceId:3')).toBeTruthy();
+    const select = (await view.findByRole('combobox')) as HTMLSelectElement;
+    expect(select.value).toBe('manage');
+    expect(select.disabled).toBe(true);
+    expect(listAccountPermissions).toHaveBeenCalledWith(accountUser.id);
+    expect(listSpaces).not.toHaveBeenCalled();
+    expect(h.messageApi.error).not.toHaveBeenCalled();
   });
 
   it('preserves manage permission when account space permissions are loaded and saved', async () => {

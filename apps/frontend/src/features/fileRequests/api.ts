@@ -50,11 +50,19 @@ export function newSubmissionKey(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-export async function sendSubmission(token: string, key: string, file: File, progress: (offset: number) => void, signal?: AbortSignal) {
+export async function sendSubmission(
+  token: string,
+  key: string,
+  file: File,
+  progress: (offset: number) => void,
+  signal?: AbortSignal,
+  onCreated?: () => void,
+) {
   const created = await submitRequest(token, key, {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename: file.name, size: file.size }),
   });
+  onCreated?.();
   let state = await created.json();
   if (state.status === 'uploaded') return;
   if (!Number.isSafeInteger(state.offset) || state.offset < 0 || state.offset > file.size) throw new Error('Invalid offset');

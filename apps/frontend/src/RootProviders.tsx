@@ -20,6 +20,7 @@ export default function RootProviders() {
   const themeClassName = isDarkMode ? 'app-theme-dark' : 'app-theme-light';
 
   useEffect(() => {
+    document.documentElement.lang = currentLanguage;
     if (i18n.language !== currentLanguage) {
       void i18n.changeLanguage(currentLanguage);
     }

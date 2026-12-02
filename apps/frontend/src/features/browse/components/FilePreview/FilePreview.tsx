@@ -161,17 +161,19 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
       data-selection-exclude="true"
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const file = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
+        if (!file) return;
+        const target = event.target;
+        if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+        if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onNavigate(file.path);
+      }}
     >
-      <header
-        className="file-preview-header"
-        onKeyDown={location ? (event) => {
-          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          const target = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
-          if (!target) return;
-          event.preventDefault();
-          onNavigate(target.path);
-        } : undefined}
-      >
+      <header className="file-preview-header">
         <div className="file-preview-heading">
           <h2 id={titleId}>{t('filePreview.title')}</h2>
           <div className="file-preview-actions">
