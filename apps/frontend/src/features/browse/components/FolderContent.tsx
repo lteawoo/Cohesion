@@ -964,6 +964,8 @@ const FolderContent: React.FC = () => {
             {openSelectionButton}
             <Button
               size="small"
+              aria-label={t('folderContent.download')}
+              title={t('folderContent.download')}
               icon={<DownloadOutlined />}
               onClick={() => {
                 armToolbarInteractionGuard();
@@ -973,6 +975,8 @@ const FolderContent: React.FC = () => {
             {canWriteFiles && (
               <Button
                 size="small"
+                aria-label={t('browseMenu.copy')}
+                title={t('browseMenu.copy')}
                 icon={<CopyOutlined />}
                 onClick={() => {
                   armToolbarInteractionGuard();
@@ -983,6 +987,8 @@ const FolderContent: React.FC = () => {
             {canWriteFiles && (
               <Button
                 size="small"
+                aria-label={t('browseMenu.move')}
+                title={t('browseMenu.move')}
                 icon={moveActionIcon}
                 onClick={() => {
                   armToolbarInteractionGuard();
@@ -994,6 +1000,7 @@ const FolderContent: React.FC = () => {
               <Button
                 size="small"
                 aria-label={t('browseMenu.more')}
+                title={t('browseMenu.more')}
                 icon={<MoreOutlined />}
                 style={{ marginLeft: 'auto' }}
                 onClick={() => {
