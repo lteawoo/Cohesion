@@ -125,19 +125,43 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 			continue
 		}
 
+		var quotaWindow uploadQuotaWindow
+		var existingBytes int64
+		if plan != nil {
+			quotaWindow = plan.quotaWindow
+			existingBytes = plan.existingBytes
+		} else if spaceData.QuotaBytes != nil {
+			// Until the path arrives, no overwrite credit can be verified.
+			quotaWindow, webErr = h.calculateUploadQuotaWindow(r.Context(), spaceID, 0, declaredUploadSize)
+			if webErr != nil {
+				return webErr
+			}
+		}
+		if !quotaWindow.enabled && spaceData.QuotaBytes != nil {
+			quotaWindow = uploadQuotaWindow{enabled: true, quotaBytes: *spaceData.QuotaBytes, maxBytes: *spaceData.QuotaBytes}
+		}
+		if quotaWindow.enabled {
+			quotaWindow.maxBytes = min(quotaWindow.maxBytes, quotaWindow.quotaBytes)
+		}
+		if quotaWindow.enabled && uploadReservationID == "" && h.quotaService != nil {
+			reservedBytes := h.quotaService.ReservedBytes(spaceID)
+			quotaWindow.usedBytes += reservedBytes
+			quotaWindow.maxBytes = max(0, quotaWindow.maxBytes-reservedBytes)
+		}
+
 		stageFile, stagePath, err = h.createUploadStageFile(r.Context())
 		if err != nil {
 			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to prepare upload staging file", Err: err}
 		}
 
 		var writer io.Writer = stageFile
-		if plan != nil && plan.quotaWindow.enabled {
-			writer = &quotaEnforcingWriter{writer: stageFile, remaining: plan.quotaWindow.maxBytes}
+		if quotaWindow.enabled {
+			writer = &quotaEnforcingWriter{writer: stageFile, remaining: quotaWindow.maxBytes}
 		}
 		fileSize, err = io.Copy(writer, part)
 		if err != nil {
 			if errors.Is(err, errUploadQuotaExceeded) {
-				return createQuotaExceededWebError(spaceID, plan.quotaWindow.usedBytes, plan.quotaWindow.quotaBytes, fileSize-plan.existingBytes)
+				return createQuotaExceededWebError(spaceID, quotaWindow.usedBytes, quotaWindow.quotaBytes, fileSize-existingBytes+1)
 			}
 			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to save uploaded file", Err: err}
 		}

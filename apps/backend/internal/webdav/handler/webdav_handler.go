@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -37,10 +38,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) *web.Error {
 
 	username, password, ok := r.BasicAuth()
 	if !ok {
+		if h.webDavService != nil {
+			h.webDavService.Audit().Authentication("", false, nil)
+		}
 		writeWebDAVUnauthorized(w)
 		return nil
 	}
 	authed, err := h.accountService.Authenticate(r.Context(), username, password)
+	if h.webDavService != nil {
+		h.webDavService.Audit().Authentication(username, authed, err)
+	}
 	if err != nil {
 		return &web.Error{
 			Code:    http.StatusInternalServerError,
@@ -58,13 +65,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) *web.Error {
 	ctx := webdav.WithUsername(r.Context(), username)
 
 	// URL 경로에서 space 이름 추출
-	spaceName, _ := webdav.ResolvePath(r.URL.Path)
+	spaceName, filePath := webdav.ResolvePath(r.URL.Path)
 
 	log.Debug().Msgf("WebDAV request for space: %s, path: %s", spaceName, r.URL.Path)
 
 	// spaceName이 없으면 루트 핸들러로 위임 (Space 목록 표시)
 	if spaceName == "" {
 		if r.Method != "PROPFIND" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			h.webDavService.Audit().File(username, "file.access", 0, ".", os.ErrPermission)
 			return &web.Error{Code: http.StatusForbidden, Message: "Forbidden"}
 		}
 		h.webDavService.GetRootHandler().ServeHTTP(w, r.WithContext(ctx))
@@ -90,6 +98,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) *web.Error {
 		}
 	}
 	if !allowed {
+		h.webDavService.Audit().File(username, "file.access", spaceObj.ID, strings.TrimPrefix(filePath, "/"), os.ErrPermission)
 		return &web.Error{
 			Code:    http.StatusForbidden,
 			Message: "Forbidden",

@@ -22,12 +22,16 @@ import (
 // COPY operate on a private destination until the handler reports success.
 func serveStagedWrite(w http.ResponseWriter, r *http.Request, base *webdav.Handler, fs *SpaceFS) {
 	ops := &stagedFS{SpaceFS: fs, method: r.Method}
+	action, target := "file.upload", strings.TrimPrefix(r.URL.Path, base.Prefix)
 	if r.Method == "COPY" {
+		action = "file.copy"
 		destination, err := url.Parse(r.Header.Get("Destination"))
 		if err == nil && strings.HasPrefix(destination.Path, base.Prefix+"/") && (destination.Host == "" || destination.Host == r.Host) {
 			src := protocolfs.NormalizePath(strings.TrimPrefix(r.URL.Path, base.Prefix))
 			ops.destination = protocolfs.NormalizePath(strings.TrimPrefix(destination.Path, base.Prefix))
+			target = ops.destination
 			if containsPath(src, ops.destination) || containsPath(ops.destination, src) {
+				fs.record(r.Context(), action, target, os.ErrPermission)
 				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 				return
 			}
@@ -64,7 +68,15 @@ func serveStagedWrite(w http.ResponseWriter, r *http.Request, base *webdav.Handl
 	case publishErr != nil:
 		response.fail(http.StatusInternalServerError)
 	}
-	base.Logger(r, errors.Join(davErr, publishErr))
+	result := errors.Join(davErr, publishErr)
+	base.Logger(r, result)
+	switch {
+	case response.status == http.StatusForbidden || response.status == http.StatusUnauthorized:
+		result = os.ErrPermission
+	case response.status >= 400 && result == nil:
+		result = errors.New(http.StatusText(response.status))
+	}
+	fs.record(r.Context(), action, target, result)
 	w.WriteHeader(response.status)
 	if response.body.Len() != 0 {
 		_, _ = w.Write(response.body.Bytes())

@@ -214,3 +214,41 @@ func TestMigrateUserTokenVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrateAddsShareCreatedAtWithoutChangingLegacyRows(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+ALTER TABLE download_links DROP COLUMN created_at;
+ALTER TABLE file_requests DROP COLUMN created_at;
+INSERT INTO users(id, username, password_hash, nickname) VALUES(1, 'owner', 'hash', 'Owner');
+INSERT INTO space(id, space_name, space_path) VALUES(1, 'Space', '/space');
+INSERT INTO download_links(token,snapshot,owner,space_id,path,size,expires)
+  VALUES('download-token','snapshot',1,1,'file',10,unixepoch()+3600);
+INSERT INTO file_requests(token,owner,space_id,root,folder,title,expires,byte_limit)
+  VALUES('request-token',1,1,'/space','inbox','Request',unixepoch()+3600,10);`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := Migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		for table, expected := range map[string]string{"download_links": "download-token", "file_requests": "request-token"} {
+			var token string
+			var createdAt int64
+			if err := db.QueryRowContext(ctx, "SELECT token, created_at FROM "+table).Scan(&token, &createdAt); err != nil {
+				t.Fatal(err)
+			}
+			if token != expected || createdAt != 0 {
+				t.Fatalf("%s legacy row changed: token=%q created_at=%d", table, token, createdAt)
+			}
+		}
+	}
+}

@@ -1,14 +1,15 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"github.com/rs/zerolog/log"
-
-	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/platform/fsops"
 )
 
@@ -109,6 +110,68 @@ func renameBetween(from spaceTree, src string, to spaceTree, dst string, overwri
 	return publishEntry(a, srcName, b, dstName, overwrite)
 }
 
+var errMoveSourceRetained = errors.New("destination published, but source removal did not complete")
+
+func (h *Handler) moveBetween(ctx context.Context, from spaceTree, src string, to spaceTree, dst string, overwrite bool) error {
+	source, name, err := from.parent(src)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	destination, target, err := to.parent(dst)
+	if err != nil {
+		return err
+	}
+	defer destination.Close()
+
+	rename := h.moveRename
+	if rename == nil {
+		rename = fsops.RenameRootEntry
+	}
+	err = rename(source, name, destination, target, overwrite)
+	if err != nil && overwrite && !fsops.IsCrossDevice(err) {
+		// Native replace cannot overwrite a nonempty directory.
+		err = publishEntry(source, name, destination, target, true)
+	}
+	if !fsops.IsCrossDevice(err) {
+		return err
+	}
+
+	snapshot := make(map[string]os.FileInfo)
+	checkSource := func() error {
+		for relative, original := range snapshot {
+			current, err := source.Lstat(relative)
+			if err != nil || !os.SameFile(original, current) || original.Mode() != current.Mode() ||
+				original.Size() != current.Size() || !original.ModTime().Equal(current.ModTime()) {
+				return errors.New("move source changed while copying")
+			}
+		}
+		return nil
+	}
+	err = withCopyStage(destination, func(stage *os.Root) error {
+		if err := copyRootEntry(ctx, source, name, stage, "entry", snapshot, name); err != nil {
+			return err
+		}
+		if err := checkSource(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return publishEntry(stage, "entry", destination, target, overwrite)
+	})
+	if err != nil {
+		return err
+	}
+	if err = checkSource(); err == nil {
+		err = source.RemoveAll(name)
+	}
+	if err != nil {
+		return errors.Join(errMoveSourceRetained, err)
+	}
+	return nil
+}
+
 func privateTempName() (string, error) {
 	id, err := generateDownloadTicketToken()
 	return uploadStagePrefix + id, err
@@ -141,15 +204,29 @@ func publishEntry(a *os.Root, src string, b *os.Root, dst string, overwrite bool
 	return nil
 }
 
-func copyEntry(ctx context.Context, tree spaceTree, src string, dest *os.Root, name string) error {
+func copyRootEntry(ctx context.Context, source *os.Root, src string, dest *os.Root, name string, snapshot map[string]os.FileInfo, relative string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	info, err := tree.stat(src)
+	info, err := source.Lstat(src)
 	if err != nil {
 		return err
 	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return os.ErrPermission
+	}
+	if snapshot != nil {
+		snapshot[relative] = info
+	}
 	if info.IsDir() {
+		dir, err := source.OpenRoot(src)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		if opened, err := dir.Stat("."); err != nil || !os.SameFile(info, opened) {
+			return os.ErrPermission
+		}
 		if err = dest.Mkdir(name, 0700); err != nil {
 			return err
 		}
@@ -158,11 +235,6 @@ func copyEntry(ctx context.Context, tree spaceTree, src string, dest *os.Root, n
 			return err
 		}
 		defer target.Close()
-		dir, err := tree.openDir(src, false)
-		if err != nil {
-			return err
-		}
-		defer dir.Close()
 		f, err := dir.Open(".")
 		if err != nil {
 			return err
@@ -173,20 +245,23 @@ func copyEntry(ctx context.Context, tree spaceTree, src string, dest *os.Root, n
 			return err
 		}
 		for _, child := range children {
-			if isPrivateFileName(child.Name()) {
+			if snapshot == nil && isPrivateFileName(child.Name()) {
 				continue
 			}
-			if err = copyEntry(ctx, tree, filepath.Join(src, child.Name()), target, child.Name()); err != nil {
+			if err = copyRootEntry(ctx, dir, child.Name(), target, child.Name(), snapshot, filepath.Join(relative, child.Name())); err != nil {
 				return err
 			}
 		}
 		return target.Chmod(".", info.Mode().Perm())
 	}
-	file, err := tree.openFile(src)
+	file, err := source.OpenFile(src, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+		return os.ErrPermission
+	}
 	out, err := dest.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if err != nil {
 		return err
@@ -195,15 +270,37 @@ func copyEntry(ctx context.Context, tree spaceTree, src string, dest *os.Root, n
 	if err == nil {
 		err = out.Chmod(info.Mode().Perm())
 	}
+	if err == nil && snapshot != nil {
+		err = out.Sync()
+	}
 	return errors.Join(err, out.Close())
 }
 
 func copyBetween(ctx context.Context, from spaceTree, src string, to spaceTree, dst string, overwrite bool) error {
+	sourceName := filepath.Base(src)
+	sourceParent := filepath.Dir(src)
+	if filepath.Clean(src) == filepath.Clean(string(from)) {
+		sourceName, sourceParent = ".", src
+	}
+	source, err := from.openDir(sourceParent, false)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
 	dir, name, err := to.parent(dst)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
+	return withCopyStage(dir, func(stage *os.Root) error {
+		if err := copyRootEntry(ctx, source, sourceName, stage, "entry", nil, ""); err != nil {
+			return err
+		}
+		return publishEntry(stage, "entry", dir, name, overwrite)
+	})
+}
+
+func withCopyStage(dir *os.Root, apply func(*os.Root) error) error {
 	temp, err := privateTempName()
 	if err != nil {
 		return err
@@ -212,16 +309,27 @@ func copyBetween(ctx context.Context, from spaceTree, src string, to spaceTree, 
 	if err = dir.Mkdir(temp, 0700); err != nil {
 		return err
 	}
-	defer dir.RemoveAll(temp)
+	defer func() {
+		if err := dir.RemoveAll(temp); err != nil {
+			log.Warn().Err(err).Msg("failed to clean up copy stage")
+		}
+	}()
 	stage, err := dir.OpenRoot(temp)
 	if err != nil {
 		return err
 	}
 	defer stage.Close()
-	if err = copyEntry(ctx, from, src, stage, "entry"); err != nil {
-		return err
+	if err := apply(stage); err != nil {
+		// The private copy may contain read-only directories.
+		walkErr := fs.WalkDir(stage.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return err
+			}
+			return stage.Chmod(filepath.FromSlash(path), 0700)
+		})
+		return errors.Join(err, walkErr)
 	}
-	return publishEntry(stage, "entry", dir, name, overwrite)
+	return nil
 }
 
 func (tree spaceTree) pathSize(ctx context.Context, path string) (int64, error) {

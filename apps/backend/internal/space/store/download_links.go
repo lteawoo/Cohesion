@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"time"
 )
 
 type DownloadLinkItem struct {
@@ -55,8 +56,8 @@ func (s *TransferStore) CreateDownloadLink(ctx context.Context, l *DownloadLink)
 		}
 		manifest = string(data)
 	}
-	return s.db.QueryRowContext(ctx, `INSERT INTO download_links(token,snapshot,owner,space_id,path,size,expires,manifest)
- VALUES(?,?,?,?,?,?,?,?) RETURNING id`, l.Token, l.Snapshot, l.Owner, l.SpaceID, l.Path, l.Size, l.Expires, manifest).Scan(&l.ID)
+	return s.db.QueryRowContext(ctx, `INSERT INTO download_links(token,snapshot,owner,space_id,path,size,expires,manifest,created_at)
+ VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, l.Token, l.Snapshot, l.Owner, l.SpaceID, l.Path, l.Size, l.Expires, manifest, time.Now().UnixMilli()).Scan(&l.ID)
 }
 
 func (s *TransferStore) DownloadLinks(ctx context.Context, spaceID int64, filePath string, now int64) ([]DownloadLink, error) {

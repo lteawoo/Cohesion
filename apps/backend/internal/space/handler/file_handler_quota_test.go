@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +81,70 @@ func TestHandleFileUpload_BlockWhenQuotaExceeded(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(spaceRoot, "new.bin")); !os.IsNotExist(err) {
 		t.Fatalf("upload target file should not be created when quota exceeded, err=%v", err)
+	}
+}
+
+func TestMultipartUploadStreamsWithinRemainingQuota(t *testing.T) {
+	for _, pathFirst := range []bool{false, true} {
+		name := "file before path"
+		if pathFirst {
+			name = "path first without size"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSessionFixture(t)
+			if err := os.WriteFile(filepath.Join(f.files, "existing"), []byte("123"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.h.quotaService.AcquireWriteReservation(t.Context(), 1, "active", 4); err != nil {
+				t.Fatal(err)
+			}
+
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			writePath := func() {
+				t.Helper()
+				if err := form.WriteField("path", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if pathFirst {
+				writePath()
+			}
+			part, err := form.CreateFormFile("file", "oversized.bin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			const payloadSize = 1 << 20
+			if _, err := part.Write(bytes.Repeat([]byte("x"), payloadSize)); err != nil {
+				t.Fatal(err)
+			}
+			if !pathFirst {
+				writePath()
+			}
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			stream := bytes.NewReader(body.Bytes())
+			req := httptest.NewRequest(http.MethodPost, "/api/spaces/1/files/upload", io.NopCloser(stream))
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			webErr := f.h.handleFileUpload(httptest.NewRecorder(), req, 1)
+			var quotaErr *space.QuotaExceededError
+			if webErr == nil || webErr.Code != http.StatusInsufficientStorage || !errors.As(webErr.Err, &quotaErr) {
+				t.Fatalf("expected streaming 507, got %v", webErr)
+			}
+			if quotaErr.UsedBytes != 7 || quotaErr.QuotaBytes != 10 || quotaErr.DeltaBytes != 4 {
+				t.Fatalf("stream was not capped at the three remaining bytes: %+v", quotaErr)
+			}
+			if consumed := body.Len() - stream.Len(); consumed > 64<<10 {
+				t.Fatalf("read %d of %d payload bytes before rejecting", consumed, payloadSize)
+			}
+			f.h.quotaService.ReleaseWriteReservation("active")
+			f.assertClean()
+			if _, err := os.Stat(filepath.Join(f.files, "oversized.bin")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("oversized upload was published: %v", err)
+			}
+		})
 	}
 }
 

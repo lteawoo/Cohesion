@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -55,6 +56,7 @@ type Handler struct {
 	archiveDownloads  *archiveDownloadManager
 	transferRuntime   *TransferRuntime
 	auditRecorder     audit.Recorder
+	moveRename        func(*os.Root, string, *os.Root, string, bool) error
 }
 
 func (h *Handler) lockTransferSpaces(sourceID, destinationID int64) func() {

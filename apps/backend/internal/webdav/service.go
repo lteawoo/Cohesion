@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/net/webdav"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
@@ -29,6 +30,7 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 	rootFS := &SpaceFS{Spaces: protocolfs.Spaces{
 		Service: spaceService, Accounts: accountService,
 		Writes: protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
+		Audit:  protocolfs.Audit{Protocol: "webdav"},
 	}}
 	return &Service{
 		fs:             rootFS,
@@ -51,7 +53,9 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 func (s *Service) SetIndex(index protocolfs.Index)    { s.fs.Index = index }
 func (s *Service) SetTrash(trash *space.TrashService) { s.fs.Trash = trash }
 
-func (s *Service) SetWrites(writes *protocolfs.Writes) { s.fs.Writes = writes }
+func (s *Service) SetWrites(writes *protocolfs.Writes)      { s.fs.Writes = writes }
+func (s *Service) SetAuditRecorder(recorder audit.Recorder) { s.fs.Audit.Recorder = recorder }
+func (s *Service) Audit() protocolfs.Audit                  { return s.fs.Audit }
 
 func (s *Service) GetRootHandler() http.Handler {
 	return s.rootHandler
@@ -73,7 +77,7 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 	ls := s.getLockSystem(spaceName)
 
 	// WebDAV 핸들러 생성
-	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName}
+	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName, scopeID: spaceObj.ID}
 	handler := &webdav.Handler{
 		Prefix:     "/dav",
 		FileSystem: fs,

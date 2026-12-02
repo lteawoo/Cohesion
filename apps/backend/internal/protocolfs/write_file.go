@@ -141,6 +141,7 @@ func (f *WriteFile) fail(err error) error {
 			f.closed = true
 			f.file.Close()
 			f.stage.Abort()
+			f.stage.entry.record("file.upload", err)
 		}
 	}
 	return err
@@ -165,7 +166,10 @@ func (f *WriteFile) Close() error {
 	err := f.stage.failed
 	f.stage.mu.Unlock()
 	if f.publish {
-		return f.stage.Finish()
+		err = f.stage.Finish()
+		if err != nil || !f.stage.skipIfUnchanged || f.stage.changed {
+			f.stage.entry.record("file.upload", err)
+		}
 	}
 	return err
 }

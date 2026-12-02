@@ -72,6 +72,17 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	for _, table := range []string{"download_links", "file_requests"} {
+		hasCreatedAt, err := tableHasColumn(ctx, db, table, "created_at")
+		if err != nil {
+			return err
+		}
+		if !hasCreatedAt {
+			if _, err := db.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0"); err != nil {
+				return err
+			}
+		}
+	}
 	return installShareHistory(ctx, db)
 }
 

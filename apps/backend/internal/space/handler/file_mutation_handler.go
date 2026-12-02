@@ -782,6 +782,19 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 	skipped := []string{}
 	failed := []moveResult{}
 	unlock := h.lockTransferSpaces(spaceID, dstSpaceID)
+	published := false
+	reportMoveError := func(path, message string, err error) {
+		failure := moveResult{Path: path, Reason: safeFilesystemReason(message, err)}
+		if errors.Is(err, errMoveSourceRetained) {
+			published = true
+			failure.Reason = errMoveSourceRetained.Error()
+			log.Warn().Err(err).Msg("cross-filesystem move source cleanup failed")
+		} else if errors.Is(err, os.ErrExist) {
+			failure.Reason = "Destination path already exists"
+			failure.Code = fileConflictCodeDestinationExists
+		}
+		failed = append(failed, failure)
+	}
 
 	for _, relSrc := range req.Sources {
 		if err := ensurePathOutsideTrash(relSrc); err != nil {
@@ -876,10 +889,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				overwriteErr := renameBetween(spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, true)
+				overwriteErr := h.moveBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, true)
 				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 				if overwriteErr != nil {
-					failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
+					reportMoveError(relSrc, "Failed to overwrite destination", overwriteErr)
 					continue
 				}
 				succeeded = append(succeeded, relSrc)
@@ -909,15 +922,17 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		if err := renameBetween(spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false); err != nil {
-			failed = append(failed, moveResult{Path: relSrc, Reason: safeFilesystemReason("Failed to move", err)})
+		if err := h.moveBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false); err != nil {
+			reportMoveError(relSrc, "Failed to move", err)
+			if errors.Is(err, errMoveSourceRetained) {
+				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
+			}
 		} else {
 			succeeded = append(succeeded, relSrc)
 			h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 		}
 	}
 	unlock()
-
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -926,7 +941,7 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 		"skipped":   skipped,
 	})
 	result := audit.ResultSuccess
-	if len(succeeded) == 0 && len(failed) > 0 {
+	if len(succeeded) == 0 && len(failed) > 0 && !published {
 		result = audit.ResultFailure
 	} else if len(failed) > 0 || len(skipped) > 0 {
 		result = audit.ResultPartial

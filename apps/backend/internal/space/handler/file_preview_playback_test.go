@@ -23,6 +23,10 @@ func TestFilePreviewPlayback(t *testing.T) {
 		data                  []byte
 	}{
 		{"tagged.mp3", "audio", "audio/mpeg", append(id3, frame...)},
+		{"padded.mp3", "audio", "audio/mpeg", bytes.Join([][]byte{id3, make([]byte, 4096), frame}, nil)},
+		{"excessive-padding.mp3", "", "", bytes.Join([][]byte{id3, make([]byte, 4097), frame}, nil)},
+		{"invalid-tag-revision.mp3", "", "", bytes.Join([][]byte{{'I', 'D', '3', 4, 0xff, 0, 0, 0, 0, 0}, frame}, nil)},
+		{"invalid-tag-size.mp3", "", "", bytes.Join([][]byte{{'I', 'D', '3', 4, 0, 0, 0x80, 0, 0, 0}, frame}, nil)},
 		{"extensionless", "audio", "audio/mpeg", frame},
 		{"녹음 (PCM).wav", "audio", "audio/wav", wav},
 		{"extensible.wav", "audio", "audio/wav", playbackTestWAV(0xfffe)},
@@ -71,6 +75,21 @@ func TestFilePreviewPlayback(t *testing.T) {
 				t.Fatalf("suffix range: status %d, headers %v, body %x", partial.Code, partial.Header(), partial.Body.Bytes())
 			}
 		})
+	}
+}
+
+func TestFilePreviewID3Text(t *testing.T) {
+	root := t.TempDir()
+	_, mux := previewTestRoute(t, root)
+	for _, contents := range []string{"ID3", "ID3 tags are used to store metadata.\n"} {
+		if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		response := requestPreview(mux, http.MethodGet, "notes.txt")
+		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+			response.Header().Get("X-Cohesion-Preview-Kind") != "text" || response.Body.String() != contents {
+			t.Fatalf("preview of %q returned %d, %v, %q", contents, response.Code, response.Header(), response.Body.String())
+		}
 	}
 }
 

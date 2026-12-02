@@ -11,6 +11,7 @@ import (
 	ftpserver "github.com/fclairamb/ftpserverlib"
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
@@ -26,6 +27,7 @@ type Service struct {
 	Index          protocolfs.Index
 	Writes         *protocolfs.Writes
 	Trash          *space.TrashService
+	AuditRecorder  audit.Recorder
 	enabled        bool
 	port           int
 	running        bool
@@ -64,8 +66,11 @@ func (s *Service) Start() error {
 	}
 	driver := &listenerDriver{
 		listener: legacyPortListener{raw},
-		spaces:   protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes, Trash: s.Trash},
-		clients:  make(map[uint32]ftpserver.ClientContext),
+		spaces: protocolfs.Spaces{
+			Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes, Trash: s.Trash,
+			Audit: protocolfs.Audit{Recorder: s.AuditRecorder, Protocol: "ftp"},
+		},
+		clients: make(map[uint32]ftpserver.ClientContext),
 	}
 	server := ftpserver.NewFtpServer(driver)
 	server.Logger = slog.Default()

@@ -17,6 +17,7 @@ import (
 // Spaces is shared by the protocol adapters. Every operation resolves the current
 // membership and role rather than caching permissions for the lifetime of a session.
 type Spaces struct {
+	Audit    Audit
 	Service  *space.Service
 	Accounts *account.Service
 	Index    Index
@@ -33,6 +34,7 @@ type Entry struct {
 	trash    *space.TrashService
 	relative string
 	username string
+	audit    Audit
 }
 
 func (e *Entry) Changed() {
@@ -47,8 +49,14 @@ func (e *Entry) HasActiveWrite() bool {
 	return e.writes != nil && e.writes.quota.HasUploadStageWithin(filepath.Join(e.Dir.Name(), e.Name))
 }
 
-func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Permission) (*Entry, error) {
+func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Permission) (_ *Entry, result error) {
 	name, rel, err := SplitPath(virtual)
+	var spaceID int64
+	defer func() {
+		if errors.Is(result, os.ErrPermission) {
+			s.Audit.File(user, "file.access", spaceID, rel, result)
+		}
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +64,7 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if err != nil {
 		return nil, os.ErrNotExist
 	}
+	spaceID = sp.ID
 	allowed, err := Allowed(ctx, s.Accounts, user, sp.ID, perm)
 	if err != nil {
 		return nil, err
@@ -74,10 +83,29 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if err != nil {
 		return nil, err
 	}
-	return &Entry{Path: p, Space: sp, index: s.Index, service: s.Service, writes: s.Writes, trash: s.Trash, relative: rel, username: user}, nil
+	return &Entry{Path: p, Space: sp, index: s.Index, service: s.Service, writes: s.Writes, trash: s.Trash, relative: rel, username: user, audit: s.Audit}, nil
 }
 
-func (e *Entry) Mkdir(perm os.FileMode) error {
+func (e *Entry) Stat() (os.FileInfo, error) {
+	info, err := e.Path.Stat()
+	e.recordDenial(err)
+	return info, err
+}
+
+func (e *Entry) Open(flags int, perm os.FileMode) (*os.File, error) {
+	f, err := e.Path.Open(flags, perm)
+	e.recordDenial(err)
+	return f, err
+}
+
+func (e *Entry) List() ([]os.FileInfo, error) {
+	entries, err := e.Path.List()
+	e.recordDenial(err)
+	return entries, err
+}
+
+func (e *Entry) Mkdir(perm os.FileMode) (result error) {
+	defer func() { e.record("file.mkdir", result) }()
 	if e.Name == "." {
 		return os.ErrPermission
 	}
@@ -89,7 +117,8 @@ func (e *Entry) Mkdir(perm os.FileMode) error {
 	e.Changed()
 	return nil
 }
-func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) error {
+func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) (result error) {
+	defer func() { e.record("file.trash", result) }()
 	if e.Name == "." {
 		return os.ErrPermission
 	}
@@ -123,7 +152,8 @@ func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) error {
 	}
 }
 
-func (e *Entry) RemoveAll() error {
+func (e *Entry) RemoveAll() (result error) {
+	defer func() { e.record("file.delete", result) }()
 	if e.Name == "." {
 		return os.ErrPermission
 	}
@@ -132,7 +162,7 @@ func (e *Entry) RemoveAll() error {
 	if e.HasActiveWrite() {
 		return os.ErrExist
 	}
-	if _, err := e.Stat(); err != nil {
+	if _, err := e.Path.Stat(); err != nil {
 		return err
 	}
 	if err := e.Dir.RemoveAll(e.Name); err != nil {
@@ -150,7 +180,7 @@ const (
 	ReplaceCollection
 )
 
-func (s Spaces) Rename(ctx context.Context, user, from, to string, policy RenamePolicy) error {
+func (s Spaces) Rename(ctx context.Context, user, from, to string, policy RenamePolicy) (result error) {
 	src, err := s.Entry(ctx, user, from, account.PermissionWrite)
 	if err != nil {
 		return err
@@ -161,6 +191,11 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 		return err
 	}
 	defer dst.Close()
+	action := "file.rename"
+	if path.Dir(src.relative) != path.Dir(dst.relative) || s.Audit.Protocol == "webdav" {
+		action = "file.move"
+	}
+	defer func() { s.Audit.file(user, action, src.Space.ID, src.relative, dst.relative, result) }()
 	if src.Space.ID != dst.Space.ID || src.Name == "." || dst.Name == "." {
 		return os.ErrPermission
 	}
@@ -172,7 +207,7 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 	if err := checkPinnedParent(dst); err != nil {
 		return err
 	}
-	srcInfo, err := src.Stat()
+	srcInfo, err := src.Path.Stat()
 	if err != nil {
 		return err
 	}
@@ -181,7 +216,7 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 	}
 	err = src.Path.rename(dst.Path, policy != KeepDestination)
 	if err != nil && policy == ReplaceCollection {
-		if destInfo, statErr := dst.Stat(); statErr == nil && (srcInfo.IsDir() || destInfo.IsDir()) && !os.SameFile(srcInfo, destInfo) {
+		if destInfo, statErr := dst.Path.Stat(); statErr == nil && (srcInfo.IsDir() || destInfo.IsDir()) && !os.SameFile(srcInfo, destInfo) {
 			if err := rejectEnclosingDirectory(src.Space.SpacePath, from, destInfo); err != nil {
 				return err
 			}
