@@ -599,7 +599,7 @@ export const koTranslations = {
     retryShort: "재시도",
   },
   filePreview: {
-    close: "파일 닫기",
+    close: "목록으로 돌아가기",
     moreText: "더 읽기",
     previousText: "이전 구간",
     openFolderLocation: "폴더 위치 열기",
@@ -1470,7 +1470,7 @@ export const enTranslations = {
     retryShort: "Retry",
   },
   filePreview: {
-    close: "Close file",
+    close: "Back to files",
     moreText: "Read more",
     previousText: "Previous section",
     openFolderLocation: "Open folder location",

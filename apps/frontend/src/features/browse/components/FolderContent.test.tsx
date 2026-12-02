@@ -1,6 +1,7 @@
-import { act, render } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router';
+import { act, render as renderComponent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { ReactElement, MouseEvent as ReactMouseEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import { fetchFilePreview } from '@/api/filePreview';
@@ -9,7 +10,6 @@ import type { SortConfig } from '../types';
 import FolderContent from './FolderContent';
 
 const h = vi.hoisted(() => {
-  const mockNavigate = vi.fn();
   const mockSetPath = vi.fn();
   const mockFetchSpaceContents = vi.fn();
   const mockClearTrashOpenRequest = vi.fn();
@@ -71,7 +71,6 @@ const h = vi.hoisted(() => {
 
   return {
     selectedItems: new Set<string>(),
-    mockNavigate,
     mockSetPath,
     mockFetchSpaceContents,
     mockHandleBulkDownload,
@@ -101,10 +100,11 @@ vi.mock('react-i18next', async (importOriginal) => ({
   }),
 }));
 
-vi.mock('react-router', () => ({
-  useLocation: () => ({ pathname: h.locationPathState.pathname, state: null }),
-  useNavigate: () => h.mockNavigate,
-}));
+function render(element: ReactElement) {
+  return renderComponent(element, {
+    wrapper: ({ children }) => <MemoryRouter initialEntries={[h.locationPathState.pathname]}>{children}</MemoryRouter>,
+  });
+}
 
 vi.mock('antd', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('antd');
@@ -472,12 +472,37 @@ describe('FolderContent activation behavior', () => {
 
     await user.dblClick(getByRole('button', { name: 'report.pdf' }));
 
-    expect(getByRole('complementary', { name: 'report.pdf' })).toBeTruthy();
+    expect(getByRole('article', { name: 'report.pdf' })).toBeTruthy();
     expect(await findByText('filePreview.unsupported')).toBeTruthy();
-    expect(getByRole('button', { name: 'docs' })).toBeTruthy();
+    expect(document.querySelector('[data-testid="folder-content-scroll"]')?.hasAttribute('hidden')).toBe(true);
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
     await user.click(getByRole('button', { name: 'folderContent.download' }));
     expect(h.mockHandleBulkDownload).toHaveBeenCalledWith(['/report.pdf']);
+  });
+
+  it('restores the list and reopens the last viewed file with browser history', async () => {
+    const user = userEvent.setup();
+    function HistoryControls() {
+      const navigate = useNavigate();
+      return <>
+        <button onClick={() => navigate(-1)}>browser back</button>
+        <button onClick={() => navigate(1)}>browser forward</button>
+      </>;
+    }
+
+    const view = render(<><HistoryControls /><FolderContent /></>);
+    const scroll = view.getByTestId('folder-content-scroll');
+    scroll.scrollTop = 300;
+    const opener = view.getByRole('button', { name: 'report.pdf' });
+    await user.dblClick(opener);
+    await user.click(view.getByRole('button', { name: 'browser back' }));
+    expect(view.queryByRole('article')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(scroll.scrollTop).toBe(300);
+    await user.click(view.getByRole('button', { name: 'browser forward' }));
+    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    await user.click(view.getByRole('button', { name: 'filePreview.close' }));
+    expect(document.activeElement).toBe(opener);
   });
 
   it('opens folder path on mobile single tap', async () => {
@@ -535,7 +560,7 @@ describe('FolderContent activation behavior', () => {
     expect(next.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(next);
     await user.keyboard('{Escape}');
-    expect(queryByRole('complementary')).toBeNull();
+    expect(queryByRole('article')).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(h.mockClearSelection).not.toHaveBeenCalled();
   });
@@ -544,19 +569,19 @@ describe('FolderContent activation behavior', () => {
     const user = userEvent.setup();
     const view = render(<FolderContent />);
     await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
-    expect(view.getByRole('complementary', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
 
     h.storeState.content = [h.contentItems[0]];
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('complementary')).toBeNull();
+    expect(view.queryByRole('article')).toBeNull();
     h.storeState.content = h.contentItems;
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('complementary')).toBeNull();
+    expect(view.queryByRole('article')).toBeNull();
 
     await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
     h.storeState.selectedSpace = { ...h.selectedSpace, id: 2 };
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('complementary')).toBeNull();
+    expect(view.queryByRole('article')).toBeNull();
   });
 
   it('does not auto-download on single click in touch-capable desktop layout', async () => {
@@ -585,7 +610,7 @@ describe('FolderContent activation behavior', () => {
       item.click();
     });
 
-    expect(getByRole('complementary', { name: 'report.pdf' })).toBeTruthy();
+    expect(getByRole('article', { name: 'report.pdf' })).toBeTruthy();
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
   });
 
@@ -677,7 +702,7 @@ describe('FolderContent activation behavior', () => {
 
     opener.focus();
     await user.keyboard('{Enter}');
-    expect(view.getByRole('complementary', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
     expect(await view.findByText('Archive result')).toBeTruthy();
     expect(view.getByText('Archive / docs')).toBeTruthy();
     expect(fetchFilePreview).toHaveBeenNthCalledWith(1, 7, 'docs/report.pdf', expect.any(AbortSignal));
@@ -694,13 +719,12 @@ describe('FolderContent activation behavior', () => {
     scroll.scrollTop = 8;
     await user.keyboard('{Escape}');
 
-    expect(view.queryByRole('complementary')).toBeNull();
+    expect(view.queryByRole('article')).toBeNull();
     expect(view.getAllByRole('button', { name: 'report.pdf' })).toHaveLength(2);
     expect(view.getByRole('button', { name: 'folderContent.searchLoadMore' })).toBeTruthy();
     expect(document.activeElement).toBe(opener);
     expect(scroll.scrollTop).toBe(420);
     expect(h.mockOpenSearchResult).not.toHaveBeenCalled();
-    expect(h.mockNavigate).not.toHaveBeenCalled();
   });
 
   it('offers a separate folder location action in the mobile search preview', async () => {
@@ -726,11 +750,11 @@ describe('FolderContent activation behavior', () => {
     const user = userEvent.setup();
     const view = render(<FolderContent />);
     await user.click(view.getByRole('button', { name: 'report.pdf' }));
-    expect(view.getByRole('complementary', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
 
     h.searchModeState.query = 'report.pdf';
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('complementary')).toBeNull();
+    expect(view.queryByRole('article')).toBeNull();
     expect(fetchFilePreview).toHaveBeenCalledTimes(1);
   });
 

@@ -1,17 +1,18 @@
-.file-preview-sidebar,
+.file-viewer,
 .file-preview-dialog {
   box-sizing: border-box;
   background: var(--file-preview-bg);
   color: var(--file-preview-text);
 }
 
-.file-preview-sidebar {
-  flex: 0 0 clamp(320px, 44%, 640px);
+.file-viewer {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--file-preview-border);
   border-radius: 8px;
-  margin-bottom: 20px;
+
 }
 
 .file-preview-dialog {
@@ -175,4 +176,17 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
+}
+
+.file-preview-heading .file-preview-name {
+  flex: 1;
+}
+
+.file-preview-text {
+  max-width: 88ch;
+  margin-inline: auto;
+}
+
+.file-preview-media audio {
+  max-width: 720px;
 }

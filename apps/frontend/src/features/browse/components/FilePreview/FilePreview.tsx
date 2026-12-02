@@ -1,4 +1,4 @@
-import { CloseOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DownloadOutlined, FolderOpenOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Spin, theme } from 'antd';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -175,6 +175,14 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     >
       <header className="file-preview-header">
         <div className="file-preview-heading">
+          <Button
+            ref={closeButtonRef}
+            type="text"
+            icon={<ArrowLeftOutlined aria-hidden />}
+              aria-label={t('filePreview.close')}
+              title={t('filePreview.close')}
+              onClick={onClose}
+            />
           <h2 id={fileNameId} className="file-preview-name" aria-live="polite" title={file.name}><bdi>{file.name}</bdi></h2>
           <div className="file-preview-actions">
             {(canDownload || preview.kind === 'loading') && (
@@ -182,14 +190,6 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
                 {t('folderContent.download')}
               </Button>
             )}
-            <Button
-              ref={closeButtonRef}
-              type="text"
-              icon={<CloseOutlined aria-hidden />}
-              aria-label={t('filePreview.close')}
-              title={t('filePreview.close')}
-              onClick={onClose}
-            />
           </div>
         </div>
         <div className="file-preview-filebar">
@@ -266,5 +266,5 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     );
   }
 
-  return <aside className="file-preview-sidebar" aria-labelledby={fileNameId} style={colors}>{panel}</aside>;
+  return <article className="file-viewer" aria-labelledby={fileNameId} style={colors}>{panel}</article>;
 }

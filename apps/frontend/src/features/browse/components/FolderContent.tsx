@@ -364,7 +364,7 @@ const FolderContent: React.FC = () => {
 
   // Box selection (Grid 뷰 전용)
   const { isSelecting, selectionBox, wasRecentlySelecting } = useBoxSelection({
-    enabled: !isSearchMode && viewMode === 'grid' && !isTouchInteraction && !isAnyModalOpen,
+    enabled: !previewFile && !isSearchMode && viewMode === 'grid' && !isTouchInteraction && !isAnyModalOpen,
     startAreaRef: rootContainerRef,
     startAreaOutsetPx: 16,
     containerRef: selectionContainerRef,
@@ -899,7 +899,7 @@ const FolderContent: React.FC = () => {
         onChange={handleFileSelect}
       />}
 
-      <div style={{ height: topRowSlotHeight }}>
+      <div hidden={!!previewFile} style={{ height: topRowSlotHeight }}>
         {showMobileSelectionBar ? (
           <div
             data-selection-toolbar="true"
@@ -1093,6 +1093,7 @@ const FolderContent: React.FC = () => {
 
       <div style={{ display: 'flex', gap: 16, flex: 1, minWidth: 0, minHeight: 0 }}>
         <div
+          hidden={!!previewFile}
           ref={selectionContainerRef}
           tabIndex={-1}
           data-testid="folder-content-scroll"
@@ -1302,7 +1303,7 @@ const FolderContent: React.FC = () => {
           bottom: -EXPLORER_SIDE_PADDING,
           zIndex: 4,
           height: PATH_BAR_HEIGHT,
-          display: 'flex',
+          display: previewFile ? 'none' : 'flex',
           alignItems: 'center',
           padding: '0 16px',
           borderTop: `1px solid ${token.colorBorder}`,
