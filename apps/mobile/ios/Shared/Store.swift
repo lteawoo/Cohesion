@@ -14,8 +14,8 @@ enum Store {
         return root
     }
 
-    static func exclusive<T>(_ operation: () throws -> T) throws -> T {
-        let file = try directory().appendingPathComponent("session.lock")
+    static func exclusive<T>(in root: URL? = nil, _ operation: () throws -> T) throws -> T {
+        let file = try (root ?? directory()).appendingPathComponent("session.lock")
         let fd = open(file.path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
         guard fd >= 0 else { throw MobileError.storage }
         defer { close(fd) }
@@ -24,103 +24,175 @@ enum Store {
         return try operation()
     }
 
-    static func folder(_ id: UUID) throws -> URL {
-        try directory().appendingPathComponent(id.uuidString, isDirectory: true)
+    static func folder(_ id: UUID, in root: URL? = nil) throws -> URL {
+        try (root ?? directory()).appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
-    static func stage(url: URL, suggestedName: String?) throws -> Draft {
+    static func stage(url: URL, suggestedName: String?, fallbackName: String, fallbackExtension: String?) throws -> Draft {
+        guard url.isFileURL else { throw MobileError.fileUnavailable }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw MobileError.fileUnavailable
+        }
 
         let id = UUID()
         let dir = try folder(id)
         let files = FileManager.default
         try files.createDirectory(at: dir, withIntermediateDirectories: false,
                                   attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        let source = dir.appendingPathComponent("video")
+        let source = dir.appendingPathComponent("source")
         do {
             try files.copyItem(at: url, to: source)
             try files.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: source.path)
             let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values.isRegularFile == true, let size = values.fileSize, size > 0 else { throw MobileError.fileUnavailable }
-            return Draft(id: id, filename: filename(suggestedName: suggestedName, file: url), size: Int64(size))
+            guard values.isRegularFile == true, let size = values.fileSize else { throw MobileError.fileUnavailable }
+            return Draft(id: id, filename: filename(suggestedName: suggestedName, file: url,
+                                                    fallbackName: fallbackName, fallbackExtension: fallbackExtension),
+                         size: Int64(size))
         } catch {
             try? files.removeItem(at: dir)
             throw error
         }
     }
 
-    static func filename(suggestedName: String?, file: URL) -> String {
-        let extensionName = file.pathExtension.isEmpty ? "mov" : file.pathExtension
-        guard let name = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
-              !name.hasPrefix("."), !name.contains(where: { $0 == "/" || $0 == "\\" || $0 == "\0" }) else {
-            return "Video.\(extensionName)"
+    static func filename(suggestedName: String?, file: URL, fallbackName: String, fallbackExtension: String?) -> String {
+        let extensionName = file.pathExtension.isEmpty ? fallbackExtension : file.pathExtension
+        let trimmed = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name: String
+        if let trimmed, !trimmed.isEmpty, !trimmed.hasPrefix("."),
+           !trimmed.contains(where: { $0 == "/" || $0 == "\\" || $0 == "\0" }) {
+            name = trimmed
+        } else {
+            name = fallbackName
         }
-        return (name as NSString).pathExtension.isEmpty ? "\(name).\(extensionName)" : name
+        if (name as NSString).pathExtension.isEmpty, let extensionName { return "\(name).\(extensionName)" }
+        return name
     }
 
-    static func manifest(_ id: UUID) throws -> URL {
-        try folder(id).appendingPathComponent("job.json")
+    static func source(in dir: URL) -> URL {
+        let file = dir.appendingPathComponent("source")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        return dir.appendingPathComponent("video")
     }
 
-    static func save(_ job: Job) throws {
-        try JSONEncoder().encode(job).write(to: manifest(job.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    static func manifest(_ id: UUID, in root: URL? = nil) throws -> URL {
+        try folder(id, in: root).appendingPathComponent("job.json")
     }
 
-    static func register(_ proposed: Job) throws -> Job {
-        try exclusive {
-            _ = try proposed.credentials()
-            let path = try manifest(proposed.id)
-            if FileManager.default.fileExists(atPath: path.path) {
-                let existing = try read(proposed.id)
-                guard existing.origin == proposed.origin, existing.account == proposed.account,
-                      existing.spaceId == proposed.spaceId, existing.path == proposed.path else {
-                    throw MobileError.busy
+    // The caller holds the store lock when saving manifests.
+    static func save(_ job: Job, in root: URL? = nil) throws {
+        try JSONEncoder().encode(job).write(to: manifest(job.id, in: root),
+                                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func register(_ proposed: [Job]) throws -> [Job] {
+        let root = try directory()
+        return try exclusive(in: root) {
+            try restoreCommittedBatches(in: root)
+            let newJobs = try proposed.filter { item in
+                _ = try item.credentials()
+                if FileManager.default.fileExists(atPath: try manifest(item.id, in: root).path) {
+                    let existing = try read(item.id, in: root)
+                    guard existing.origin == item.origin, existing.account.id == item.account.id,
+                          existing.spaceId == item.spaceId, existing.path == item.path else {
+                        throw MobileError.busy
+                    }
+                    return false
                 }
-                return existing
+                let dir = try folder(item.id, in: root)
+                guard FileManager.default.fileExists(atPath: source(in: dir).path) else {
+                    throw MobileError.fileUnavailable
+                }
+                return true
             }
-            try save(proposed)
-            return proposed
+            if !newJobs.isEmpty {
+                let journal = root.appendingPathComponent("batch-\(UUID().uuidString).json")
+                try JSONEncoder().encode(newJobs).write(to: journal, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try materialize(journal, in: root)
+            }
+            return try proposed.map { try read($0.id, in: root) }
         }
+    }
+
+    private static func restoreCommittedBatches(in root: URL) throws {
+        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        for journal in files where journal.lastPathComponent.hasPrefix("batch-") && journal.pathExtension == "json" {
+            try materialize(journal, in: root)
+        }
+    }
+
+    private static func materialize(_ journal: URL, in root: URL) throws {
+        let jobs = try JSONDecoder().decode([Job].self, from: Data(contentsOf: journal))
+        for job in jobs where !FileManager.default.fileExists(atPath: try manifest(job.id, in: root).path) {
+            try save(job, in: root)
+        }
+        try FileManager.default.removeItem(at: journal)
     }
 
     static func requireIdleAccount(_ credentials: Credentials) throws {
-        if try jobs().contains(where: {
-            $0.origin == credentials.origin && $0.account == credentials.account &&
-            ($0.status == .queued || $0.status == .transferring)
-        }) {
+        try requireIdleTransfers { $0.belongs(to: credentials) }
+    }
+
+    // Authentication changes call this under the store lock.
+    static func requireIdleTransfers(in root: URL? = nil, matching account: (Job) -> Bool) throws {
+        let root = try root ?? directory()
+        if try jobsLocked(in: root).contains(where: { $0.status == .transferring && $0.pending != nil && account($0) }) {
             throw MobileError.busy
         }
     }
 
-    static func read(_ id: UUID) throws -> Job {
-        try JSONDecoder().decode(Job.self, from: Data(contentsOf: manifest(id)))
+    static func read(_ id: UUID, in root: URL? = nil) throws -> Job {
+        try JSONDecoder().decode(Job.self, from: Data(contentsOf: manifest(id, in: root)))
     }
 
-    static func jobs() throws -> [Job] {
-        try FileManager.default.contentsOfDirectory(at: directory(), includingPropertiesForKeys: nil)
+    static func jobs(in root: URL? = nil) throws -> [Job] {
+        let root = try root ?? directory()
+        return try exclusive(in: root) { try jobsLocked(in: root) }
+    }
+
+    private static func jobsLocked(in root: URL) throws -> [Job] {
+        try restoreCommittedBatches(in: root)
+        return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .compactMap { UUID(uuidString: $0.lastPathComponent) }
-            .compactMap { try? read($0) }
+            .compactMap { try? read($0, in: root) }
             .sorted { $0.created > $1.created }
     }
 
+    static func deleteJob(_ id: UUID, in root: URL? = nil) throws {
+        let root = try root ?? directory()
+        try exclusive(in: root) {
+            try restoreCommittedBatches(in: root)
+            guard try read(id, in: root).canDelete else { throw MobileError.busy }
+            try FileManager.default.removeItem(at: folder(id, in: root))
+        }
+    }
+
     static func deleteDraft(_ id: UUID) {
-        guard let dir = try? folder(id), !FileManager.default.fileExists(atPath: dir.appendingPathComponent("job.json").path) else { return }
-        try? FileManager.default.removeItem(at: dir)
+        guard let root = try? directory() else { return }
+        try? exclusive(in: root) {
+            try restoreCommittedBatches(in: root)
+            let dir = try folder(id, in: root)
+            if !FileManager.default.fileExists(atPath: dir.appendingPathComponent("job.json").path) {
+                try FileManager.default.removeItem(at: dir)
+            }
+        }
     }
 
     static func cleanAbandonedFiles() throws {
-        try exclusive {
+        let root = try directory()
+        try exclusive(in: root) {
+            try restoreCommittedBatches(in: root)
             let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
             let fs = FileManager.default
-            let contents = try fs.contentsOfDirectory(at: directory(), includingPropertiesForKeys: [.contentModificationDateKey])
+            let contents = try fs.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])
             for dir in contents {
                 guard let id = UUID(uuidString: dir.lastPathComponent) else { continue }
                 let manifestExists = fs.fileExists(atPath: dir.appendingPathComponent("job.json").path)
                 if !manifestExists, isOlder(dir, than: cutoff) {
                     try? fs.removeItem(at: dir)
-                } else if let job = try? read(id) {
-                    if job.completed { try? fs.removeItem(at: dir.appendingPathComponent("video")) }
+                } else if let job = try? read(id, in: root) {
+                    if job.completed { try? fs.removeItem(at: source(in: dir)) }
                     let files = (try? fs.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
                     for file in files where file.lastPathComponent.hasPrefix("request-") &&
                         file.lastPathComponent != job.pending?.body && isOlder(file, than: cutoff) {
@@ -139,17 +211,17 @@ enum Store {
     }
 }
 
-struct Draft: Sendable {
+struct Draft: Identifiable, Sendable {
     let id: UUID
     let filename: String
     let size: Int64
 }
 
-struct Job: Codable, Identifiable, Sendable {
+struct Job: Codable, Equatable, Identifiable, Sendable {
     enum Status: String, Codable { case queued, transferring, paused, uploaded, skipped }
     enum Action: String, Codable { case create, inspect, chunk, finish }
 
-    struct Pending: Codable, Sendable {
+    struct Pending: Codable, Equatable, Sendable {
         let action: Action
         let task: Int
         let end: Int64
@@ -173,6 +245,9 @@ struct Job: Codable, Identifiable, Sendable {
     var redirectBlocked = false
     var message: String?
     var publishedName: String?
+    var authenticationRequired: Bool?
+    var finishAttempted: Bool?
+    var retryNotBefore: Date?
 
     init(draft: Draft, credentials: Credentials, space: Space, path: String) {
         id = draft.id
@@ -188,10 +263,26 @@ struct Job: Codable, Identifiable, Sendable {
 
     var endpoint: String { "/api/spaces/\(spaceId)/files/upload-sessions" }
     var completed: Bool { status == .uploaded || status == .skipped }
+    var canDelete: Bool { !completed && pending == nil && (status == .paused || redirectBlocked) }
+    var canResumeAfterSignIn: Bool {
+        guard !redirectBlocked else { return false }
+        if status == .queued { return true }
+        guard status == .paused else { return false }
+        return authenticationRequired == true || message == MobileError.authentication.localizedDescription ||
+            message == MobileError.http(401).localizedDescription
+    }
+    var mayHavePublished: Bool {
+        // Earlier manifests did not record finish attempts after clearing the pending task.
+        finishAttempted ?? (pending?.action == .finish || (sessionId != nil && offset == size))
+    }
+
+    func belongs(to credentials: Credentials) -> Bool {
+        credentials.belongs(to: origin, account: account)
+    }
 
     func credentials() throws -> Credentials {
         let current = try Vault.read()
-        guard origin == current.origin, account == current.account else { throw MobileError.authentication }
+        guard belongs(to: current) else { throw MobileError.authentication }
         return current
     }
 }

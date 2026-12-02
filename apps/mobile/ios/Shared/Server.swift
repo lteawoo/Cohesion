@@ -1,21 +1,30 @@
 import Foundation
 import Security
 
-enum MobileError: LocalizedError {
-    case invalidOrigin, storage, authentication, invalidResponse, originChanged
-    case http(Int), fileUnavailable, invalidOffset, expiredSession, retryLimit, busy
+enum MobileError: LocalizedError, Equatable {
+    case invalidOrigin, storage, authentication, invalidLogin, invalidResponse, originChanged
+    case http(Int), rateLimited(retryAt: Date?), quotaExceeded
+    case fileUnavailable, invalidOffset, expiredSession, uploadSessionReset, retryLimit, busy
 
     var errorDescription: String? {
         switch self {
         case .invalidOrigin: return "HTTPS 서버 주소를 입력하세요. 경로와 로그인 정보는 제외하세요."
         case .storage: return "공유 저장소를 열 수 없습니다."
         case .authentication: return "이 전송을 시작한 서버에 해당 계정으로 로그인하세요."
+        case .invalidLogin: return "아이디와 비밀번호를 확인하세요."
         case .invalidResponse: return "서버 응답을 확인할 수 없습니다."
         case .originChanged: return "요청이 지정한 서버 주소에서 벗어났습니다."
         case .http(let status): return "서버 요청이 실패했습니다 (HTTP \(status))."
-        case .fileUnavailable: return "공유된 동영상 파일을 읽을 수 없습니다."
+        case .rateLimited(let retryAt):
+            if let retryAt, retryAt > Date() {
+                return "요청이 너무 많습니다. \(retryAt.formatted(date: .abbreviated, time: .shortened)) 이후에 다시 시도하세요."
+            }
+            return "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+        case .quotaExceeded: return "스페이스의 저장 공간 한도를 초과했습니다. 공간을 확보한 뒤 다시 시도하세요."
+        case .fileUnavailable: return "공유된 파일을 읽을 수 없습니다."
         case .invalidOffset: return "서버가 확인한 전송 위치가 올바르지 않습니다."
         case .expiredSession: return "서버 전송 세션 또는 완료 기록이 만료됐습니다. 원래 대상 폴더에서 파일을 확인하세요."
+        case .uploadSessionReset: return "서버 전송 세션이 만료됐습니다. ‘전송 다시 확인’을 누르면 처음부터 다시 전송합니다."
         case .retryLimit: return "연결을 확인한 뒤 ‘전송 다시 확인’을 선택하세요."
         case .busy: return "시스템에서 이미 전송을 처리하고 있습니다."
         }
@@ -81,6 +90,10 @@ struct Credentials: Codable, Sendable {
         accessExpires.map { $0.timeIntervalSinceNow < 60 } ?? false
     }
 
+    func belongs(to origin: Origin, account: Account) -> Bool {
+        self.origin == origin && self.account.id == account.id
+    }
+
     static func decode(origin: Origin, response: HTTPURLResponse, data: Data) throws -> Self {
         struct Identity: Decodable { let user: Account }
         guard let url = response.url, origin.matches(url) else { throw MobileError.originChanged }
@@ -89,11 +102,13 @@ struct Credentials: Codable, Sendable {
                 result[name] = value
             }
         }
-        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
+        let now = Date()
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url).filter {
+            !$0.value.isEmpty && ($0.expiresDate.map { $0 > now } ?? true)
+        }
         guard let access = cookies.first(where: { $0.name == accessName }),
               let refresh = cookies.first(where: { $0.name == refreshName }),
-              access.isSecure, refresh.isSecure,
-              !access.value.isEmpty, !refresh.value.isEmpty else { throw MobileError.authentication }
+              access.isSecure, refresh.isSecure else { throw MobileError.authentication }
         return try Self(origin: origin, account: JSONDecoder().decode(Identity.self, from: data).user,
                         access: access.value, refresh: refresh.value, accessExpires: access.expiresDate)
     }
@@ -215,12 +230,37 @@ enum Server {
         return request
     }
 
-    static func send(_ origin: Origin, _ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    static func responseError(_ response: HTTPURLResponse, now: Date = Date()) -> MobileError? {
+        switch response.statusCode {
+        case 200...299: return nil
+        case 401: return .authentication
+        case 429: return .rateLimited(retryAt: retryAfter(response.value(forHTTPHeaderField: "Retry-After"), now: now))
+        case 507: return .quotaExceeded
+        default: return .http(response.statusCode)
+        }
+    }
+
+    private static func retryAfter(_ value: String?, now: Date) -> Date? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if value.utf8.allSatisfy({ (48...57).contains($0) }), let seconds = UInt64(value) {
+            return now.addingTimeInterval(TimeInterval(seconds))
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in ["EEE, dd MMM yyyy HH:mm:ss 'GMT'", "EEEE, dd-MMM-yy HH:mm:ss 'GMT'", "EEE MMM d HH:mm:ss yyyy"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) { return max(now, date) }
+        }
+        return nil
+    }
+
+    private static func send(_ origin: Origin, _ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard origin.matches(request.url) else { throw MobileError.originChanged }
         let (data, response) = try await client.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw MobileError.invalidResponse }
         guard origin.matches(http.url) else { throw MobileError.originChanged }
-        guard (200...299).contains(http.statusCode) else { throw MobileError.http(http.statusCode) }
+        if let error = responseError(http) { throw error }
         return (data, http)
     }
 
@@ -228,10 +268,17 @@ enum Server {
         var request = request(origin, "/api/auth/login", method: "POST")
         request.httpBody = try JSONEncoder().encode(["username": username, "password": password])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (data, response) = try await send(origin, request)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await send(origin, request)
+        } catch MobileError.authentication {
+            throw MobileError.invalidLogin
+        }
         let credentials = try Credentials.decode(origin: origin, response: response, data: data)
         try Store.exclusive {
-            if let prior = try? Vault.read(), prior.origin != credentials.origin || prior.account != credentials.account {
+            try Store.requireIdleTransfers { $0.origin == credentials.origin && !$0.belongs(to: credentials) }
+            if let prior = try? Vault.read(), !prior.belongs(to: credentials.origin, account: credentials.account) {
                 try Store.requireIdleAccount(prior)
                 UploadCookies.remove()
             }
@@ -243,19 +290,29 @@ enum Server {
     static func refresh(_ previous: Credentials) async throws -> Credentials {
         let request = request(previous.origin, "/api/auth/refresh", method: "POST",
                               cookie: previous.cookieHeader(refreshing: true))
-        let (data, response) = try await send(previous.origin, request)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await send(previous.origin, request)
+        } catch MobileError.authentication {
+            return try acceptRefresh(nil, previous: previous)
+        }
         let refreshed = try Credentials.decode(origin: previous.origin, response: response, data: data)
         return try acceptRefresh(refreshed, previous: previous)
     }
 
-    static func acceptRefresh(_ refreshed: Credentials, previous: Credentials) throws -> Credentials {
+    private static func acceptRefresh(_ refreshed: Credentials?, previous: Credentials) throws -> Credentials {
         try Store.exclusive {
             let current = try Vault.read()
-            guard current.origin == previous.origin, current.account == previous.account,
-                  refreshed.origin == current.origin, refreshed.account == current.account else {
+            guard current.belongs(to: previous.origin, account: previous.account) else { throw MobileError.authentication }
+            // A reply for an older token must not replace or delete a newer login.
+            if current.refresh != previous.refresh || current.access != previous.access { return current }
+            guard let refreshed else {
+                Vault.remove()
+                UploadCookies.remove()
                 throw MobileError.authentication
             }
-            if current.refresh != previous.refresh { return current }
+            guard refreshed.belongs(to: current.origin, account: current.account) else { throw MobileError.authentication }
             try Vault.save(refreshed)
             return refreshed
         }
@@ -264,7 +321,7 @@ enum Server {
     static func get<T: Decodable>(_ endpoint: String, query: [URLQueryItem] = [],
                                  account: Credentials) async throws -> T {
         let saved = try Vault.read()
-        guard saved.origin == account.origin, saved.account == account.account else {
+        guard saved.belongs(to: account.origin, account: account.account) else {
             throw MobileError.authentication
         }
         let initial = saved.accessNeedsRefresh ? try await refresh(saved) : saved
@@ -275,7 +332,7 @@ enum Server {
         }
         do {
             return try await fetch(initial)
-        } catch MobileError.http(401) {
+        } catch MobileError.authentication {
             return try await fetch(try await refresh(initial))
         }
     }
