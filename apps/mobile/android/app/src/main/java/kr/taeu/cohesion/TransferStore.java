@@ -117,8 +117,9 @@ final class TransferStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            int removed = db.delete("batch", "id = ? AND phase = ?", new String[]{Integer.toString(id), DRAFT});
+            if (removed == 0) return;
             db.delete("file", "batch_id = ?", new String[]{Integer.toString(id)});
-            db.delete("batch", "id = ?", new String[]{Integer.toString(id)});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -238,9 +239,20 @@ final class TransferStore extends SQLiteOpenHelper {
             }
             draftReady(batch.id());
         }
-        // A process stop between saving a receipt and deleting its local copy is safe to recover.
-        try (Cursor rows = getReadableDatabase().rawQuery("SELECT id FROM file WHERE state = 'complete'", null)) {
-            while (rows.moveToNext()) staged(rows.getLong(0)).delete();
+        // Recover files left by a process stop between a durable state change and deletion.
+        File[] files = spool.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            String name = file.getName();
+            if (name.endsWith(".part")) {
+                file.delete();
+                continue;
+            }
+            if (!name.endsWith(".body")) continue;
+            try (Cursor row = getReadableDatabase().rawQuery("SELECT state FROM file WHERE id = ?",
+                    new String[]{name.substring(0, name.length() - 5)})) {
+                if (!row.moveToFirst() || COMPLETE.equals(row.getString(0))) file.delete();
+            }
         }
     }
 }

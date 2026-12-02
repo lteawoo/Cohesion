@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.ClipData;
 import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Bundle;
 
@@ -69,8 +70,10 @@ public final class MobileChecks extends Instrumentation {
 
     private void durableQueue() {
         TransferStore store = TransferStore.get(getTargetContext());
-        TransferStore.Draft draft = store.newDraft(2);
+        SQLiteDatabase database = store.getWritableDatabase();
+        database.beginTransaction();
         try {
+            TransferStore.Draft draft = store.newDraft(2);
             equal(2, store.entries(draft.id()).size());
             long first = draft.entryIds().get(0);
             store.prepared(first, 10);
@@ -80,6 +83,7 @@ public final class MobileChecks extends Instrumentation {
             ApiClient.Space original = new ApiClient.Space(5, "space");
             equal(true, store.enqueue(draft.id(), account, original, "first"));
             equal(false, store.enqueue(draft.id(), account, original, "second"));
+            store.discardDraft(draft.id());
             equal("first", store.batch(draft.id()).path());
             store.progress(first, "abcdef", 5);
             store.publishing(first);
@@ -93,7 +97,7 @@ public final class MobileChecks extends Instrumentation {
             store.complete(entry, "resolved.jpg");
             equal(TransferStore.COMPLETE, store.entries(draft.id()).get(0).state());
         } finally {
-            store.discardDraft(draft.id());
+            database.endTransaction();
         }
     }
 
