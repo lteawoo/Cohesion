@@ -8,10 +8,15 @@ import (
 // detectPlayback only reads container and codec metadata. A non-empty kind with
 // an empty MIME type means the file resembles media but is outside preview support.
 func detectPlayback(file io.ReaderAt, size int64, header []byte) (kind, mediaType string) {
+	offset, tagged := id3v2End(header)
 	switch {
-	case (len(header) >= 3 && string(header[:3]) == "ID3") ||
-		(len(header) >= 2 && header[0] == 0xff && header[1]&0xe0 == 0xe0):
-		if supportsMP3(file, size, header) {
+	case tagged:
+		if supportsMP3(file, size, offset, 4096) {
+			return "audio", "audio/mpeg"
+		}
+		return "audio", ""
+	case len(header) >= 4 && mp3FrameLength([4]byte(header[:4])) > 0:
+		if supportsMP3(file, size, 0, 0) {
 			return "audio", "audio/mpeg"
 		}
 		return "audio", ""
@@ -30,34 +35,41 @@ func detectPlayback(file io.ReaderAt, size int64, header []byte) (kind, mediaTyp
 	}
 }
 
-func supportsMP3(file io.ReaderAt, size int64, header []byte) bool {
+func id3v2End(header []byte) (int64, bool) {
+	if len(header) < 10 || string(header[:3]) != "ID3" || header[3] < 2 || header[3] > 4 || header[4] == 0xff {
+		return 0, false
+	}
+	// The tag size uses seven bits per byte. Skip embedded album artwork
+	// without reading it into memory.
 	var offset int64
-	if len(header) >= 3 && string(header[:3]) == "ID3" {
-		if len(header) < 10 || header[3] < 2 || header[3] > 4 {
-			return false
+	for _, b := range header[6:10] {
+		if b&0x80 != 0 {
+			return 0, false
 		}
-		// The ID3v2 tag size uses seven bits per byte. Seek past the tag so
-		// even large embedded album artwork is never pulled into memory.
-		for _, b := range header[6:10] {
-			if b&0x80 != 0 {
-				return false
-			}
-			offset = offset<<7 | int64(b)
-		}
+		offset = offset<<7 | int64(b)
+	}
+	offset += 10
+	if header[3] == 4 && header[5]&0x10 != 0 {
 		offset += 10
-		if header[3] == 4 && header[5]&0x10 != 0 {
-			offset += 10
+	}
+	return offset, true
+}
+
+func supportsMP3(file io.ReaderAt, size, offset int64, padding int) bool {
+	if size-offset < 4 {
+		return false
+	}
+	data := make([]byte, min(size-offset, int64(padding+4)))
+	if _, err := file.ReadAt(data, offset); err != nil {
+		return false
+	}
+	for i := 0; i <= padding && i+4 <= len(data); i++ {
+		if data[i] != 0 {
+			length := mp3FrameLength([4]byte(data[i : i+4]))
+			return length > 0 && length <= size-offset-int64(i)
 		}
 	}
-	var frame [4]byte
-	if size-offset < int64(len(frame)) {
-		return false
-	}
-	if _, err := file.ReadAt(frame[:], offset); err != nil {
-		return false
-	}
-	length := mp3FrameLength(frame)
-	return length > 0 && length <= size-offset
+	return false
 }
 
 func mp3FrameLength(frame [4]byte) int64 {

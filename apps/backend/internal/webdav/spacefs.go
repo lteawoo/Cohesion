@@ -18,7 +18,8 @@ import (
 // 루트에서 모든 Space를 가상 디렉토리로 노출한다.
 type SpaceFS struct {
 	protocolfs.Spaces
-	scope string
+	scope   string
+	scopeID int64
 }
 
 func NewSpaceFS(spaceService *space.Service, accountService *account.Service) webdav.FileSystem {
@@ -31,13 +32,24 @@ func NewSpaceFS(spaceService *space.Service, accountService *account.Service) we
 func (sfs *SpaceFS) entry(ctx context.Context, name string, permission account.Permission) (*protocolfs.Entry, error) {
 	sp, _, _ := protocolfs.SplitPath(name)
 	if sp == "" || (sfs.scope != "" && sp != sfs.scope) {
-		return nil, os.ErrPermission
+		return nil, sfs.deny(ctx, name)
 	}
 	username, ok := UsernameFromContext(ctx)
 	if !ok {
 		return nil, os.ErrPermission
 	}
 	return sfs.Spaces.Entry(ctx, username, name, permission)
+}
+
+func (sfs *SpaceFS) record(ctx context.Context, action, name string, err error) {
+	actor, _ := UsernameFromContext(ctx)
+	_, relative, _ := protocolfs.SplitPath(name)
+	sfs.Audit.File(actor, action, sfs.scopeID, relative, err)
+}
+
+func (sfs *SpaceFS) deny(ctx context.Context, name string) error {
+	sfs.record(ctx, "file.access", name, os.ErrPermission)
+	return os.ErrPermission
 }
 
 func (sfs *SpaceFS) Mkdir(ctx context.Context, name string, perm os.FileMode) error {
@@ -53,7 +65,7 @@ func (sfs *SpaceFS) OpenFile(ctx context.Context, name string, flag int, perm os
 	sp, _, _ := protocolfs.SplitPath(name)
 	if sp == "" {
 		if write || sfs.scope != "" {
-			return nil, os.ErrPermission
+			return nil, sfs.deny(ctx, name)
 		}
 		return &spaceRootDir{spaceService: sfs.Spaces.Service, accountService: sfs.Accounts, ctx: ctx}, nil
 	}
@@ -93,7 +105,7 @@ func (sfs *SpaceFS) RemoveAll(ctx context.Context, name string) error {
 		// x/net/webdav asks for a destination DELETE before MOVE. The following
 		// Rename must atomically replace it so a failed or repeated MOVE preserves it.
 		if e.Name == "." {
-			return os.ErrPermission
+			return sfs.deny(ctx, name)
 		}
 		return nil
 	}
@@ -106,7 +118,7 @@ func (sfs *SpaceFS) Rename(ctx context.Context, from, to string) error {
 	src, _, _ := protocolfs.SplitPath(from)
 	dst, _, _ := protocolfs.SplitPath(to)
 	if src == "" || src != dst || (sfs.scope != "" && src != sfs.scope) {
-		return os.ErrPermission
+		return sfs.deny(ctx, from)
 	}
 	user, ok := UsernameFromContext(ctx)
 	if !ok {
@@ -123,7 +135,7 @@ func (sfs *SpaceFS) Stat(ctx context.Context, name string) (os.FileInfo, error) 
 	sp, _, _ := protocolfs.SplitPath(name)
 	if sp == "" {
 		if sfs.scope != "" {
-			return nil, os.ErrPermission
+			return nil, sfs.deny(ctx, name)
 		}
 		return &virtualDirInfo{name: "/", modTime: time.Now()}, nil
 	}

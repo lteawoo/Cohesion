@@ -36,17 +36,17 @@ type Share struct {
 
 func (s *TransferStore) ActiveShares(ctx context.Context, owner int64) ([]Share, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT d.id,'download',CASE WHEN d.manifest='' THEN '' ELSE COALESCE(json_extract(d.manifest,'$[0].name'),'') END,d.space_id,s.space_name,
+SELECT d.id AS id,'download' AS kind,CASE WHEN d.manifest='' THEN '' ELSE COALESCE(json_extract(d.manifest,'$[0].name'),'') END,d.space_id,s.space_name,
        CASE WHEN d.manifest='' THEN 1 ELSE json_array_length(d.manifest) END,
-       d.size,d.expires,d.token,d.path,0
+       d.size,d.expires,d.token,d.path,0,d.created_at AS created_at
   FROM download_links d JOIN space s ON s.id=d.space_id
  WHERE d.owner=? AND d.expires>unixepoch()
 UNION ALL
 SELECT r.id,'request',r.title,r.space_id,s.space_name,r.received_files,r.received,
-       r.expires,r.token,r.folder,r.byte_limit
+       r.expires,r.token,r.folder,r.byte_limit,r.created_at
   FROM file_requests r JOIN space s ON s.id=r.space_id
  WHERE r.owner=? AND r.closed=0 AND r.expires>unixepoch()
-ORDER BY 1 DESC, 2`, owner, owner)
+ORDER BY created_at DESC, id DESC, kind`, owner, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -54,8 +54,9 @@ ORDER BY 1 DESC, 2`, owner, owner)
 	items := []Share{}
 	for rows.Next() {
 		var item Share
+		var createdAt int64
 		if err := rows.Scan(&item.ID, &item.Kind, &item.Name, &item.SpaceID, &item.SpaceName, &item.ItemCount, &item.ByteCount,
-			&item.Expires, &item.Token, &item.Path, &item.ByteLimit); err != nil {
+			&item.Expires, &item.Token, &item.Path, &item.ByteLimit, &createdAt); err != nil {
 			return nil, err
 		}
 		switch item.Kind {

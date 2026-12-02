@@ -48,6 +48,7 @@ func (d *listenerDriver) ClientDisconnected(c ftpserver.ClientContext) {
 }
 func (d *listenerDriver) AuthUser(c ftpserver.ClientContext, user, password string) (ftpserver.ClientDriver, error) {
 	ok, err := d.spaces.Accounts.Authenticate(context.Background(), user, password)
+	d.spaces.Audit.Authentication(user, ok, err)
 	if err != nil {
 		return nil, err
 	}

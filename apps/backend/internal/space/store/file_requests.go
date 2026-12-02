@@ -33,7 +33,8 @@ func scanFileRequest(row interface{ Scan(...any) error }) (*FileRequest, error) 
 }
 
 func (s *TransferStore) CreateFileRequest(ctx context.Context, f *FileRequest) error {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO file_requests(owner,space_id,root,folder,folder_id,token,title,expires,byte_limit) VALUES(?,?,?,?,?,?,?,?,?)`, f.Owner, f.SpaceID, f.Root, f.Folder, f.FolderID, f.Token, f.Title, f.Expires, f.ByteLimit)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO file_requests(owner,space_id,root,folder,folder_id,token,title,expires,byte_limit,created_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`, f.Owner, f.SpaceID, f.Root, f.Folder, f.FolderID, f.Token, f.Title, f.Expires, f.ByteLimit, time.Now().UnixMilli())
 	if err == nil {
 		f.ID, err = res.LastInsertId()
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,8 +82,13 @@ func TestMySharesOwnerCapabilitiesAndPublicLifecycle(t *testing.T) {
 	s.serve("GET", mySharesRoute, "", nil, 0, 401)
 	s.serve("GET", mySharesRoute+"?view=unknown", "", nil, 1, 400)
 	list := s.shares("active", 1)
-	if len(list) != 2 || list[0].Token != download.Token || list[0].Path != "source.txt" || list[0].SpaceName != "test" || list[0].ItemCount != 1 || list[0].ByteCount != 4 ||
-		list[1].Token != request.Token || list[1].Path != "inbox" || list[1].SpaceName != "Inbox" || list[1].ByteLimit != 6 {
+	byKind := make(map[store.ShareKind]store.Share)
+	for _, item := range list {
+		byKind[item.Kind] = item
+	}
+	receivedRequest, receivedDownload := byKind[store.ShareRequest], byKind[store.ShareDownload]
+	if len(list) != 2 || receivedRequest.Token != request.Token || receivedRequest.Path != "inbox" || receivedRequest.SpaceName != "Inbox" || receivedRequest.ByteLimit != 6 ||
+		receivedDownload.Token != download.Token || receivedDownload.Path != "source.txt" || receivedDownload.SpaceName != "test" || receivedDownload.ItemCount != 1 || receivedDownload.ByteCount != 4 {
 		t.Fatal("owner list lacks metadata across spaces")
 	}
 	if list := s.shares("active", 2); len(list) != 1 || list[0].Token != other.Token {
@@ -99,18 +105,22 @@ func TestMySharesOwnerCapabilitiesAndPublicLifecycle(t *testing.T) {
 	requestAllowed = true
 
 	for _, route := range []string{downloadPath, requestPath} {
+		token := download.Token
+		if route == requestPath {
+			token = request.Token
+		}
 		for _, invalid := range []int64{time.Now().Unix(), time.Now().AddDate(0, 0, 366).Unix()} {
 			s.serve("PATCH", route, fmt.Sprintf(`{"expires":%d}`, invalid), nil, 1, 400)
 		}
 		for _, expires := range []int64{time.Now().Add(time.Hour).Unix(), time.Now().AddDate(0, 0, 2).Unix()} {
 			s.serve("PATCH", route, fmt.Sprintf(`{"expires":%d}`, expires), nil, 1, 204)
 			list := s.shares("active", 1)
-			item := list[0]
-			if route == requestPath {
-				item = list[1]
+			i := slices.IndexFunc(list, func(item store.Share) bool { return item.Token == token })
+			if i < 0 {
+				t.Fatalf("edited share missing: %s", route)
 			}
-			if item.Expires != expires {
-				t.Fatalf("edited expiry = %d, want %d", item.Expires, expires)
+			if list[i].Expires != expires {
+				t.Fatalf("edited expiry = %d, want %d", list[i].Expires, expires)
 			}
 		}
 	}
@@ -169,6 +179,26 @@ func TestMySharesOwnerCapabilitiesAndPublicLifecycle(t *testing.T) {
 	}
 }
 
+func TestMySharesOrdersAcrossShareKindsByCreationTime(t *testing.T) {
+	s := newShareFixture(t)
+	s.allowDrops()
+	if err := os.WriteFile(filepath.Join(s.files, "source.txt"), []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(s.files, "inbox"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := s.issue("source.txt", 1)
+	second := s.issue("source.txt", 1)
+	// Distinguish the request's timestamp from both downloads even on fast disks.
+	time.Sleep(time.Millisecond)
+	request := s.issueRequest(1, 1)
+	list := s.shares("active", 1)
+	if len(list) != 3 || list[0].Token != request.Token || list[1].Token != second.Token || list[2].Token != first.Token {
+		t.Fatalf("expected newest request first, got %+v", list)
+	}
+}
+
 func TestMySharesExpiryRetentionAndBundle(t *testing.T) {
 	s := newShareFixture(t)
 	s.allowDrops()
@@ -187,7 +217,8 @@ func TestMySharesExpiryRetentionAndBundle(t *testing.T) {
 	}
 	request := s.issueRequest(1, 1)
 	active := s.shares("active", 1)
-	if len(active) != 2 || active[0].Kind != store.ShareDownload || active[0].Name != "first.txt" || active[0].Path != "" || active[0].ItemCount != 2 || active[0].ByteCount != 6 {
+	i := slices.IndexFunc(active, func(item store.Share) bool { return item.Kind == store.ShareDownload })
+	if len(active) != 2 || i < 0 || active[i].Name != "first.txt" || active[i].Path != "" || active[i].ItemCount != 2 || active[i].ByteCount != 6 {
 		t.Fatalf("unexpected bundle summary %+v", active)
 	}
 	otherDownload := s.issue("first.txt", 2)

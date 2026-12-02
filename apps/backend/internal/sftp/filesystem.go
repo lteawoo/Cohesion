@@ -29,7 +29,7 @@ func (h *spaceHandlers) Fileread(req *pkgsftp.Request) (io.ReaderAt, error) {
 	}
 	defer e.Close()
 	if e.Name == "." {
-		return nil, os.ErrPermission
+		return nil, e.DenyAccess()
 	}
 	f, err := e.Open(os.O_RDONLY, 0)
 	if err != nil {
@@ -79,7 +79,7 @@ func (h *spaceHandlers) openWritable(req *pkgsftp.Request) (*writableFile, error
 	}
 	defer e.Close()
 	if e.Name == "." {
-		return nil, os.ErrPermission
+		return nil, e.DenyAccess()
 	}
 	pf := req.Pflags()
 	flags := os.O_WRONLY
@@ -89,7 +89,7 @@ func (h *spaceHandlers) openWritable(req *pkgsftp.Request) (*writableFile, error
 			return nil, err
 		}
 		if !allowed {
-			return nil, os.ErrPermission
+			return nil, e.DenyAccess()
 		}
 		flags = os.O_RDWR
 	}
@@ -181,7 +181,7 @@ func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 		}
 		return setAttributes(e, req, writer)
 	case "Link", "Symlink":
-		return os.ErrPermission
+		return e.DenyAccess()
 	default:
 		return pkgsftp.ErrSSHFxOpUnsupported
 	}
@@ -189,7 +189,7 @@ func (h *spaceHandlers) Filecmd(req *pkgsftp.Request) error {
 
 func setAttributes(e *protocolfs.Entry, req *pkgsftp.Request, writer *protocolfs.WriteFile) error {
 	if e.Name == "." {
-		return os.ErrPermission
+		return e.DenyAccess()
 	}
 	flags := req.AttrFlags()
 	// Ownership and access modes are managed by the host.
@@ -255,7 +255,7 @@ func (h *spaceHandlers) Filelist(req *pkgsftp.Request) (pkgsftp.ListerAt, error)
 		}
 		return &fileInfoLister{[]os.FileInfo{info}}, nil
 	case "Readlink":
-		return nil, os.ErrPermission
+		return nil, e.DenyAccess()
 	default:
 		return nil, pkgsftp.ErrSSHFxOpUnsupported
 	}

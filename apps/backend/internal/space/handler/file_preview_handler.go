@@ -135,7 +135,7 @@ func readPreview(file *os.File, info os.FileInfo) (string, string, io.ReadSeeker
 		return "", "", nil, tooLarge
 	}
 
-	mediaType := http.DetectContentType(header)
+	mediaType := sniffPreviewType(header)
 	switch mediaType {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
 		return "image", mediaType, io.NewSectionReader(file, 0, size), nil
@@ -168,6 +168,15 @@ func isPreviewText(data []byte) bool {
 	// A leading BOM masks markup signatures in DetectContentType. SVG markup
 	// has no signature there, so exclude its root tag explicitly.
 	probe := bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
-	return http.DetectContentType(probe) == previewTextMIME &&
+	return sniffPreviewType(probe) == previewTextMIME &&
 		!bytes.HasPrefix(bytes.ToLower(probe[:min(len(probe), 4)]), []byte("<svg"))
+}
+
+func sniffPreviewType(data []byte) string {
+	if bytes.HasPrefix(data, []byte("ID3")) {
+		// The MIME sniffer accepts the signature alone. The audio parser
+		// handles real tags before this fallback validates printable text.
+		return previewTextMIME
+	}
+	return http.DetectContentType(data)
 }

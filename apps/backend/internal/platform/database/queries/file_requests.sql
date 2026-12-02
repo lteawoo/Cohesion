@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS file_requests (
     byte_limit INTEGER NOT NULL CHECK(byte_limit > 0),
     received INTEGER NOT NULL DEFAULT 0,
     received_files INTEGER NOT NULL DEFAULT 0,
-    closed INTEGER NOT NULL DEFAULT 0
+    closed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS file_requests_folder ON file_requests(owner,space_id,folder);
 CREATE TABLE IF NOT EXISTS file_request_uploads (

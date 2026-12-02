@@ -3,6 +3,7 @@ package fsops
 import (
 	"errors"
 	"os"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -55,7 +56,10 @@ func renameEntry(src uintptr, from string, dst uintptr, to string, replace bool)
 func windowsError(err error) error {
 	var status windows.NTStatus
 	if errors.As(err, &status) {
-		return status.Errno()
+		err = status.Errno()
+	}
+	if errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) {
+		return syscall.EXDEV
 	}
 	return err
 }

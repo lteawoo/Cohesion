@@ -139,10 +139,33 @@ func (s *QuotaService) HasUploadStageWithin(directory string) bool {
 		return false
 	}
 	found := false
+	var directoryInfo os.FileInfo
+	var statErr error
+	checkedIdentity := false
 	s.uploadStages.Range(func(key, _ any) bool {
-		relative, err := filepath.Rel(absolute, key.(string))
-		found = err == nil && relative != "." && filepath.IsLocal(relative)
-		return !found
+		stage := key.(string)
+		relative, err := filepath.Rel(absolute, stage)
+		if err == nil && relative != "." && filepath.IsLocal(relative) {
+			found = true
+			return false
+		}
+		// Case variants can spell the same directory differently in Rel.
+		if !checkedIdentity {
+			directoryInfo, statErr = os.Stat(absolute)
+			checkedIdentity = true
+		}
+		if statErr == nil && directoryInfo.IsDir() {
+			for parent := filepath.Dir(stage); ; parent = filepath.Dir(parent) {
+				if info, err := os.Stat(parent); err == nil && os.SameFile(directoryInfo, info) {
+					found = true
+					return false
+				}
+				if filepath.Dir(parent) == parent {
+					break
+				}
+			}
+		}
+		return true
 	})
 	return found
 }

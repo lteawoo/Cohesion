@@ -216,14 +216,16 @@ var metadataAllowlistByAction = map[string]map[string]struct{}{
 	"my_shares.update":     {"shareId": {}, "kind": {}, "expires": {}},
 	"my_shares.close":      {"shareId": {}, "kind": {}},
 	"file.upload": {
+		"path":           {},
 		"filename":       {},
 		"size":           {},
 		"status":         {},
 		"conflictPolicy": {},
 	},
 	"file.rename": {
-		"path":    {},
-		"newName": {},
+		"path":            {},
+		"newName":         {},
+		"destinationPath": {},
 	},
 	"file.delete": {
 		"path":        {},
@@ -235,14 +237,19 @@ var metadataAllowlistByAction = map[string]map[string]struct{}{
 		"failed":    {},
 	},
 	"file.move": {
-		"sourceCount": {},
-		"succeeded":   {},
-		"failed":      {},
-		"skipped":     {},
-		"fromSpaceId": {},
-		"toSpaceId":   {},
+		"path":            {},
+		"destinationPath": {},
+		"sourceCount":     {},
+		"succeeded":       {},
+		"failed":          {},
+		"skipped":         {},
+		"fromSpaceId":     {},
+		"toSpaceId":       {},
 	},
+	"file.access": {"path": {}},
+	"file.trash":  {"path": {}},
 	"file.copy": {
+		"path":        {},
 		"sourceCount": {},
 		"succeeded":   {},
 		"failed":      {},
@@ -357,6 +364,7 @@ var commonMetadataAllowlist = map[string]struct{}{
 	"code":          {},
 	"status":        {},
 	"changedFields": {},
+	"protocol":      {},
 }
 
 func sanitizeMetadata(action string, metadata map[string]any) map[string]any {

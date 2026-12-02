@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"taeu.kr/cohesion/internal/account"
@@ -326,6 +327,137 @@ func TestMoveWithDestinationSwap_RestoresDestinationWhenMoveFails(t *testing.T) 
 	}
 	if len(backupMatches) != 0 {
 		t.Fatalf("unexpected backup artifacts remain: %v", backupMatches)
+	}
+}
+
+func TestMoveAcrossFilesystems(t *testing.T) {
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantFile := func(t *testing.T, path, expected string) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != expected {
+			t.Fatalf("read %s: %q, %v (want %q)", path, data, err, expected)
+		}
+	}
+	wantAbsent := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s should be absent: %v", path, err)
+		}
+	}
+	for _, tc := range []struct {
+		name, policy string
+		directory    bool
+		conflict     bool
+		symlink      bool
+	}{
+		{name: "regular file"},
+		{name: "nested directory", directory: true},
+		{name: "overwrite file", policy: "overwrite"},
+		{name: "overwrite nonempty directory", policy: "overwrite", directory: true},
+		{name: "concurrent destination conflict", conflict: true},
+		{name: "failed copy preserves overwrite target", policy: "overwrite", directory: true, symlink: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, src, dst := newTransferQuotaSpaces(t)
+			relative := "entry"
+			if tc.directory {
+				relative = filepath.Join("entry", "nested", "file")
+			}
+			srcFile := filepath.Join(src, relative)
+			check(t, os.MkdirAll(filepath.Dir(srcFile), 0755))
+			check(t, os.WriteFile(srcFile, []byte("new"), 0640))
+			oldFile := filepath.Join(dst, "entry")
+			if tc.policy == "overwrite" {
+				if tc.directory {
+					check(t, os.Mkdir(oldFile, 0755))
+					oldFile = filepath.Join(oldFile, "old")
+				}
+				check(t, os.WriteFile(oldFile, []byte("old"), 0600))
+			}
+			if tc.symlink {
+				if err := os.Symlink("nested/file", filepath.Join(src, "entry", "link")); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			}
+			attempts := 0
+			h.moveRename = func(_ *os.Root, from string, destination *os.Root, to string, replace bool) error {
+				attempts++
+				if from != "entry" || to != from || replace != (tc.policy == "overwrite") {
+					t.Fatalf("unexpected move attempt: %q to %q, replace=%v", from, to, replace)
+				}
+				if tc.conflict {
+					file, err := destination.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+					check(t, err)
+					_, err = file.WriteString("old")
+					check(t, err)
+					check(t, file.Close())
+				}
+				return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+			}
+			result := quotaTransfer(t, h, "move", 2, "", tc.policy, "entry")
+			if attempts != 1 {
+				t.Fatalf("expected native move attempt, got %d", attempts)
+			}
+			if tc.conflict || tc.symlink {
+				if len(result.Failed) != 1 || len(result.Succeeded) != 0 {
+					t.Fatalf("expected failed move: %+v", result)
+				}
+				if tc.conflict && result.Failed[0].Code != fileConflictCodeDestinationExists {
+					t.Fatalf("expected destination conflict: %+v", result)
+				}
+				wantFile(t, srcFile, "new")
+				wantFile(t, oldFile, "old")
+				if tc.directory {
+					wantAbsent(t, filepath.Join(dst, relative))
+				}
+			} else {
+				if len(result.Succeeded) != 1 || len(result.Failed) != 0 {
+					t.Fatalf("expected successful move: %+v", result)
+				}
+				wantFile(t, filepath.Join(dst, relative), "new")
+				wantAbsent(t, filepath.Join(src, "entry"))
+				if tc.directory && tc.policy == "overwrite" {
+					wantAbsent(t, oldFile)
+				}
+			}
+			entries, err := os.ReadDir(dst)
+			check(t, err)
+			if len(entries) != 1 || entries[0].Name() != "entry" {
+				t.Fatalf("destination stage or backup remains: %v", entries)
+			}
+		})
+	}
+}
+
+func TestCrossDeviceMoveReportsPublishedDestinationWhenSourceRemovalFails(t *testing.T) {
+	h, src, dst := newTransferQuotaSpaces(t)
+	srcFile := filepath.Join(src, "entry")
+	if err := os.WriteFile(srcFile, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(src, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(src, 0700) })
+	if err := os.WriteFile(filepath.Join(src, "permission-probe"), nil, 0600); !errors.Is(err, os.ErrPermission) {
+		t.Skip("current user or filesystem permits writes to a read-only directory")
+	}
+	h.moveRename = func(*os.Root, string, *os.Root, string, bool) error { return syscall.EXDEV }
+	result := quotaTransfer(t, h, "move", 2, "", "", "entry")
+	if len(result.Failed) != 1 || result.Failed[0].Reason != errMoveSourceRetained.Error() || len(result.Succeeded) != 0 {
+		t.Fatalf("expected partial move to be reported: %+v", result)
+	}
+	for _, file := range []string{srcFile, filepath.Join(dst, "entry")} {
+		data, err := os.ReadFile(file)
+		if err != nil || string(data) != "data" {
+			t.Fatalf("read %s: %q, %v", file, data, err)
+		}
 	}
 }
 

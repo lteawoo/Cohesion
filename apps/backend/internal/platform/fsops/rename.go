@@ -1,10 +1,12 @@
 package fsops
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 // RenameNoReplace atomically renames a single entry between open directory handles.
@@ -14,6 +16,10 @@ func RenameNoReplace(sourceDir *os.File, sourceName string, destinationDir *os.F
 
 // RenameRootNoReplace moves an entry between pinned roots without overwriting.
 func RenameRootNoReplace(sourceDir *os.Root, sourceName string, destinationDir *os.Root, destinationName string) error {
+	return RenameRootEntry(sourceDir, sourceName, destinationDir, destinationName, false)
+}
+
+func RenameRootEntry(sourceDir *os.Root, sourceName string, destinationDir *os.Root, destinationName string, replace bool) error {
 	source, err := sourceDir.Open(".")
 	if err != nil {
 		return err
@@ -24,8 +30,10 @@ func RenameRootNoReplace(sourceDir *os.Root, sourceName string, destinationDir *
 		return err
 	}
 	defer destination.Close()
-	return RenameNoReplace(source, sourceName, destination, destinationName)
+	return rename(source, sourceName, destination, destinationName, replace)
 }
+
+func IsCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func RenameReplace(sourceDir *os.File, sourceName string, destinationDir *os.File, destinationName string) error {
 	return rename(sourceDir, sourceName, destinationDir, destinationName, true)

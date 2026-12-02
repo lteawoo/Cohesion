@@ -22,6 +22,7 @@ import (
 	"github.com/rs/zerolog/log"
 	xssh "golang.org/x/crypto/ssh"
 	"taeu.kr/cohesion/internal/account"
+	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
@@ -40,6 +41,7 @@ type Service struct {
 	Index             protocolfs.Index
 	Writes            *protocolfs.Writes
 	Trash             *space.TrashService
+	AuditRecorder     audit.Recorder
 	spaceService      *space.Service
 	accountService    *account.Service
 	server            *gliderssh.Server
@@ -160,6 +162,7 @@ func (s *Service) Port() int {
 
 func (s *Service) passwordHandler(ctx gliderssh.Context, password string) bool {
 	authed, err := s.accountService.Authenticate(context.Background(), ctx.User(), password)
+	protocolfs.Audit{Recorder: s.AuditRecorder, Protocol: "sftp"}.Authentication(ctx.User(), authed, err)
 	if err != nil {
 		log.Warn().Err(err).Str("user", ctx.User()).Msg("[SFTP] authentication failed")
 		return false
@@ -171,7 +174,13 @@ func (s *Service) passwordHandler(ctx gliderssh.Context, password string) bool {
 }
 
 func (s *Service) handleSFTPSubsystem(session gliderssh.Session) {
-	handlers := &spaceHandlers{Spaces: protocolfs.Spaces{Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes, Trash: s.Trash}, username: session.User()}
+	handlers := &spaceHandlers{
+		Spaces: protocolfs.Spaces{
+			Service: s.spaceService, Accounts: s.accountService, Index: s.Index, Writes: s.Writes, Trash: s.Trash,
+			Audit: protocolfs.Audit{Recorder: s.AuditRecorder, Protocol: "sftp"},
+		},
+		username: session.User(),
+	}
 	requestServer := pkgsftp.NewRequestServer(session, pkgsftp.Handlers{
 		FileGet:  handlers,
 		FilePut:  handlers,

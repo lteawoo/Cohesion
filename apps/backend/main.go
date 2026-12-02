@@ -310,6 +310,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	protocolWrites := transfers.ProtocolWrites()
 	webDavService.SetWrites(protocolWrites)
 	webDavService.SetTrash(trashService)
+	webDavService.SetAuditRecorder(auditService)
 	webDavHandler := webdavHandler.NewHandler(webDavService, accountService)
 	serverConfig := config.Snapshot().Server
 	ftpService := ftp.NewService(spaceService, accountService, serverConfig.FtpEnabled, serverConfig.FtpPort)
@@ -320,6 +321,8 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	sftpService.Writes = protocolWrites
 	ftpService.Trash = trashService
 	sftpService.Trash = trashService
+	ftpService.AuditRecorder = auditService
+	sftpService.AuditRecorder = auditService
 	statusHandler := status.NewHandler(db, spaceService, serverConfig)
 	configHandler := config.NewHandler()
 	systemHandler := system.NewHandler(restartChan, shutdownChan, system.Meta{

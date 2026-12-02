@@ -23,6 +23,7 @@ import (
 	sshclient "golang.org/x/crypto/ssh"
 	"taeu.kr/cohesion/internal/account"
 	accountstore "taeu.kr/cohesion/internal/account/store"
+	auditlog "taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/config"
 	ftpserver "taeu.kr/cohesion/internal/ftp"
 	"taeu.kr/cohesion/internal/platform/database"
@@ -391,6 +392,15 @@ func TestProtocolClients(t *testing.T) {
 			}
 		}
 	})
+	t.Run("WebDAV_copy", func(t *testing.T) {
+		headers := map[string]string{"Destination": h.URL + "/dav/Visible/copied.txt"}
+		if code, _, _ := req(t, "COPY", "/dav/Visible/seed.txt", "writer", password, "", headers); code != 201 {
+			t.Fatalf("COPY returned %d", code)
+		}
+		if code, body, _ := req(t, "GET", "/dav/Visible/copied.txt", "writer", password, "", nil); code != 200 || body != "seed" {
+			t.Fatalf("copied destination: %d %q", code, body)
+		}
+	})
 	t.Run("WebDAV_replace_nonempty_collection", func(t *testing.T) {
 		for name, child := range map[string]string{"collection-src": "new", "collection-dst": "old"} {
 			base := "/dav/Visible/" + name
@@ -537,6 +547,63 @@ func TestProtocolClients(t *testing.T) {
 			t.Error(err)
 		} else {
 			c.Close()
+		}
+	})
+	t.Run("audit", func(t *testing.T) {
+		check(audit.Close(ctx))
+		type eventKey struct {
+			protocol, action, actor, path, destination string
+			result                                     auditlog.Result
+		}
+		seen := make(map[eventKey]bool)
+		check(audit.Export(ctx, auditlog.ListFilter{}, func(event *auditlog.Log) error {
+			protocol, _ := event.Metadata["protocol"].(string)
+			if protocol == "" {
+				return nil
+			}
+			encoded, err := json.Marshal(event)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(encoded), password) || strings.Contains(string(encoded), "bad-password") {
+				t.Error("a password was persisted in a protocol audit event")
+			}
+			path, _ := event.Metadata["path"].(string)
+			destination, _ := event.Metadata["destinationPath"].(string)
+			if event.Action == "protocol.auth" {
+				if event.Target != protocol || event.SpaceID != nil {
+					t.Errorf("unexpected authentication audit event: %+v", event)
+				}
+			} else if path != event.Target || event.SpaceID == nil {
+				t.Errorf("file audit event lacks a relative path or space: %+v", event)
+			}
+			if event.SpaceID != nil && *event.SpaceID == visible.ID || event.Action == "protocol.auth" {
+				seen[eventKey{protocol, event.Action, event.Actor, path, destination, event.Result}] = true
+			}
+			return nil
+		}))
+		for protocol, prefix := range map[string]string{"ftp": "ftp", "sftp": "sftp", "webdav": "dav"} {
+			for _, expected := range []eventKey{
+				{protocol, "protocol.auth", "writer", "", "", auditlog.ResultSuccess},
+				{protocol, "protocol.auth", "reader", "", "", auditlog.ResultFailure},
+				{protocol, "file.upload", "writer", prefix + ".txt", "", auditlog.ResultSuccess},
+				{protocol, "file.mkdir", "writer", prefix + "dir", "", auditlog.ResultSuccess},
+				{protocol, "file.move", "writer", prefix + ".txt", prefix + "dir/moved.txt", auditlog.ResultSuccess},
+				{protocol, "file.trash", "writer", prefix + "dir/moved.txt", "", auditlog.ResultSuccess},
+				{protocol, "file.access", "outsider", "seed.txt", "", auditlog.ResultDenied},
+			} {
+				if !seen[expected] {
+					t.Errorf("missing protocol audit event %+v", expected)
+				}
+			}
+		}
+		for _, expected := range []eventKey{
+			{"webdav", "protocol.auth", "unknown", "", "", auditlog.ResultDenied},
+			{"webdav", "file.copy", "writer", "copied.txt", "", auditlog.ResultSuccess},
+		} {
+			if !seen[expected] {
+				t.Errorf("missing protocol audit event %+v", expected)
+			}
 		}
 	})
 }

@@ -528,7 +528,12 @@ func recoverPrevious(stage, parent *os.Root) error {
 }
 
 // OpenWrite stages the existing bytes when an upload edits them in place.
-func (e *Entry) OpenWrite(ctx context.Context, flags int, mode os.FileMode) (*WriteFile, error) {
+func (e *Entry) OpenWrite(ctx context.Context, flags int, mode os.FileMode) (_ *WriteFile, result error) {
+	defer func() {
+		if result != nil {
+			e.record("file.upload", result)
+		}
+	}()
 	stage, err := e.Stage(ctx)
 	if err != nil {
 		return nil, err
