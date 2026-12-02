@@ -49,7 +49,7 @@ export default function VideoControls({ player, source }: {
   const silent = muted || volume === 0;
   const muteLabel = t(silent ? 'filePreview.unmuteVideo' : 'filePreview.muteVideo');
   return <>
-    <button type="button" title={playbackLabel} aria-label={playbackLabel} onClick={() => {
+    <button className="video-play" type="button" title={playbackLabel} aria-label={playbackLabel} onClick={() => {
       const el = video();
       if (el?.paused) void el.play().catch(() => {});
       else el?.pause();
@@ -61,7 +61,7 @@ export default function VideoControls({ player, source }: {
         const el = video();
         if (el) el.currentTime = Number(event.target.value);
       }} />
-    <button type="button" title={muteLabel} aria-label={muteLabel} onClick={() => {
+    <button className="video-mute" type="button" title={muteLabel} aria-label={muteLabel} onClick={() => {
       const el = video();
       if (!el) return;
       if (el.volume === 0) el.volume = 1;

@@ -97,7 +97,7 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   return loaded?.fileKey === fileKey ? loaded.preview : { kind: 'loading' };
 }
 
-function FilePreviewContent({ preview, fileName, fileNameId }: { preview: LoadedPreview; fileName: string; fileNameId: string }) {
+function FilePreviewContent({ preview, fileName, fileNameId, mobile }: { mobile: boolean; preview: LoadedPreview; fileName: string; fileNameId: string }) {
   const { t } = useTranslation();
   const [imageFailed, setImageFailed] = useState(false);
   let content;
@@ -119,7 +119,7 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Loaded
       break;
     case 'audio':
     case 'video':
-      content = <MediaPreview {...preview} />;
+      content = <MediaPreview {...preview} mobile={mobile} />;
       break;
     default:
       content = <p className="file-preview-status" role="status">{t(`filePreview.${preview.kind}`)}</p>;
@@ -229,6 +229,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
         )}
       </header>
       <FilePreviewContent
+        mobile={mobile}
         key={fileKey}
         preview={preview}
         fileName={file.name}

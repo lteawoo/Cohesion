@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listSubtitles, readSubtitles, type SubtitleFile, type SubtitleTrack } from './subtitles';
 
-export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages: boolean) {
+export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages: boolean, shortcut: boolean) {
   const { t, i18n } = useTranslation();
   const [files, setFiles] = useState<SubtitleFile[]>([]);
   const [path, setPath] = useState('');
@@ -64,8 +64,8 @@ export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages
   };
   const controls = files.length > 0 && (
     <div className="subtitle-controls">
-      <label>{t('filePreview.subtitles')}{' '}
-        <select value={path ? JSON.stringify([path, index]) : ''} onChange={event => {
+      <label>{shortcut ? <span className="caption-icon" aria-hidden="true">CC</span> : t('filePreview.subtitles')}{' '}
+        <select aria-label={t('filePreview.subtitles')} title={t('filePreview.subtitles')} value={path ? JSON.stringify([path, index]) : ''} onChange={event => {
           const [nextPath, nextIndex]: [string, number] = event.target.value ? JSON.parse(event.target.value) : ['', 0];
           if (nextPath !== path) setLoaded(undefined);
           setPath(nextPath);
@@ -88,6 +88,7 @@ export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages
   );
   return {
     controls: listFailed ? <span role="status">{t('filePreview.subtitleListError')}</span> : controls,
+    trackKey: current?.src,
     track: current && <track key={current.src} kind="subtitles" default src={current.src}
       srcLang={current.language || 'und'} label={name(current.language, current.label)}
       onLoad={event => { event.currentTarget.track.mode = 'showing'; }} />,

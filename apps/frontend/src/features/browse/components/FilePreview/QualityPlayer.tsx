@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
+import { useMobileVideoOverlay } from './useMobileVideoOverlay';
+import { useSubtitleClearance } from './useSubtitleClearance';
 import VideoControls from './VideoControls';
 import PlayerSettings from './PlayerSettings';
 import { useVideoSubtitles } from './useVideoSubtitles';
@@ -105,7 +107,7 @@ function StreamPlayer({
   );
 }
 
-export default function QualityPlayer(props: PlayablePreview) {
+export default function QualityPlayer(props: PlayablePreview & { mobile: boolean }) {
   const { kind, url, onStatus, profile } = props;
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -115,7 +117,8 @@ export default function QualityPlayer(props: PlayablePreview) {
     setMenuOpen(open);
     if (open) setInspectLanguages(true);
   }, []);
-  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined, inspectLanguages);
+  const mobile = props.mobile && kind === 'video';
+  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined, inspectLanguages || mobile, mobile);
   const container = useRef<HTMLDivElement>(null);
   const dismissingSettings = useRef(false);
   const [info, setInfo] = useState(profile);
@@ -128,6 +131,8 @@ export default function QualityPlayer(props: PlayablePreview) {
       return 'original';
     return profile.qualities.find((q) => q <= 1080) ?? profile.qualities[0] ?? 'original';
   });
+  const visible = useMobileVideoOverlay(container, mobile, menuOpen, quality);
+  useSubtitleClearance(container, mobile && visible, subtitles.trackKey, quality);
   const [originalFailed, setOriginalFailed] = useState(false);
   const [start, setStart] = useState<Position>({ seconds: 0, playing: false });
   useEffect(() => {
@@ -166,12 +171,13 @@ export default function QualityPlayer(props: PlayablePreview) {
   const player = (
     <div
       ref={container}
-      className="media-quality-player"
+      className={mobile ? "media-quality-player mobile-video" : "media-quality-player"}
+      data-controls-visible={visible}
       onPointerDownCapture={event => {
         dismissingSettings.current = event.button === 0 && menuOpen;
       }}
       onClick={event => {
-        if (!(event.target instanceof HTMLVideoElement) || menuOpen || dismissingSettings.current) return;
+        if (mobile || !(event.target instanceof HTMLVideoElement) || menuOpen || dismissingSettings.current) return;
         if (event.target.paused) void event.target.play().catch(() => {});
         else event.target.pause();
       }}
@@ -213,6 +219,7 @@ export default function QualityPlayer(props: PlayablePreview) {
       {kind === 'video' && (
         <div className="video-controls">
           <VideoControls player={container} source={quality} />
+          {mobile && subtitles.controls}
           <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
             {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
               <label>
@@ -236,7 +243,7 @@ export default function QualityPlayer(props: PlayablePreview) {
                 </select>
               </label>
             )}
-            {subtitles.controls}
+            {!mobile && subtitles.controls}
             <label>{t('filePreview.playbackSpeed')}
               <select value={speed} onChange={event => {
                 const rate = Number(event.target.value);
