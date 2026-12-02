@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
+import PlayerSettings from './PlayerSettings';
 import { useVideoSubtitles } from './useVideoSubtitles';
 import type Hls from 'hls.js';
 import { getPlaybackInfo, playbackUrl } from '@/api/playback';
@@ -93,6 +94,7 @@ function StreamPlayer({
       <Element
         ref={ref}
         controls
+        controlsList={kind === 'video' ? 'nofullscreen noplaybackrate' : undefined}
         playsInline
         preload="auto"
         onCanPlay={() => setPreparing(false)}
@@ -105,7 +107,14 @@ function StreamPlayer({
 export default function QualityPlayer(props: PlayablePreview) {
   const { kind, url, onStatus, profile } = props;
   const { t } = useTranslation();
-  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [inspectLanguages, setInspectLanguages] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const setSettingsOpen = useCallback((open: boolean) => {
+    setMenuOpen(open);
+    if (open) setInspectLanguages(true);
+  }, []);
+  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined, inspectLanguages);
   const container = useRef<HTMLDivElement>(null);
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
@@ -156,36 +165,19 @@ export default function QualityPlayer(props: PlayablePreview) {
     <div
       ref={container}
       className="media-quality-player"
+      onContextMenu={event => {
+        if (kind !== 'video' || !(event.target instanceof HTMLVideoElement)) return;
+        event.preventDefault();
+        setSettingsOpen(true);
+      }}
       onLoadedMetadata={(event) => {
-        if (quality !== 'original') return;
         const el = event.target as HTMLMediaElement;
+        if (kind === 'video') el.playbackRate = speed;
+        if (quality !== 'original') return;
         if (start.seconds > 0) el.currentTime = start.seconds;
         if (start.playing) void el.play().catch(() => {});
       }}
     >
-      {kind === 'video' && info && (
-        <label>
-          {t('filePreview.quality')}{' '}
-          <select
-            value={quality}
-            onChange={(event) =>
-              choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
-            }
-          >
-            <option value="original" disabled={!original}>
-              {t('filePreview.original')} ({info.edge}p){!original && ' · ' + t('filePreview.incompatible')}
-            </option>
-            {info.qualities
-              .filter((q) => !original || q < info.edge)
-              .map((q) => (
-                <option key={q} value={q}>
-                  {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
-                </option>
-              ))}
-          </select>
-        </label>
-      )}
-      {subtitles.controls}
       {quality === 'original' ? (
         <NativeMediaPreview
           {...props}
@@ -204,6 +196,43 @@ export default function QualityPlayer(props: PlayablePreview) {
             >{subtitles.track}</StreamPlayer>
           </div>
         )
+      )}
+      {kind === 'video' && (
+        <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
+          {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
+            <label>
+              {t('filePreview.quality')}{' '}
+              <select
+                value={quality}
+                onChange={(event) =>
+                  choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
+                }
+              >
+                {original && <option value="original">
+                  {t('filePreview.original')} ({info.edge}p)
+                </option>}
+                {info.qualities
+                  .filter((q) => !original || q < info.edge)
+                  .map((q) => (
+                    <option key={q} value={q}>
+                      {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {subtitles.controls}
+          <label>{t('filePreview.playbackSpeed')}
+            <select value={speed} onChange={event => {
+              const rate = Number(event.target.value);
+              const media = container.current?.querySelector('video');
+              if (media) media.playbackRate = rate;
+              setSpeed(rate);
+            }}>
+              {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+            </select>
+          </label>
+        </PlayerSettings>
       )}
     </div>
   );

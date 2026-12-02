@@ -166,7 +166,7 @@ export function NativeMediaPreview({ kind, url, onStatus, children }: PlayablePr
         ref={attachMedia}
         aria-label={t(kind === 'audio' ? 'filePreview.audioPlayer' : 'filePreview.videoPlayer')}
         controls
-        controlsList="nodownload"
+        controlsList={kind === 'video' ? 'nodownload nofullscreen noplaybackrate' : 'nodownload'}
         playsInline={kind === 'video' ? true : undefined}
         preload="metadata"
       >{children}</Player>
