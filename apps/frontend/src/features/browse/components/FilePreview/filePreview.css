@@ -168,31 +168,53 @@
   gap: 8px;
 }
 
-.media-quality-player:has(.player-actions) {
+.video-stage {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+.video-stage .media-quality-player {
+  --video-aspect: 1.777778;
   position: relative;
   gap: 0;
+  width: min(100cqw, calc((100cqh - 44px) * var(--video-aspect)));
+  min-width: min(100cqw, 320px);
+  height: min(100cqh, calc(100cqw / var(--video-aspect) + 44px));
   background: #000;
 }
 
-.media-quality-player.player-expanded {
+.video-stage:has(.player-expanded) {
   position: fixed;
   inset: 0;
   z-index: 1050;
+}
+
+.video-stage .media-quality-player:is(.player-expanded, :fullscreen) {
   width: 100%;
   height: 100%;
 }
 
-.player-actions {
+.video-controls, .player-actions {
   display: flex;
-  justify-content: flex-end;
-  padding: 0 8px;
-  background: #151515;
-  color: #fff;
+  align-items: center;
 }
 
-.player-actions > button {
+.video-controls {
+  flex: none;
+  box-sizing: border-box;
+  padding-inline: 4px;
+  width: 100%;
+  background: #101010;
+  color: #fff;
+  accent-color: #fff;
+}
+
+.video-controls button {
   display: grid;
   place-items: center;
+  flex: none;
   width: 44px;
   height: 44px;
   font-size: 18px;
@@ -202,10 +224,34 @@
   cursor: pointer;
 }
 
-.player-actions > button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+.video-controls button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: #383838;
 }
 
+.video-controls input[type="range"] {
+  height: 32px;
+  margin: 0 4px;
+  cursor: pointer;
+}
+
+.video-timeline {
+  flex: 1;
+  width: 0;
+  min-width: 20px;
+}
+
+.video-volume { width: 60px; }
+
+.video-time {
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 440px) {
+  .video-time span { display: none; }
+  .video-volume { width: 40px; }
+}
 .player-settings {
   position: absolute;
   z-index: 1;

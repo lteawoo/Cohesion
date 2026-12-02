@@ -117,7 +117,9 @@ it('uses native controls without autoplay and stops old media on file navigation
   const video = await view.findByLabelText('filePreview.videoPlayer') as HTMLVideoElement;
   expect(video.tagName).toBe('VIDEO');
   expect(video.getAttribute('src')).toBe(videoUrl);
-  expect(video.controls).toBe(true);
+  expect(video.controls).toBe(false);
+  expect(view.getByRole('button', { name: 'filePreview.playVideo' })).toBeTruthy();
+  expect(view.getByRole('slider', { name: 'filePreview.seekVideo' })).toBeTruthy();
   expect(video.autoplay).toBe(false);
   expect(video.playsInline).toBe(true);
   expect(video.preload).toBe('metadata');

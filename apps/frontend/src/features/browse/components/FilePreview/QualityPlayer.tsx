@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
+import VideoControls from './VideoControls';
 import PlayerSettings from './PlayerSettings';
 import { useVideoSubtitles } from './useVideoSubtitles';
 import type Hls from 'hls.js';
@@ -93,7 +94,7 @@ function StreamPlayer({
       {preparing && <span role="status">{t('filePreview.streamPreparing')}</span>}
       <Element
         ref={ref}
-        controls
+        controls={kind === 'audio'}
         controlsList={kind === 'video' ? 'nofullscreen noplaybackrate' : undefined}
         playsInline
         preload="auto"
@@ -116,6 +117,7 @@ export default function QualityPlayer(props: PlayablePreview) {
   }, []);
   const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined, inspectLanguages);
   const container = useRef<HTMLDivElement>(null);
+  const dismissingSettings = useRef(false);
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
   useEffect(() => {
@@ -161,10 +163,18 @@ export default function QualityPlayer(props: PlayablePreview) {
     (!profile || !!(profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)));
   if (profile && !original && !profile.qualities.length)
     return <p role="status">{t('filePreview.toolsUnavailable')}</p>;
-  return (
+  const player = (
     <div
       ref={container}
       className="media-quality-player"
+      onPointerDownCapture={event => {
+        dismissingSettings.current = event.button === 0 && menuOpen;
+      }}
+      onClick={event => {
+        if (!(event.target instanceof HTMLVideoElement) || menuOpen || dismissingSettings.current) return;
+        if (event.target.paused) void event.target.play().catch(() => {});
+        else event.target.pause();
+      }}
       onContextMenu={event => {
         if (kind !== 'video' || !(event.target instanceof HTMLVideoElement)) return;
         event.preventDefault();
@@ -172,7 +182,10 @@ export default function QualityPlayer(props: PlayablePreview) {
       }}
       onLoadedMetadata={(event) => {
         const el = event.target as HTMLMediaElement;
-        if (kind === 'video') el.playbackRate = speed;
+        if (el instanceof HTMLVideoElement) {
+          el.playbackRate = speed;
+          if (el.videoHeight) container.current?.style.setProperty('--video-aspect', String(el.videoWidth / el.videoHeight));
+        }
         if (quality !== 'original') return;
         if (start.seconds > 0) el.currentTime = start.seconds;
         if (start.playing) void el.play().catch(() => {});
@@ -198,42 +211,46 @@ export default function QualityPlayer(props: PlayablePreview) {
         )
       )}
       {kind === 'video' && (
-        <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
-          {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
-            <label>
-              {t('filePreview.quality')}{' '}
-              <select
-                value={quality}
-                onChange={(event) =>
-                  choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
-                }
-              >
-                {original && <option value="original">
-                  {t('filePreview.original')} ({info.edge}p)
-                </option>}
-                {info.qualities
-                  .filter((q) => !original || q < info.edge)
-                  .map((q) => (
-                    <option key={q} value={q}>
-                      {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
-                    </option>
-                  ))}
+        <div className="video-controls">
+          <VideoControls player={container} source={quality} />
+          <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
+            {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
+              <label>
+                {t('filePreview.quality')}{' '}
+                <select
+                  value={quality}
+                  onChange={(event) =>
+                    choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
+                  }
+                >
+                  {original && <option value="original">
+                    {t('filePreview.original')} ({info.edge}p)
+                  </option>}
+                  {info.qualities
+                    .filter((q) => !original || q < info.edge)
+                    .map((q) => (
+                      <option key={q} value={q}>
+                        {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {subtitles.controls}
+            <label>{t('filePreview.playbackSpeed')}
+              <select value={speed} onChange={event => {
+                const rate = Number(event.target.value);
+                const media = container.current?.querySelector('video');
+                if (media) media.playbackRate = rate;
+                setSpeed(rate);
+              }}>
+                {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
               </select>
             </label>
-          )}
-          {subtitles.controls}
-          <label>{t('filePreview.playbackSpeed')}
-            <select value={speed} onChange={event => {
-              const rate = Number(event.target.value);
-              const media = container.current?.querySelector('video');
-              if (media) media.playbackRate = rate;
-              setSpeed(rate);
-            }}>
-              {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
-            </select>
-          </label>
-        </PlayerSettings>
+          </PlayerSettings>
+        </div>
       )}
     </div>
   );
+  return kind === 'video' ? <div className="video-stage">{player}</div> : player;
 }

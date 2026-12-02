@@ -38,8 +38,8 @@ export default function PlayerSettings({ player, open, setOpen, children }: Prop
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !actions.current?.contains(event.target)) setOpen(false);
     };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
   }, [open, setOpen]);
 
   useEffect(() => {

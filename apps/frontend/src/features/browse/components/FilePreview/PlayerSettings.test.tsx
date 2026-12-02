@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import PlayerSettings from './PlayerSettings';
@@ -19,14 +19,14 @@ function Player() {
 
 it('focuses the first setting and returns focus on Escape; outside click dismisses it', async () => {
   const user = userEvent.setup();
-  render(<Player />);
-  const trigger = screen.getByRole('button', { name: 'filePreview.playerSettings' });
+  const view = render(<Player />);
+  const trigger = view.getByRole('button', { name: 'filePreview.playerSettings' });
   await user.click(trigger);
-  expect(document.activeElement).toBe(screen.getByRole('combobox'));
+  expect(document.activeElement).toBe(view.getByRole('combobox'));
   await user.keyboard('{Escape}');
-  expect(screen.queryByRole('group')).toBeNull();
+  expect(view.queryByRole('group')).toBeNull();
   expect(document.activeElement).toBe(trigger);
   await user.click(trigger);
-  await user.click(screen.getByText('Outside'));
-  expect(screen.queryByRole('group')).toBeNull();
+  await user.click(view.getByText('Outside'));
+  expect(view.queryByRole('group')).toBeNull();
 });
