@@ -31,22 +31,11 @@ type updaterArgs struct {
 	launchMode  system.LaunchMode
 }
 
-func openRootLogFile(targetPath, fileName string) (*os.File, string, error) {
-	targetDir := filepath.Dir(filepath.Clean(targetPath))
+func resolveLogDir(targetPath string) string {
 	if root := strings.TrimSpace(os.Getenv(system.RuntimeRootDirEnv)); root != "" {
-		targetDir = root
+		return filepath.Join(root, "logs")
 	}
-	logsDir := filepath.Join(targetDir, "logs")
-	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		return nil, "", err
-	}
-
-	logPath := filepath.Join(logsDir, fileName)
-	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return nil, "", err
-	}
-	return logFile, logPath, nil
+	return filepath.Join(filepath.Dir(filepath.Clean(targetPath)), "logs")
 }
 
 func main() {
@@ -57,7 +46,9 @@ func main() {
 	}
 
 	logger := newUpdaterLogger(logging.NewMirroredWriter(io.Discard, os.Stderr))
-	logFile, updaterLogPath, logErr := openRootLogFile(args.target, "updater.log")
+	logDir := resolveLogDir(args.target)
+	updaterLogPath := filepath.Join(logDir, "updater.log")
+	logFile, logErr := openAppLogFile(updaterLogPath)
 	if logErr != nil {
 		logging.Event(logger.Error(), logging.ComponentUpdater, "error.updater.log_sink_init_failed").
 			Err(logErr).
@@ -71,11 +62,7 @@ func main() {
 			Msg("service log sink ready")
 	}
 
-	logDir := filepath.Dir(updaterLogPath)
-	if updaterLogPath == "" {
-		logDir = filepath.Join(filepath.Dir(args.target), "logs")
-	}
-	appLogPath := filepath.Join(logDir, "restart-console.log")
+	appLogPath := filepath.Join(logDir, "app.log")
 	logging.Event(logger.Info(), logging.ComponentUpdater, logging.EventBootStart).
 		Int("pid", args.pid).
 		Str("target", args.target).
@@ -150,23 +137,33 @@ func parseFlags() (updaterArgs, error) {
 }
 
 func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
+	statusStore := system.NewStatusStore()
 	if args.cleanupDir != "" {
 		defer os.RemoveAll(args.cleanupDir)
 	}
 
-	statusStore := system.NewStatusStore()
-	appArgs, err := readAppArgs(args.argsFile)
-	if err != nil {
-		_, _ = statusStore.MarkUpdateFailed(err)
-		return err
+	appArgs, argsErr := readAppArgs(args.argsFile)
+	if argsErr != nil {
+		argsErr = fmt.Errorf("read application arguments: %w", argsErr)
+		markUpdateFailed(statusStore, logger, argsErr)
 	}
 	if err := waitForProcessExit(args.pid, 90*time.Second); err != nil {
-		_, _ = statusStore.MarkUpdateFailed(err)
-		return err
+		cause := errors.Join(argsErr, err)
+		if waitForProcessExit(args.pid, 0) == nil {
+			return recoverPrevious(args, appArgs, appLogPath, logger, statusStore, cause)
+		}
+		return markUpdateFailed(statusStore, logger, cause)
+	}
+	if argsErr != nil {
+		// The server can start with its inherited environment and working directory.
+		return recoverPrevious(args, nil, appLogPath, logger, statusStore, argsErr)
 	}
 
 	backupPath, err := replaceWithRetry(args.target, args.replacement, 30*time.Second)
 	if err != nil {
+		if backupPath == "" {
+			return recoverPrevious(args, appArgs, appLogPath, logger, statusStore, err)
+		}
 		return rollbackAndRestartPrevious(args, backupPath, appArgs, appLogPath, logger, statusStore, err)
 	}
 	process, processExitCh, err := restartApplication(args.target, args.workdir, appArgs, appLogPath, args.launchMode, logger)
@@ -192,12 +189,13 @@ func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
 			Msg("replacement app failed verification")
 		if process != nil && process.Process != nil {
 			_ = process.Process.Kill()
-			<-processExitCh
-		}
-		if _, statusErr := statusStore.MarkUpdateRollingBack(err); statusErr != nil {
-			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.rollback_status_persist_failed").
-				Err(statusErr).
-				Msg("failed to persist rolling back status")
+			select {
+			case <-processExitCh:
+			case <-time.After(5 * time.Second):
+				logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.replacement_exit_timeout").
+					Int("pid", process.Process.Pid).
+					Msg("replacement did not exit within five seconds")
+			}
 		}
 		return rollbackAndRestartPrevious(args, backupPath, appArgs, appLogPath, logger, statusStore, err)
 	}
@@ -216,6 +214,23 @@ func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
 	return nil
 }
 
+func markUpdateFailed(statusStore *system.StatusStore, logger zerolog.Logger, cause error) error {
+	if _, err := statusStore.MarkUpdateFailed(cause); err != nil {
+		logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.failure_status_persist_failed").
+			Err(err).
+			Msg("failed to persist update failure status")
+	}
+	return cause
+}
+
+func recoverPrevious(args updaterArgs, appArgs []string, appLogPath string, logger zerolog.Logger, statusStore *system.StatusStore, cause error) error {
+	markUpdateFailed(statusStore, logger, cause)
+	if err := restartAndVerifyPrevious(args, appArgs, appLogPath, logger); err != nil {
+		return markUpdateFailed(statusStore, logger, errors.Join(cause, err))
+	}
+	return cause
+}
+
 func rollbackAndRestartPrevious(
 	args updaterArgs,
 	backupPath string,
@@ -231,40 +246,15 @@ func rollbackAndRestartPrevious(
 			Msg("failed to persist rolling back status")
 	}
 
-	if rollbackErr := restoreBackup(args.target, backupPath); rollbackErr != nil {
-		combinedErr := fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr)
-		if _, statusErr := statusStore.MarkUpdateFailed(combinedErr); statusErr != nil {
-			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.failure_status_persist_failed").
-				Err(statusErr).
-				Msg("failed to persist update failure status")
-		}
-		return combinedErr
+	if rollbackErr := os.Rename(backupPath, args.target); rollbackErr != nil {
+		return markUpdateFailed(statusStore, logger, fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr))
 	}
 
 	logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.rollback_started").
 		Str("target", args.target).
 		Msg("rolling back to previous binary")
-	rollbackProcess, rollbackExitCh, restartErr := restartApplication(args.target, args.workdir, appArgs, appLogPath, args.launchMode, logger)
-	if restartErr != nil {
-		combinedErr := fmt.Errorf("%w (rollback restart failed: %v)", cause, restartErr)
-		if _, statusErr := statusStore.MarkUpdateFailed(combinedErr); statusErr != nil {
-			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.failure_status_persist_failed").
-				Err(statusErr).
-				Msg("failed to persist update failure status")
-		}
-		return combinedErr
-	}
-	if rollbackVerifyErr := waitForReadyProcess(args.healthURL, args.versionURL, "", 45*time.Second, rollbackExitCh); rollbackVerifyErr != nil {
-		if rollbackProcess != nil && rollbackProcess.Process != nil {
-			_ = rollbackProcess.Process.Kill()
-		}
-		combinedErr := fmt.Errorf("%w (rollback verification failed: %v)", cause, rollbackVerifyErr)
-		if _, statusErr := statusStore.MarkUpdateFailed(combinedErr); statusErr != nil {
-			logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.failure_status_persist_failed").
-				Err(statusErr).
-				Msg("failed to persist update failure status")
-		}
-		return combinedErr
+	if err := restartAndVerifyPrevious(args, appArgs, appLogPath, logger); err != nil {
+		return markUpdateFailed(statusStore, logger, errors.Join(cause, err))
 	}
 	if _, statusErr := statusStore.MarkUpdateRolledBack(cause); statusErr != nil {
 		logging.Event(logger.Warn(), logging.ComponentUpdater, "warn.updater.rollback_result_persist_failed").
@@ -275,6 +265,18 @@ func rollbackAndRestartPrevious(
 		Str("health_url", args.healthURL).
 		Msg("rollback app verified successfully")
 	return cause
+}
+
+func restartAndVerifyPrevious(args updaterArgs, appArgs []string, appLogPath string, logger zerolog.Logger) error {
+	process, exitCh, err := restartApplication(args.target, args.workdir, appArgs, appLogPath, args.launchMode, logger)
+	if err != nil {
+		return fmt.Errorf("previous binary restart failed: %w", err)
+	}
+	if err := waitForReadyProcess(args.healthURL, args.versionURL, "", 45*time.Second, exitCh); err != nil {
+		_ = process.Process.Kill()
+		return fmt.Errorf("previous binary verification failed: %w", err)
+	}
+	return nil
 }
 
 func readAppArgs(argsFilePath string) ([]string, error) {
@@ -312,13 +314,6 @@ func replaceWithRetry(targetPath, replacementPath string, timeout time.Duration)
 		return backupPath, fmt.Errorf("publish replacement executable: %w", err)
 	}
 	return backupPath, nil
-}
-
-func restoreBackup(targetPath, backupPath string) error {
-	if backupPath == "" {
-		return nil // replacement failed before the old binary was moved
-	}
-	return os.Rename(backupPath, targetPath)
 }
 
 func restartApplication(targetPath, workdir string, appArgs []string, appLogPath string, launchMode system.LaunchMode, logger zerolog.Logger) (*exec.Cmd, <-chan error, error) {

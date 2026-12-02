@@ -157,7 +157,13 @@ func configureRootLoggers() (*os.File, *os.File, string, string, error) {
 		return nil, nil, "", "", err
 	}
 
-	operationalWriter := logging.NewOperationalWriter(appLogFile, os.Stderr)
+	var terminalWriter io.Writer = os.Stderr
+	if logInfo, err := appLogFile.Stat(); err == nil {
+		if stderrInfo, err := os.Stderr.Stat(); err == nil && os.SameFile(logInfo, stderrInfo) {
+			terminalWriter = nil // A background updater can already redirect stderr here.
+		}
+	}
+	operationalWriter := logging.NewOperationalWriter(appLogFile, terminalWriter)
 	log.Logger = newOperationalLogger(operationalWriter)
 	accessLogger = newAccessLogger(accessLogFile)
 

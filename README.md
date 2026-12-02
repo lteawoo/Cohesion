@@ -2,7 +2,7 @@
 
 Cohesion is a self-hosted file hub for your PC or server.
 
-Use it to browse files in the browser, share them through WebDAV or SFTP, and control access with spaces, accounts, roles, and permissions.
+Use it to browse files in the browser, connect through WebDAV, FTP, or SFTP, and control access with spaces, accounts, roles, and permissions.
 
 ## Why Cohesion
 
@@ -19,14 +19,18 @@ Use it to browse files in the browser, share them through WebDAV or SFTP, and co
 - Create folders and manage large file collections
 - Switch between grid and table views
 - Download multiple files as a ZIP
-- View image thumbnails and file-type icons
+- Navigate a space's folders from the sidebar or mobile menu
+- Preview images, PDFs, text, audio, and video from the file browser and search results
 - Manage accounts, roles, and permissions from the web UI
 
 ## Ways to Connect
 
 - Web UI: `http://<host>:<port>`
 - WebDAV: `http://<host>:<port>/dav`
+- FTP: `<host>:<ftp_port>` when enabled
 - SFTP: `<host>:<sftp_port>` when enabled
+
+Browser uploads and FTP, SFTP, and WebDAV writes share each space's storage quota. Files deleted through these protocols can be restored from the web trash.
 
 ## Quick Start
 
@@ -37,14 +41,16 @@ brew install lteawoo/cohesion/cohesion
 brew services start cohesion
 ```
 
-Then open `http://localhost:3000`. Linux Homebrew services keep new installations under `$(brew --prefix)/var/cohesion` and continue using an existing readable installation in `/var/lib/cohesion`.
+Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)/var/cohesion` for state, or `/var/lib/cohesion` if the service account can write that directory and read its existing config.
 
 ### Or Download a Release
 
 1. Download the latest package from [GitHub Releases](https://github.com/lteawoo/Cohesion/releases).
 2. Extract the archive.
-3. Run `./cohesion` on macOS or `.\cohesion.exe` on Windows. For a new Linux installation under your own account, run `COHESION_STATE_ROOT="$HOME/.cohesion" ./cohesion` from the extracted directory. Use that same state root on later starts and for password recovery. An existing Linux installation should keep its original state root (normally `/var/lib/cohesion`).
+3. From the extracted directory, run `./cohesion` on Linux or macOS, or `.\cohesion.exe` in Windows PowerShell. A new direct Linux install under your own account defaults to `~/.cohesion`. With the v0.15.1 Linux archive, use `COHESION_STATE_ROOT="$HOME/.cohesion" ./cohesion` to select that directory explicitly.
 4. Open `http://localhost:3000` in your browser.
+
+If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
 ## Updating
 
@@ -62,22 +68,26 @@ In the app, update guidance appears in `Settings > About`.
 
 ### Direct Release Install
 
-- macOS: Download and reinstall the latest release package from [GitHub Releases](https://github.com/lteawoo/Cohesion/releases).
-- Linux: Use the in-app update flow when available, or replace the binary with the latest release package.
-- Windows: Use the in-app update flow when available, or replace the binary with the latest release package.
+- On Linux and Windows, use the in-app update in **Settings → About** when available. The bundled updater replaces the executable and checks that the new server starts, with rollback if verification fails.
+- For a manual update on any platform, stop Cohesion, replace both the `cohesion` and `cohesion-updater` executables from the new archive, and restart with the same state and runtime roots. [GitHub Releases](https://github.com/lteawoo/Cohesion/releases)
+
+### Linux Service Install
+
+- For an archive installed with systemd, run `sudo ./install.sh --user <service-user>` from the new archive with the same service account and any custom install or state paths.
+- For a `.deb` or `.rpm` install, upgrade using the package manager or the latest package for your distribution.
 
 ## First Time Setup
 
 1. Open Cohesion in your browser.
 2. Complete the initial admin setup.
 3. Create a space for your files.
-4. Upload files or connect your WebDAV or SFTP client.
+4. Upload files or connect your WebDAV, FTP, or SFTP client.
 
 ## Connect a phone
 
 On the computer running Cohesion, open **Status → Open on phone**. Connect your phone to the same local network and scan the QR code with its camera. If the server has multiple addresses, select the interface connected to your phone’s network. Guest Wi-Fi with client isolation can block the connection. The QR code contains the local server address and opens the normal sign-in flow.
 
-For recipients outside your network, configure a reachable HTTPS endpoint for Cohesion, then enter its origin (for example `https://files.example.com`) in **Settings → Server → External HTTPS sharing address** and save. This setting applies immediately to newly copied download and file request links, including links you copy from localhost. Clear and save the field to use the browser’s current address again. Keep the server running and open a newly copied link on a phone with Wi-Fi turned off to check access. Existing messages retain the address originally sent.
+For recipients outside your network, configure a reachable HTTPS endpoint for Cohesion, then enter its origin (for example `https://files.example.com`) in **Settings → Server → External HTTPS sharing address** and save. This setting (`public_origin`) applies immediately to newly copied download and file request links, including links you copy from localhost. Clear and save the field to use the browser’s current address again. Keep the server running and open a newly copied link on a phone with Wi-Fi turned off to check access. Existing messages retain the address originally sent.
 
 ## Reset an administrator password
 
@@ -87,7 +97,7 @@ Open a terminal on the computer running Cohesion and use the account and data di
 cohesion admin reset-password
 ```
 
-For a downloaded binary, run `./cohesion admin reset-password` on macOS or Linux, or `.\cohesion.exe admin reset-password` in Windows PowerShell, from the directory containing the executable. For the standard Linux package service, use `sudo -u cohesion cohesion admin reset-password`. If the service sets a custom `COHESION_STATE_ROOT`, use the same value for the recovery command.
+For a downloaded binary, run `./cohesion admin reset-password` on macOS or Linux, or `.\cohesion.exe admin reset-password` in Windows PowerShell, from the directory containing the executable. For the standard Linux package service, use `sudo -u cohesion env COHESION_STATE_ROOT=/var/lib/cohesion cohesion admin reset-password`. If you use a different state root when starting Cohesion, set the same `COHESION_STATE_ROOT` for recovery.
 
 Check the displayed database path. Press Enter to select the only administrator, or type the username from the list. Enter the new password twice. The terminal hides both password entries. Press Ctrl+C to cancel. After the confirmation message, sign in with the new password.
 
@@ -114,12 +124,20 @@ The link accepts files only while the original folder is at its original path. R
 
 Each link stores a private copy on the server. Editing or replacing the source file leaves that copy at the version you shared. Create a new link to send an updated version.
 
+## Manage your shares
+
+Open **My Shares** from the sidebar or mobile menu to manage the download links and file requests you created. Copy a link, change its expiration, or end access there. Closed and expired links appear in **History** for up to 90 days.
+
 ## Good Fit For
 
 - Personal file hubs at home
 - Small teams that want self-hosted file access
 - Users who want browser access and client-based sync side by side
 - Simple internal sharing with clear permission boundaries
+
+## Documentation
+
+The backend guide covers server paths, the updater (`cmd/updater/`), and administrator recovery (`admin_password.go`). The frontend guide covers the web interface and its API integration. [Backend documentation](docs/backend.md) · [Frontend documentation](docs/frontend.md)
 
 ## License
 

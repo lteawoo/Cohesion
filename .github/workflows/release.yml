@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   goreleaser:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
 
     steps:
@@ -52,6 +53,12 @@ jobs:
       - name: Run backend tests
         run: go test ./...
         working-directory: apps/backend
+
+      - name: Verify frontend
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm -C apps/frontend test
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6

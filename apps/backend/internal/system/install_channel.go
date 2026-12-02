@@ -1,9 +1,13 @@
 package system
 
-import "strings"
+import (
+	"strings"
+
+	"taeu.kr/cohesion/internal/config"
+)
 
 const (
-	InstallChannelEnv      = "COHESION_INSTALL_CHANNEL"
+	InstallChannelEnv      = config.InstallChannelEnv
 	InstallChannelDirect   = "direct"
 	InstallChannelHomebrew = "homebrew"
 	InstallChannelPackage  = "package"

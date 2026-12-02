@@ -47,7 +47,11 @@ require_command() {
 }
 
 escape_sed_replacement() {
-  printf '%s' "$1" | sed -e 's/[\/&]/\\&/g'
+  printf '%s' "$1" | sed -e 's/[\\\/&]/\\&/g'
+}
+
+escape_systemd_quoted_path() {
+  printf '%s' "$1" | sed -e 's/%/%%/g' -e 's/[\\"]/\\&/g'
 }
 
 while (($# > 0)); do
@@ -102,6 +106,10 @@ require_command id
 require_command install
 if [[ "$SKIP_SYSTEMD" -eq 0 ]]; then
   require_command systemctl
+  for path in "$INSTALL_DIR" "$STATE_ROOT"; do
+    [[ "$path" == /* && "$path" != *$'\n'* && "$path" != *$'\r'* ]] ||
+      fail "systemd paths must be absolute and contain no line breaks: $path"
+  done
 fi
 
 if ! id "$TARGET_USER" >/dev/null 2>&1; then
@@ -157,12 +165,20 @@ if [[ "$SKIP_SYSTEMD" -eq 0 ]]; then
   temp_service="$(mktemp)"
   trap 'rm -f "$temp_service"' EXIT
 
+  # WorkingDirectory takes a raw path. ExecStart passes the binary path as an argument
+  # because systemd restricts the characters it accepts in the command name.
+  working_dir="${INSTALL_DIR//%/%%}"
+  install_path_quoted="$(escape_sed_replacement "$(escape_systemd_quoted_path "$INSTALL_DIR")")"
+  state_root_quoted="$(escape_sed_replacement "$(escape_systemd_quoted_path "$STATE_ROOT")")"
+  runtime_root_quoted="$(escape_sed_replacement "$(escape_systemd_quoted_path "$RUNTIME_ROOT")")"
   sed \
-    -e "s/__COHESION_USER__/$(escape_sed_replacement "$TARGET_USER")/g" \
-    -e "s/__COHESION_GROUP__/$(escape_sed_replacement "$TARGET_GROUP")/g" \
-    -e "s/__COHESION_STATE_ROOT__/$(escape_sed_replacement "$STATE_ROOT")/g" \
-    -e "s/__COHESION_INSTALL_DIR__/$(escape_sed_replacement "$INSTALL_DIR")/g" \
-    -e "s/__COHESION_RUNTIME_ROOT__/$(escape_sed_replacement "$RUNTIME_ROOT")/g" \
+    -e "/^User=/s/__COHESION_USER__/$(escape_sed_replacement "$TARGET_USER")/" \
+    -e "/^Group=/s/__COHESION_GROUP__/$(escape_sed_replacement "$TARGET_GROUP")/" \
+    -e "/^WorkingDirectory=/s/__COHESION_WORKING_DIR__/$(escape_sed_replacement "$working_dir")/" \
+    -e "/^Environment=\"HOME=/s/__COHESION_STATE_ROOT__/$state_root_quoted/" \
+    -e "/^Environment=\"COHESION_STATE_ROOT=/s/__COHESION_STATE_ROOT__/$state_root_quoted/" \
+    -e "/^Environment=\"COHESION_RUNTIME_ROOT=/s/__COHESION_RUNTIME_ROOT__/$runtime_root_quoted/" \
+    -e "/^ExecStart=/s/__COHESION_INSTALL_DIR__/$install_path_quoted/" \
     "$SERVICE_TEMPLATE_PATH" > "$temp_service"
 
   install -m 0644 "$temp_service" "$SERVICE_PATH"
@@ -171,7 +187,8 @@ if [[ "$SKIP_SYSTEMD" -eq 0 ]]; then
   if [[ "$SKIP_START" -eq 1 ]]; then
     log "Installed systemd unit at $SERVICE_PATH"
     log "Run 'sudo systemctl enable --now ${SYSTEMD_UNIT_NAME%.service}' after reviewing $CONFIG_DIR/config.prod.yaml"
-  elif systemctl is-enabled --quiet "$SYSTEMD_UNIT_NAME" 2>/dev/null; then
+  elif systemctl is-enabled --quiet "$SYSTEMD_UNIT_NAME" 2>/dev/null ||
+       systemctl is-active --quiet "$SYSTEMD_UNIT_NAME" 2>/dev/null; then
     systemctl restart "$SYSTEMD_UNIT_NAME"
     log "Restarted existing service: ${SYSTEMD_UNIT_NAME%.service}"
   else

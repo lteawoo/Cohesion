@@ -10,6 +10,7 @@ import (
 
 const (
 	ProductionStateRootEnv            = "COHESION_STATE_ROOT"
+	InstallChannelEnv                 = "COHESION_INSTALL_CHANNEL"
 	defaultProductionAppDirName       = ".cohesion"
 	defaultLinuxProductionRootDir     = "/var/lib/cohesion"
 	defaultProductionConfigDirName    = "config"
@@ -33,9 +34,30 @@ func ResolveProductionHomeDir() (string, error) {
 
 func resolveProductionHomeDirForOS(goos string) (string, error) {
 	if strings.EqualFold(strings.TrimSpace(goos), "linux") {
-		return defaultLinuxProductionRootDir, nil
+		return resolveLinuxProductionHomeDir(os.Geteuid(), defaultLinuxProductionRootDir), nil
 	}
 
+	return resolveUserProductionHomeDir()
+}
+
+func resolveLinuxProductionHomeDir(euid int, systemRoot string) string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(InstallChannelEnv))) {
+	case "systemd", "package":
+		return systemRoot
+	}
+	if euid == 0 {
+		if info, err := os.Stat(systemRoot); err == nil && info.IsDir() {
+			return systemRoot
+		}
+	}
+	homeDir, err := resolveUserProductionHomeDir()
+	if err != nil {
+		return systemRoot
+	}
+	return homeDir
+}
+
+func resolveUserProductionHomeDir() (string, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
