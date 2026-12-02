@@ -161,12 +161,18 @@ func (h *Handler) handleDownloadByTicket(w http.ResponseWriter, r *http.Request)
 	var file *os.File
 	var err error
 	if ticket.Action == "file.download-ticket" && !ticket.RemoveAfterUse {
-		data, e := h.getSpace(r, *ticket.SpaceID)
+		data, e := h.lookupSpace(r, *ticket.SpaceID)
 		if e != nil {
+			return e
+		}
+		if e := h.checkDownloadStorage(ticket.FilePath); e != nil {
 			return e
 		}
 		file, err = spaceTree(data.SpacePath).openFile(filepath.Clean(ticket.FilePath))
 	} else {
+		if _, e := h.getSpace(r, *ticket.SpaceID); e != nil {
+			return e
+		}
 		file, err = os.Open(ticket.FilePath)
 	}
 	if err != nil {

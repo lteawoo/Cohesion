@@ -63,6 +63,13 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if !allowed {
 		return nil, os.ErrPermission
 	}
+	overlap, err := s.Service.OverlapsDownloadStorage(filepath.Join(sp.SpacePath, filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, err
+	}
+	if overlap {
+		return nil, os.ErrPermission
+	}
 	p, err := Resolve(sp.SpacePath, rel)
 	if err != nil {
 		return nil, err

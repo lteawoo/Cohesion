@@ -101,7 +101,7 @@ func (h *Handler) createDownloadLink(w http.ResponseWriter, r *http.Request, own
 		return uploadIOError(err)
 	}
 	for _, s := range spaces {
-		overlap, err := h.spaceService.OverlapsDownloadStorage(s.SpacePath)
+		overlap, err := h.spaceService.OverlapsTransferStorage(s.SpacePath)
 		if err != nil {
 			// An offline unrelated root cannot currently expose snapshots. Keep
 			// checking all reachable roots, including aliases and ancestors.
@@ -131,6 +131,11 @@ func (h *Handler) createDownloadLink(w http.ResponseWriter, r *http.Request, own
 		return &web.Error{Code: 400, Message: "Select distinct regular files inside the space"}
 	}
 	defer selection.close()
+	for _, path := range paths {
+		if _, e := h.resolveDownloadPath(spaceInfo.SpacePath, path); e != nil {
+			return e
+		}
+	}
 	token, err := generateDownloadTicketToken()
 	if err != nil {
 		return uploadIOError(err)
@@ -290,6 +295,9 @@ func (h *Handler) openDownloadLink(r *http.Request, token string) (*store.Downlo
 	}
 	allowed, err := h.canShareFiles(r.Context(), link.Owner, link.SpaceID)
 	if err != nil || !allowed || !validTransferID(link.Snapshot) {
+		return nil, nil, unavailableDownload()
+	}
+	if _, webErr := h.getSpace(r, link.SpaceID); webErr != nil {
 		return nil, nil, unavailableDownload()
 	}
 	file, info, err := openShareSource(rt.shared.dir, link.Snapshot+".snapshot")

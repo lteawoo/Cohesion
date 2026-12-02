@@ -446,6 +446,9 @@ func (h *Handler) handleSpaceMembers(w http.ResponseWriter, r *http.Request, spa
 					"reason": "replace_members_failed",
 				},
 			}, spaceID)
+			if errors.Is(err, account.ErrManagementForbidden) {
+				return &web.Error{Code: http.StatusForbidden, Message: "Forbidden"}
+			}
 			return &web.Error{
 				Code:    http.StatusBadRequest,
 				Message: "Failed to update space members",
@@ -596,15 +599,9 @@ func isPathWithinSpace(path, spacePath string) bool {
 
 // handleSpaceBrowse는 Space 내부 디렉토리 탐색을 처리
 func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spaceID int64) *web.Error {
-	// Space 조회
-	ctx := r.Context()
-	spaceData, err := h.spaceService.GetSpaceByID(ctx, spaceID)
-	if err != nil {
-		return &web.Error{
-			Code:    http.StatusNotFound,
-			Message: fmt.Sprintf("Space not found: %v", err),
-			Err:     err,
-		}
+	spaceData, webErr := h.lookupSpace(r, spaceID)
+	if webErr != nil {
+		return webErr
 	}
 
 	// 상대 경로 가져오기
@@ -626,6 +623,10 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 			Code:    http.StatusForbidden,
 			Message: "Access denied: path is outside of Space",
 		}
+	}
+
+	if webErr := h.checkDownloadStorage(absolutePath); webErr != nil {
+		return webErr
 	}
 
 	// 디렉토리 목록 조회

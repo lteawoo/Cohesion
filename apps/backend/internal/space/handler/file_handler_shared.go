@@ -45,6 +45,28 @@ func resolveAbsPath(spacePath, relativePath string) (string, error) {
 	return abs, nil
 }
 
+func (h *Handler) checkDownloadStorage(path string) *web.Error {
+	overlap, err := h.spaceService.OverlapsDownloadStorage(path)
+	if err != nil {
+		return storageAccessWebError(err, "File not found", "Failed to access file")
+	}
+	if overlap {
+		return &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path"}
+	}
+	return nil
+}
+
+func (h *Handler) resolveDownloadPath(root, relativePath string) (string, *web.Error) {
+	if err := ensurePathOutsideTrash(relativePath); err != nil {
+		return "", &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
+	}
+	path, err := resolveAbsPath(root, relativePath)
+	if err != nil {
+		return "", &web.Error{Code: http.StatusForbidden, Message: "Access denied: invalid path", Err: err}
+	}
+	return path, h.checkDownloadStorage(path)
+}
+
 func resolveUploadConflictPolicy(raw string, overwriteLegacy bool) (uploadConflictPolicy, bool, error) {
 	normalized := strings.ToLower(strings.TrimSpace(raw))
 	if normalized == "" {
@@ -332,7 +354,7 @@ func (h *Handler) markSearchIndexDirty(ctx context.Context, spaceID int64, actio
 	}
 }
 
-func (h *Handler) getSpace(r *http.Request, spaceID int64) (*space.Space, *web.Error) {
+func (h *Handler) lookupSpace(r *http.Request, spaceID int64) (*space.Space, *web.Error) {
 	spaceData, err := h.spaceService.GetSpaceByID(r.Context(), spaceID)
 	if err != nil {
 		return nil, &web.Error{
@@ -340,6 +362,19 @@ func (h *Handler) getSpace(r *http.Request, spaceID int64) (*space.Space, *web.E
 			Message: fmt.Sprintf("Space not found: %v", err),
 			Err:     err,
 		}
+	}
+	return spaceData, nil
+}
+
+// File mutations and durable artifacts need a root that does not overlap
+// internal storage. Path-scoped reads can check their selection instead.
+func (h *Handler) getSpace(r *http.Request, spaceID int64) (*space.Space, *web.Error) {
+	spaceData, webErr := h.lookupSpace(r, spaceID)
+	if webErr != nil {
+		return nil, webErr
+	}
+	if webErr := h.checkDownloadStorage(spaceData.SpacePath); webErr != nil {
+		return nil, webErr
 	}
 	return spaceData, nil
 }

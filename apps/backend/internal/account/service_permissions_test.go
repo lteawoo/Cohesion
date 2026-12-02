@@ -186,7 +186,8 @@ func TestUserPermissionUpdateValidatesEmptyMember(t *testing.T) {
 		{`{"permissions":[]}`, http.StatusNoContent},
 	} {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, path, strings.NewReader(tc.body)))
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(tc.body))
+		mux.ServeHTTP(rec, req.WithContext(account.WithManagementActor(req.Context(), operator.ID)))
 		if rec.Code != tc.want {
 			t.Errorf("update returned %d, want %d", rec.Code, tc.want)
 		}

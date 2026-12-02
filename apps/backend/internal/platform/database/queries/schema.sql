@@ -138,21 +138,24 @@ INSERT OR IGNORE INTO permissions(key, description) VALUES
 ('file.read', '파일 조회/다운로드'),
 ('file.write', '파일 업로드/수정/이동/삭제');
 
--- Seed grants when a built-in role is first created. Reopening the database
--- must preserve the permissions an operator selected for an existing role.
+-- Seed the default user grants only when the role is first created.
 CREATE TRIGGER IF NOT EXISTS seed_builtin_role_permissions
-AFTER INSERT ON roles WHEN NEW.name IN ('admin', 'user') AND NEW.is_system = 1
+AFTER INSERT ON roles WHEN NEW.name = 'user' AND NEW.is_system = 1
 BEGIN
     INSERT INTO role_permissions(role_name, permission_key)
     SELECT NEW.name, key FROM permissions
-    WHERE (NEW.name = 'admin' AND key IN ('account.read', 'account.write', 'profile.read', 'profile.write',
-           'server.config.read', 'server.config.write', 'space.read', 'space.write', 'file.read', 'file.write'))
-       OR (NEW.name = 'user' AND key IN ('profile.read', 'profile.write', 'space.read', 'file.read', 'file.write'));
+    WHERE key IN ('profile.read', 'profile.write', 'space.read', 'file.read', 'file.write');
 END;
 
 INSERT OR IGNORE INTO roles(name, description, is_system) VALUES
 ('admin', '관리자', 1),
 ('user', '일반 사용자', 1);
+
+-- Restore required administrator grants on installations with older RBAC rules.
+INSERT OR IGNORE INTO role_permissions(role_name, permission_key)
+SELECT 'admin', key FROM permissions
+WHERE key IN ('account.read', 'account.write', 'profile.read', 'profile.write',
+              'server.config.read', 'server.config.write', 'space.read', 'space.write', 'file.read', 'file.write');
 
 -- Older installations have no foreign key on users.role. Enforce both sides
 -- without rebuilding the users table and all of its dependents.
