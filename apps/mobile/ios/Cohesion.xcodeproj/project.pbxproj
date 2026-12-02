@@ -1,0 +1,400 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000001 /* Project */ = {
+			isa = "PBXProject";
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 00000000000000000000001B;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "ko";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"ko",
+				"en",
+				"Base",
+			);
+			mainGroup = 000000000000000000000014;
+			productRefGroup = 000000000000000000000013;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000002,
+				000000000000000000000003,
+			);
+		};
+		000000000000000000000002 /* Cohesion */ = {
+			isa = "PBXNativeTarget";
+			name = "Cohesion";
+			productName = "Cohesion";
+			productReference = 000000000000000000000011;
+			buildConfigurationList = 000000000000000000000023;
+			buildPhases = (
+				000000000000000000000020,
+				000000000000000000000016,
+			);
+			buildRules = ();
+			dependencies = (
+				000000000000000000000018,
+			);
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000003 /* CohesionShare */ = {
+			isa = "PBXNativeTarget";
+			name = "CohesionShare";
+			productName = "CohesionShare";
+			productReference = 000000000000000000000012;
+			buildConfigurationList = 00000000000000000000002C;
+			buildPhases = (
+				000000000000000000000029,
+			);
+			buildRules = ();
+			dependencies = ();
+			productType = "com.apple.product-type.app-extension";
+		};
+		000000000000000000000004 /* App/CohesionApp.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "CohesionApp.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 /* App/Info.plist */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 /* App/Cohesion.entitlements */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.entitlements";
+			path = "Cohesion.entitlements";
+			sourceTree = "<group>";
+		};
+		000000000000000000000007 /* App */ = {
+			isa = "PBXGroup";
+			children = (
+				000000000000000000000004,
+				000000000000000000000005,
+				000000000000000000000006,
+			);
+			path = "App";
+			sourceTree = "<group>";
+		};
+		000000000000000000000008 /* Share/ShareViewController.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "ShareViewController.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000009 /* Share/DestinationPicker.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "DestinationPicker.swift";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000A /* Share/Info.plist */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000B /* Share/Cohesion.entitlements */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.entitlements";
+			path = "Cohesion.entitlements";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000C /* Share */ = {
+			isa = "PBXGroup";
+			children = (
+				000000000000000000000008,
+				000000000000000000000009,
+				00000000000000000000000A,
+				00000000000000000000000B,
+			);
+			path = "Share";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000D /* Shared/Server.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Server.swift";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000E /* Shared/Store.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Store.swift";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000F /* Shared/BackgroundUploads.swift */ = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "BackgroundUploads.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000010 /* Shared */ = {
+			isa = "PBXGroup";
+			children = (
+				00000000000000000000000D,
+				00000000000000000000000E,
+				00000000000000000000000F,
+			);
+			path = "Shared";
+			sourceTree = "<group>";
+		};
+		000000000000000000000011 /* App product */ = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.application";
+			path = "Cohesion.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+			includeInIndex = 0;
+		};
+		000000000000000000000012 /* Share product */ = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.app-extension";
+			path = "CohesionShare.appex";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+			includeInIndex = 0;
+		};
+		000000000000000000000013 /* Products */ = {
+			isa = "PBXGroup";
+			children = (
+				000000000000000000000011,
+				000000000000000000000012,
+			);
+			name = "Products";
+			sourceTree = "<group>";
+		};
+		000000000000000000000014 /* Root group */ = {
+			isa = "PBXGroup";
+			children = (
+				000000000000000000000007,
+				00000000000000000000000C,
+				000000000000000000000010,
+				000000000000000000000013,
+			);
+			sourceTree = "<group>";
+		};
+		000000000000000000000015 /* Embed app extension */ = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000012;
+			settings = {
+				ATTRIBUTES = (
+					"RemoveHeadersOnCopy",
+					"CodeSignOnCopy",
+				);
+			};
+		};
+		000000000000000000000016 /* Embed App Extensions */ = {
+			isa = "PBXCopyFilesBuildPhase";
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				000000000000000000000015,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000017 /* Extension proxy */ = {
+			isa = "PBXContainerItemProxy";
+			containerPortal = 000000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000003;
+			remoteInfo = "CohesionShare";
+		};
+		000000000000000000000018 /* Extension dependency */ = {
+			isa = "PBXTargetDependency";
+			target = 000000000000000000000003;
+			targetProxy = 000000000000000000000017;
+		};
+		000000000000000000000019 /* Project Debug */ = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CLANG_ENABLE_MODULES = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = "YES";
+			};
+		};
+		00000000000000000000001A /* Project Release */ = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CLANG_ENABLE_MODULES = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+			};
+		};
+		00000000000000000000001B /* Project configurations */ = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				000000000000000000000019,
+				00000000000000000000001A,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		00000000000000000000001C /* Cohesion compile App/CohesionApp.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000004;
+		};
+		00000000000000000000001D /* Cohesion compile Shared/Server.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000D;
+		};
+		00000000000000000000001E /* Cohesion compile Shared/Store.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000E;
+		};
+		00000000000000000000001F /* Cohesion compile Shared/BackgroundUploads.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000F;
+		};
+		000000000000000000000020 /* Cohesion sources */ = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000001C,
+				00000000000000000000001D,
+				00000000000000000000001E,
+				00000000000000000000001F,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000021 /* Cohesion Debug */ = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_NAME = "Cohesion";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.cohesion.mobile";
+				CODE_SIGN_ENTITLEMENTS = "App/Cohesion.entitlements";
+				INFOPLIST_FILE = "App/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SKIP_INSTALL = "NO";
+				APPLICATION_EXTENSION_API_ONLY = "NO";
+			};
+		};
+		000000000000000000000022 /* Cohesion Release */ = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_NAME = "Cohesion";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.cohesion.mobile";
+				CODE_SIGN_ENTITLEMENTS = "App/Cohesion.entitlements";
+				INFOPLIST_FILE = "App/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SKIP_INSTALL = "NO";
+				APPLICATION_EXTENSION_API_ONLY = "NO";
+			};
+		};
+		000000000000000000000023 /* Cohesion configurations */ = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				000000000000000000000021,
+				000000000000000000000022,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		000000000000000000000024 /* CohesionShare compile Share/ShareViewController.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000008;
+		};
+		000000000000000000000025 /* CohesionShare compile Share/DestinationPicker.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000009;
+		};
+		000000000000000000000026 /* CohesionShare compile Shared/Server.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000D;
+		};
+		000000000000000000000027 /* CohesionShare compile Shared/Store.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000E;
+		};
+		000000000000000000000028 /* CohesionShare compile Shared/BackgroundUploads.swift */ = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000F;
+		};
+		000000000000000000000029 /* CohesionShare sources */ = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000024,
+				000000000000000000000025,
+				000000000000000000000026,
+				000000000000000000000027,
+				000000000000000000000028,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000002A /* CohesionShare Debug */ = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_NAME = "CohesionShare";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.cohesion.mobile.share";
+				CODE_SIGN_ENTITLEMENTS = "Share/Cohesion.entitlements";
+				INFOPLIST_FILE = "Share/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				SKIP_INSTALL = "YES";
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+			};
+		};
+		00000000000000000000002B /* CohesionShare Release */ = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_NAME = "CohesionShare";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.cohesion.mobile.share";
+				CODE_SIGN_ENTITLEMENTS = "Share/Cohesion.entitlements";
+				INFOPLIST_FILE = "Share/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				SKIP_INSTALL = "YES";
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+			};
+		};
+		00000000000000000000002C /* CohesionShare configurations */ = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				00000000000000000000002A,
+				00000000000000000000002B,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+	};
+	rootObject = 000000000000000000000001;
+}
