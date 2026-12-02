@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listSubtitles, readSubtitles, type SubtitleFile, type SubtitleTrack } from './subtitles';
 
-export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages: boolean, shortcut: boolean) {
+export function useVideoSubtitles(videoUrl: string | undefined) {
   const { t, i18n } = useTranslation();
   const [files, setFiles] = useState<SubtitleFile[]>([]);
   const [path, setPath] = useState('');
@@ -11,7 +11,7 @@ export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages
   const [listFailed, setListFailed] = useState(false);
   const [languages, setLanguages] = useState<Record<string, Pick<SubtitleTrack, 'language' | 'label'>[]>>({});
   useEffect(() => {
-    if (!videoUrl || !inspectLanguages) return;
+    if (!videoUrl) return;
     const abort = new AbortController();
     async function inspect(url: string) {
       for (const item of files.filter(item => /\.(smi|sami)$/i.test(item.path))) {
@@ -26,7 +26,7 @@ export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages
     }
     void inspect(videoUrl);
     return () => abort.abort();
-  }, [files, inspectLanguages, videoUrl]);
+  }, [files, videoUrl]);
   const file = files.find(item => item.path === path);
   useEffect(() => {
     if (!videoUrl) return;
@@ -64,7 +64,7 @@ export function useVideoSubtitles(videoUrl: string | undefined, inspectLanguages
   };
   const controls = files.length > 0 && (
     <div className="subtitle-controls">
-      <label>{shortcut ? <span className="caption-icon" aria-hidden="true">CC</span> : t('filePreview.subtitles')}{' '}
+      <label><span className="caption-icon" aria-hidden="true">CC</span>{' '}
         <select aria-label={t('filePreview.subtitles')} title={t('filePreview.subtitles')} value={path ? JSON.stringify([path, index]) : ''} onChange={event => {
           const [nextPath, nextIndex]: [string, number] = event.target.value ? JSON.parse(event.target.value) : ['', 0];
           if (nextPath !== path) setLoaded(undefined);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
-import { useMobileVideoOverlay } from './useMobileVideoOverlay';
+import { useVideoOverlay } from './useVideoOverlay';
 import { useSubtitleClearance } from './useSubtitleClearance';
 import VideoControls from './VideoControls';
 import PlayerSettings from './PlayerSettings';
@@ -107,20 +107,16 @@ function StreamPlayer({
   );
 }
 
-export default function QualityPlayer(props: PlayablePreview & { mobile: boolean }) {
+export default function QualityPlayer(props: PlayablePreview & { heading?: ReactNode; fileActions?: ReactNode }) {
   const { kind, url, onStatus, profile } = props;
   const { t } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [inspectLanguages, setInspectLanguages] = useState(false);
+  const [menuOpen, setSettingsOpen] = useState(false);
+
   const [speed, setSpeed] = useState(1);
-  const setSettingsOpen = useCallback((open: boolean) => {
-    setMenuOpen(open);
-    if (open) setInspectLanguages(true);
-  }, []);
-  const mobile = props.mobile && kind === 'video';
-  const subtitles = useVideoSubtitles(kind === 'video' ? url : undefined, inspectLanguages || mobile, mobile);
+  const video = kind === 'video';
+  const subtitles = useVideoSubtitles(video ? url : undefined);
   const container = useRef<HTMLDivElement>(null);
-  const dismissingSettings = useRef(false);
+
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
   useEffect(() => {
@@ -131,8 +127,8 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
       return 'original';
     return profile.qualities.find((q) => q <= 1080) ?? profile.qualities[0] ?? 'original';
   });
-  const visible = useMobileVideoOverlay(container, mobile, menuOpen, quality);
-  useSubtitleClearance(container, mobile && visible, subtitles.trackKey, quality);
+  const visible = useVideoOverlay(container, video, menuOpen, quality);
+  useSubtitleClearance(container, video && visible, subtitles.trackKey, quality);
   const [originalFailed, setOriginalFailed] = useState(false);
   const [start, setStart] = useState<Position>({ seconds: 0, playing: false });
   useEffect(() => {
@@ -167,20 +163,12 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
     !originalFailed &&
     (!profile || !!(profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)));
   if (profile && !original && !profile.qualities.length)
-    return <p role="status">{t('filePreview.toolsUnavailable')}</p>;
+    return <>{props.heading}<p role="status">{t('filePreview.toolsUnavailable')}</p></>;
   const player = (
     <div
       ref={container}
-      className={mobile ? "media-quality-player mobile-video" : "media-quality-player"}
+      className={video ? 'media-quality-player theater-player' : 'media-quality-player'}
       data-controls-visible={visible}
-      onPointerDownCapture={event => {
-        dismissingSettings.current = event.button === 0 && menuOpen;
-      }}
-      onClick={event => {
-        if (mobile || !(event.target instanceof HTMLVideoElement) || menuOpen || dismissingSettings.current) return;
-        if (event.target.paused) void event.target.play().catch(() => {});
-        else event.target.pause();
-      }}
       onContextMenu={event => {
         if (kind !== 'video' || !(event.target instanceof HTMLVideoElement)) return;
         event.preventDefault();
@@ -197,6 +185,7 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
         if (start.playing) void el.play().catch(() => {});
       }}
     >
+      {props.heading}
       {quality === 'original' ? (
         <NativeMediaPreview
           {...props}
@@ -219,7 +208,7 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
       {kind === 'video' && (
         <div className="video-controls">
           <VideoControls player={container} source={quality} />
-          {mobile && subtitles.controls}
+          {subtitles.controls}
           <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
             {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
               <label>
@@ -243,7 +232,6 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
                 </select>
               </label>
             )}
-            {!mobile && subtitles.controls}
             <label>{t('filePreview.playbackSpeed')}
               <select value={speed} onChange={event => {
                 const rate = Number(event.target.value);
@@ -254,6 +242,7 @@ export default function QualityPlayer(props: PlayablePreview & { mobile: boolean
                 {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
               </select>
             </label>
+            {props.fileActions}
           </PlayerSettings>
         </div>
       )}

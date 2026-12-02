@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 
 /** Keep the controls visible while interacting, even if the interaction outlasts the timer. */
-export function useMobileVideoOverlay(player: RefObject<HTMLDivElement | null>, enabled: boolean, menuOpen: boolean, source: string | number) {
+export function useVideoOverlay(player: RefObject<HTMLDivElement | null>, enabled: boolean, menuOpen: boolean, source: string | number) {
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const root = player.current;
@@ -20,7 +20,9 @@ export function useMobileVideoOverlay(player: RefObject<HTMLDivElement | null>, 
         timer = window.setTimeout(() => setVisible(false), 3000);
       }
     };
-    const tap = () => {
+    const isSurface = (target: EventTarget | null) => target === video || (target instanceof Element && target.classList.contains('file-preview-media'));
+    const tap = (event: MouseEvent) => {
+      if (!isSurface(event.target)) return;
       if (menuOpen || video.paused) return reveal();
       window.clearTimeout(timer);
       const show = surfaceWasHidden;
@@ -29,17 +31,17 @@ export function useMobileVideoOverlay(player: RefObject<HTMLDivElement | null>, 
       timer = window.setTimeout(() => setVisible(false), 3000);
     };
     const down = (event: PointerEvent) => {
-      surfaceWasHidden = event.target === video ? root.dataset.controlsVisible === 'false' : undefined;
+      surfaceWasHidden = isSurface(event.target) ? root.dataset.controlsVisible === 'false' : undefined;
       pressing = true;
       keyboard = false;
       picker = event.target instanceof HTMLSelectElement;
       window.clearTimeout(timer);
-      if (event.target !== video) setVisible(true);
+      if (!isSurface(event.target)) setVisible(true);
     };
     const up = (event: PointerEvent) => {
       if (!pressing) return;
       pressing = false;
-      if (event.target !== video || event.type === 'pointercancel') reveal();
+      if (!isSurface(event.target) || event.type === 'pointercancel') reveal();
     };
     const focus = (event: FocusEvent) => {
       keyboard = event.target instanceof Element && event.target.matches(':focus-visible') && !pressing;
@@ -54,8 +56,11 @@ export function useMobileVideoOverlay(player: RefObject<HTMLDivElement | null>, 
     const key = () => { keyboard = true; reveal(); };
     const abort = new AbortController();
     const options = { signal: abort.signal };
-    video.addEventListener('click', tap, options);
-    for (const event of ['playing', 'pause', 'ended', 'loadedmetadata']) video.addEventListener(event, reveal, options);
+    root.addEventListener('click', tap, options);
+    for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, reveal, options);
+    root.addEventListener('pointermove', event => {
+      if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) reveal();
+    }, options);
     root.addEventListener('pointerdown', down, options);
     window.addEventListener('pointerup', up, options);
     window.addEventListener('pointercancel', up, options);

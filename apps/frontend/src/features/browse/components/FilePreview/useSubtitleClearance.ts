@@ -18,13 +18,12 @@ export function useSubtitleClearance(player: RefObject<HTMLDivElement | null>, a
     const position = () => {
       const height = Math.min(video.clientHeight, video.clientWidth * video.videoHeight / video.videoWidth);
       if (!(height > 0)) return;
-      const overlap = controls.clientHeight - (video.clientHeight - height) / 2;
+      const overlap = video.getBoundingClientRect().bottom - controls.getBoundingClientRect().top - (video.clientHeight - height) / 2;
       const activeCues = new Set(Array.from(element.track.activeCues ?? []) as VTTCue[]);
       for (const [cue, align] of moved) {
         if (!activeCues.has(cue) || overlap <= 0) restore(cue, align);
       }
       if (overlap <= 0) return;
-      const line = Math.max(5, Math.floor(100 * (1 - (overlap + 8) / height)));
       for (const cue of activeCues) {
         if (!moved.has(cue)) {
           if (cue.line !== 'auto' || !cue.snapToLines || cue.vertical) continue;
@@ -32,6 +31,9 @@ export function useSubtitleClearance(player: RefObject<HTMLDivElement | null>, a
           cue.snapToLines = false;
           cue.lineAlign = 'end';
         }
+        // Reserve the caption's line box too on engines that anchor at its top.
+        const textHeight = height * 0.065 * cue.text.split('\n').length;
+        const line = Math.max(5, Math.floor(100 * (1 - (overlap + textHeight + 8) / height)));
         if (cue.line !== line) cue.line = line;
       }
     };

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
+import { getFileCategory } from '../../utils/fileTypeUtils';
 import type { FileNode } from '../../types';
 import MediaPreview from './QualityPlayer';
 import type { PlayablePreview } from './MediaPreview';
@@ -97,7 +98,7 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   return loaded?.fileKey === fileKey ? loaded.preview : { kind: 'loading' };
 }
 
-function FilePreviewContent({ preview, fileName, fileNameId, mobile }: { mobile: boolean; preview: LoadedPreview; fileName: string; fileNameId: string }) {
+function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Exclude<LoadedPreview, {kind: 'video'}>; fileName: string; fileNameId: string }) {
   const { t } = useTranslation();
   const [imageFailed, setImageFailed] = useState(false);
   let content;
@@ -118,8 +119,7 @@ function FilePreviewContent({ preview, fileName, fileNameId, mobile }: { mobile:
       content = <TextPages first={preview} />;
       break;
     case 'audio':
-    case 'video':
-      content = <MediaPreview {...preview} mobile={mobile} />;
+      content = <MediaPreview {...preview} />;
       break;
     default:
       content = <p className="file-preview-status" role="status">{t(`filePreview.${preview.kind}`)}</p>;
@@ -137,6 +137,9 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
+  const video = preview.kind === 'video';
+  const openingVideo = preview.kind === 'loading' && getFileCategory(file.name) === 'video';
+  const modal = mobile || video || openingVideo;
   const checkingMedia = 'checking' in preview && preview.checking;
   const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
 
@@ -145,7 +148,7 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     dialog?.showModal();
     closeButtonRef.current?.focus({ preventScroll: true });
     return () => dialog?.close();
-  }, [mobile]);
+  }, [modal, video]);
 
   const colors = {
     '--file-preview-bg': token.colorBgContainer,
@@ -154,6 +157,14 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
     '--file-preview-border': token.colorBorderSecondary,
     '--file-preview-muted': token.colorTextSecondary,
   } as CSSProperties;
+
+  const videoHeading = (
+    <header className="video-heading">
+      <button ref={closeButtonRef} type="button" aria-label={t('filePreview.close')}
+        title={t('filePreview.close')} onClick={onClose}><ArrowLeftOutlined /></button>
+      <h2 id={fileNameId} title={file.name}><bdi>{file.name}</bdi></h2>
+    </header>
+  );
 
   const panel = (
     <div
@@ -173,6 +184,17 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
         onNavigate(file.path);
       }}
     >
+      {preview.kind === 'video' ? (
+        <MediaPreview key={fileKey} {...preview}
+          heading={videoHeading}
+          fileActions={<div className="video-file-actions">
+            <button disabled={!previous} onClick={() => previous && onNavigate(previous.path)}>{t('filePreview.previous')}</button>
+            <button disabled={!next} onClick={() => next && onNavigate(next.path)}>{t('filePreview.next')}</button>
+            <button disabled={checkingMedia} onClick={onDownload}>{t('folderContent.download')}</button>
+            {location && <button title={location.label} onClick={location.onOpenFolder}>{t('filePreview.openFolderLocation')}</button>}
+          </div>}
+        />
+      ) : openingVideo ? <>{videoHeading}<PreviewLoading /></> : <>
       <header className="file-preview-header">
         <div className="file-preview-heading">
           <Button
@@ -229,20 +251,21 @@ export default function FilePreview({ file, spaceId, mobile, previous, next, onN
         )}
       </header>
       <FilePreviewContent
-        mobile={mobile}
         key={fileKey}
         preview={preview}
         fileName={file.name}
         fileNameId={fileNameId}
       />
+      </>}
     </div>
   );
 
-  if (mobile) {
+  if (modal) {
     return createPortal(
       <dialog
         ref={dialogRef}
-        className="file-preview-dialog"
+        className={video || openingVideo ? "file-preview-dialog video-dialog" : "file-preview-dialog"}
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
         aria-labelledby={fileNameId}
         aria-modal="true"
         style={colors}
