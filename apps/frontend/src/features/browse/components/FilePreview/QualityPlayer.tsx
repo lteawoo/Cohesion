@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MdMusicNote } from 'react-icons/md';
 import type { ReactNode } from 'react';
 import { useVideoOverlay } from './useVideoOverlay';
 import { useSubtitleClearance } from './useSubtitleClearance';
-import VideoControls from './VideoControls';
+import MediaControls from './MediaControls';
 import PlayerSettings from './PlayerSettings';
 import { useVideoSubtitles } from './useVideoSubtitles';
 import type Hls from 'hls.js';
 import { getPlaybackInfo, playbackUrl } from '@/api/playback';
 import { apiFetch } from '@/api/client';
 import { NativeMediaPreview, type MediaPreviewStatus, type PlayablePreview } from './MediaPreview';
+import './AudioPlayer.css';
 
 type Quality = 'original' | number;
 type Position = { seconds: number; playing: boolean };
@@ -96,7 +98,6 @@ function StreamPlayer({
       {preparing && <span role="status">{t('filePreview.streamPreparing')}</span>}
       <Element
         ref={ref}
-        controls={kind === 'audio'}
         controlsList={kind === 'video' ? 'nofullscreen noplaybackrate' : undefined}
         playsInline
         preload="auto"
@@ -107,7 +108,11 @@ function StreamPlayer({
   );
 }
 
-export default function QualityPlayer(props: PlayablePreview & { heading?: ReactNode; fileActions?: ReactNode }) {
+export default function QualityPlayer(props: PlayablePreview & {
+  heading?: ReactNode;
+  audioTitle?: ReactNode;
+  fileActions?: ReactNode;
+}) {
   const { kind, url, onStatus, profile } = props;
   const { t } = useTranslation();
   const [menuOpen, setSettingsOpen] = useState(false);
@@ -142,7 +147,7 @@ export default function QualityPlayer(props: PlayablePreview & { heading?: React
     return () => abort.abort();
   }, [url, profile, kind]);
   const choose = (value: Quality) => {
-    const el = container.current?.querySelector('video,audio') as HTMLMediaElement | null;
+    const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
     setStart({ seconds: el?.currentTime || 0, playing: !!el && !el.paused && !el.ended });
     setQuality(value);
   };
@@ -150,7 +155,7 @@ export default function QualityPlayer(props: PlayablePreview & { heading?: React
     (status: MediaPreviewStatus) => {
       const current = latestInfo.current;
       if (typeof status !== 'string' && status.kind === 'mediaError' && current?.qualities.length) {
-        const el = container.current?.querySelector('video,audio') as HTMLMediaElement | null;
+        const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
         setStart({ seconds: el?.currentTime || 0, playing: false });
         setOriginalFailed(true);
         setQuality(current.qualities.find((q) => q <= 1080) ?? current.qualities[0]);
@@ -162,12 +167,23 @@ export default function QualityPlayer(props: PlayablePreview & { heading?: React
   const original =
     !originalFailed &&
     (!profile || !!(profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)));
-  if (profile && !original && !profile.qualities.length)
-    return <>{props.heading}<p role="status">{t('filePreview.toolsUnavailable')}</p></>;
+  const unavailable = profile && !original && !profile.qualities.length;
+  const audioIntro = !video && (
+    <div className="audio-intro">
+      <MdMusicNote aria-hidden="true" />
+      {props.audioTitle}
+      {unavailable && <p role="status">{t('filePreview.toolsUnavailable')}</p>}
+    </div>
+  );
+  if (unavailable) {
+    return video
+      ? <>{props.heading}<p role="status">{t('filePreview.toolsUnavailable')}</p></>
+      : <div className="media-quality-player audio-player">{props.heading}{audioIntro}</div>;
+  }
   const player = (
     <div
       ref={container}
-      className={video ? 'media-quality-player theater-player' : 'media-quality-player'}
+      className={`media-quality-player ${video ? 'theater-player' : 'audio-player'}`}
       data-controls-visible={visible}
       onContextMenu={event => {
         if (kind !== 'video' || !(event.target instanceof HTMLVideoElement)) return;
@@ -176,16 +192,16 @@ export default function QualityPlayer(props: PlayablePreview & { heading?: React
       }}
       onLoadedMetadata={(event) => {
         const el = event.target as HTMLMediaElement;
-        if (el instanceof HTMLVideoElement) {
-          el.playbackRate = speed;
-          if (el.videoHeight) container.current?.style.setProperty('--video-aspect', String(el.videoWidth / el.videoHeight));
-        }
+        el.playbackRate = speed;
+        if (el instanceof HTMLVideoElement && el.videoHeight)
+          container.current?.style.setProperty('--video-aspect', String(el.videoWidth / el.videoHeight));
         if (quality !== 'original') return;
         if (start.seconds > 0) el.currentTime = start.seconds;
         if (start.playing) void el.play().catch(() => {});
       }}
     >
       {props.heading}
+      {audioIntro}
       {quality === 'original' ? (
         <NativeMediaPreview
           {...props}
@@ -205,47 +221,45 @@ export default function QualityPlayer(props: PlayablePreview & { heading?: React
           </div>
         )
       )}
-      {kind === 'video' && (
-        <div className="video-controls">
-          <VideoControls player={container} source={quality} />
-          {subtitles.controls}
-          <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen}>
-            {info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
-              <label>
-                {t('filePreview.quality')}{' '}
-                <select
-                  value={quality}
-                  onChange={(event) =>
-                    choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
-                  }
-                >
-                  {original && <option value="original">
-                    {t('filePreview.original')} ({info.edge}p)
-                  </option>}
-                  {info.qualities
-                    .filter((q) => !original || q < info.edge)
-                    .map((q) => (
-                      <option key={q} value={q}>
-                        {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-            <label>{t('filePreview.playbackSpeed')}
-              <select value={speed} onChange={event => {
-                const rate = Number(event.target.value);
-                const media = container.current?.querySelector('video');
-                if (media) media.playbackRate = rate;
-                setSpeed(rate);
-              }}>
-                {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+      <div className="video-controls">
+        <MediaControls player={container} source={quality} />
+        {subtitles.controls}
+        <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen} allowFullscreen={video}>
+          {video && info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
+            <label>
+              {t('filePreview.quality')}{' '}
+              <select
+                value={quality}
+                onChange={(event) =>
+                  choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
+                }
+              >
+                {original && <option value="original">
+                  {t('filePreview.original')} ({info.edge}p)
+                </option>}
+                {info.qualities
+                  .filter((q) => !original || q < info.edge)
+                  .map((q) => (
+                    <option key={q} value={q}>
+                      {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
+                    </option>
+                  ))}
               </select>
             </label>
-            {props.fileActions}
-          </PlayerSettings>
-        </div>
-      )}
+          )}
+          <label>{t('filePreview.playbackSpeed')}
+            <select value={speed} onChange={event => {
+              const rate = Number(event.target.value);
+              const media = container.current?.querySelector<HTMLMediaElement>('audio, video');
+              if (media) media.playbackRate = rate;
+              setSpeed(rate);
+            }}>
+              {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+            </select>
+          </label>
+          {props.fileActions}
+        </PlayerSettings>
+      </div>
     </div>
   );
   return kind === 'video' ? <div className="video-stage">{player}</div> : player;

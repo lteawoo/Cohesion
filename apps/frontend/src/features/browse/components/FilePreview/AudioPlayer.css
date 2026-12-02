@@ -1,0 +1,94 @@
+.media-quality-player.audio-player {
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  align-items: center;
+  padding-bottom: 16px;
+  background: #121212;
+  color: #fff;
+}
+
+.audio-player .video-heading {
+  position: static;
+  flex: none;
+  align-self: stretch;
+  background: transparent;
+}
+
+.audio-intro {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  box-sizing: border-box;
+  min-height: 0;
+  width: 100%;
+  padding-inline: 16px;
+  text-align: center;
+}
+
+.audio-intro > svg {
+  flex: none;
+  color: #bcbcbc;
+  font-size: 40px;
+}
+
+.audio-intro h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  max-width: min(100%, 36ch);
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(24px, 4vw, 40px);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.audio-intro p {
+  margin: 0;
+  color: #bcbcbc;
+}
+
+.audio-player .file-preview-media {
+  flex: none;
+  height: auto;
+}
+
+.audio-player .file-preview-media audio {
+  display: none;
+}
+
+.audio-player .video-controls {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr) auto minmax(32px, 80px) auto;
+  grid-template-areas:
+    "timeline timeline timeline timeline timeline"
+    "play time mute volume actions";
+  width: min(640px, calc(100% - 32px));
+  padding: 0;
+  background: transparent;
+}
+
+.audio-player .video-controls .video-timeline {
+  grid-area: timeline;
+  width: 100%;
+  margin: 0;
+}
+
+.audio-player .video-play { grid-area: play; }
+.audio-player .video-time { grid-area: time; }
+.audio-player .video-time span { display: inline; }
+.audio-player .video-mute { grid-area: mute; }
+.audio-player .video-volume { grid-area: volume; width: calc(100% - 8px); }
+.audio-player .player-actions { grid-area: actions; }
+
+.audio-player .player-settings {
+  bottom: 52px;
+  max-height: min(50dvh, 20rem);
+}

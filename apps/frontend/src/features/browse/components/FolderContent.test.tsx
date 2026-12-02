@@ -472,7 +472,7 @@ describe('FolderContent activation behavior', () => {
 
     await user.dblClick(getByRole('button', { name: 'report.pdf' }));
 
-    expect(getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
     expect(await findByText('filePreview.unsupported')).toBeTruthy();
     expect(document.querySelector('[data-testid="folder-content-scroll"]')?.hasAttribute('hidden')).toBe(true);
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
@@ -496,11 +496,11 @@ describe('FolderContent activation behavior', () => {
     const opener = view.getByRole('button', { name: 'report.pdf' });
     await user.dblClick(opener);
     await user.click(view.getByRole('button', { name: 'browser back' }));
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(scroll.scrollTop).toBe(300);
     await user.click(view.getByRole('button', { name: 'browser forward' }));
-    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
     await user.click(view.getByRole('button', { name: 'filePreview.close' }));
     expect(document.activeElement).toBe(opener);
   });
@@ -560,7 +560,7 @@ describe('FolderContent activation behavior', () => {
     expect(next.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(next);
     await user.keyboard('{Escape}');
-    expect(queryByRole('article')).toBeNull();
+    expect(queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(h.mockClearSelection).not.toHaveBeenCalled();
   });
@@ -569,19 +569,19 @@ describe('FolderContent activation behavior', () => {
     const user = userEvent.setup();
     const view = render(<FolderContent />);
     await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
-    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
 
     h.storeState.content = [h.contentItems[0]];
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
     h.storeState.content = h.contentItems;
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
 
     await user.dblClick(view.getByRole('button', { name: 'report.pdf' }));
     h.storeState.selectedSpace = { ...h.selectedSpace, id: 2 };
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
   });
 
   it('does not auto-download on single click in touch-capable desktop layout', async () => {
@@ -610,7 +610,7 @@ describe('FolderContent activation behavior', () => {
       item.click();
     });
 
-    expect(getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
   });
 
@@ -702,7 +702,7 @@ describe('FolderContent activation behavior', () => {
 
     opener.focus();
     await user.keyboard('{Enter}');
-    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
     expect(await view.findByText('Archive result')).toBeTruthy();
     expect(view.getByText('Archive / docs')).toBeTruthy();
     expect(fetchFilePreview).toHaveBeenNthCalledWith(1, 7, 'docs/report.pdf', expect.any(AbortSignal));
@@ -719,7 +719,7 @@ describe('FolderContent activation behavior', () => {
     scroll.scrollTop = 8;
     await user.keyboard('{Escape}');
 
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
     expect(view.getAllByRole('button', { name: 'report.pdf' })).toHaveLength(2);
     expect(view.getByRole('button', { name: 'folderContent.searchLoadMore' })).toBeTruthy();
     expect(document.activeElement).toBe(opener);
@@ -750,11 +750,11 @@ describe('FolderContent activation behavior', () => {
     const user = userEvent.setup();
     const view = render(<FolderContent />);
     await user.click(view.getByRole('button', { name: 'report.pdf' }));
-    expect(view.getByRole('article', { name: 'report.pdf' })).toBeTruthy();
+    expect(view.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
 
     h.searchModeState.query = 'report.pdf';
     view.rerender(<FolderContent />);
-    expect(view.queryByRole('article')).toBeNull();
+    expect(view.queryByRole('dialog')).toBeNull();
     expect(fetchFilePreview).toHaveBeenCalledTimes(1);
   });
 

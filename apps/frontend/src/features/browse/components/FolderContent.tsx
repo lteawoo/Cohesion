@@ -1264,7 +1264,6 @@ const FolderContent: React.FC = () => {
           <FilePreview
             file={previewFile}
             spaceId={previewSpaceId}
-            mobile={isMobileLayout}
             previous={previousPreviewFile}
             next={nextPreviewFile}
             onNavigate={openPreview}

@@ -9,7 +9,7 @@ function clock(seconds: number) {
   return [...parts, total % 60].map((part, i) => i ? String(part).padStart(2, '0') : part).join(':');
 }
 
-export default function VideoControls({ player, source }: {
+export default function MediaControls({ player, source }: {
   player: RefObject<HTMLDivElement | null>;
   source: string | number;
 }) {
@@ -20,9 +20,9 @@ export default function VideoControls({ player, source }: {
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const sound = useRef({ muted: false, volume: 1 });
-  const video = () => player.current?.querySelector('video');
+  const media = () => player.current?.querySelector<HTMLMediaElement>('audio, video');
   useEffect(() => {
-    const el = player.current?.querySelector('video');
+    const el = player.current?.querySelector<HTMLMediaElement>('audio, video');
     if (!el) return;
     el.volume = sound.current.volume;
     el.muted = sound.current.muted;
@@ -50,7 +50,7 @@ export default function VideoControls({ player, source }: {
   const muteLabel = t(silent ? 'filePreview.unmuteVideo' : 'filePreview.muteVideo');
   return <>
     <button className="video-play" type="button" title={playbackLabel} aria-label={playbackLabel} onClick={() => {
-      const el = video();
+      const el = media();
       if (el?.paused) void el.play().catch(() => {});
       else el?.pause();
     }}>{playing ? <PauseOutlined /> : <CaretRightOutlined />}</button>
@@ -58,18 +58,18 @@ export default function VideoControls({ player, source }: {
     <input className="video-timeline" type="range" aria-label={t('filePreview.seekVideo')} min={0}
       max={duration} step="any" value={Math.min(position, duration)} disabled={!duration}
       aria-valuetext={clock(position)} onChange={event => {
-        const el = video();
+        const el = media();
         if (el) el.currentTime = Number(event.target.value);
       }} />
     <button className="video-mute" type="button" title={muteLabel} aria-label={muteLabel} onClick={() => {
-      const el = video();
+      const el = media();
       if (!el) return;
       if (el.volume === 0) el.volume = 1;
       el.muted = !silent;
     }}>{silent ? <MutedOutlined /> : <SoundOutlined />}</button>
     <input className="video-volume" type="range" aria-label={t('filePreview.videoVolume')}
       min={0} max={1} step={0.01} value={muted ? 0 : volume} onChange={event => {
-        const el = video();
+        const el = media();
         if (!el) return;
         el.volume = Number(event.target.value);
         el.muted = false;

@@ -17,3 +17,10 @@ it('normalizes SRT timestamp separators without changing the dialogue', () => {
     .toContain('00:00:01.000 --> 00:00:02.500\n1,000');
   expect(parse('invalid', 'demo.srt')).toEqual([]);
 });
+
+it('accepts WebVTT cues with identifiers and skips files containing only comments', () => {
+  const cue = '00:01.000 --> 00:00:02.000 align:start\nCaption';
+  const source = `WEBVTT\n\nintro\n${cue}`;
+  expect(parse(source, 'demo.vtt')[0].vtt).toBe(source);
+  expect(parse(`WEBVTT\n\nNOTE\n${cue}`, 'demo.vtt')).toEqual([]);
+});
