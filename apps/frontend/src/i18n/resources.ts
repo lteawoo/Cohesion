@@ -279,6 +279,7 @@ export const koTranslations = {
   },
   serverSettings: {
     publicOrigin: "외부 공유 HTTPS 주소",
+    originHelp: "도움말",
     invalidOrigin: "경로, 계정 정보, 쿼리 없이 접속 가능한 HTTPS 주소를 입력하세요.",
     originHint: "외부 HTTPS 접속을 먼저 구성하세요. 저장하면 파일 요청과 다운로드 링크에 즉시 적용됩니다. 비우고 저장하면 현재 주소를 사용합니다. 휴대폰의 Wi-Fi를 끄고 새 링크가 열리는지 확인하세요.",
     validationWebPort: "WEB 포트는 1~65535 범위의 숫자여야 합니다.",
@@ -1184,6 +1185,7 @@ export const enTranslations = {
   },
   serverSettings: {
     publicOrigin: "External HTTPS sharing address",
+    originHelp: "Help",
     invalidOrigin: "Enter a reachable HTTPS origin with no path, credentials or query.",
     originHint: "Configure external HTTPS access first. Saving immediately applies this address to file request and download links. Clear and save to use the current address. Turn off Wi-Fi on your phone and open a newly copied link to check access.",
     validationWebPort: "WEB port must be a number between 1 and 65535.",

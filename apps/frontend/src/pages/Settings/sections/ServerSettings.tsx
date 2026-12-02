@@ -310,30 +310,31 @@ const ServerSettings = () => {
               />
             )}
           />
-          <SettingRow
-            left={(
-              <div className="settings-label-stack">
-                <label htmlFor="public-origin">{t('serverSettings.publicOrigin')}</label>
-                <Text type="secondary">{t('serverSettings.originHint')}</Text>
-              </div>
-            )}
-            right={(
-              <Input
-                id="public-origin"
-                type="url"
-                className="settings-input-compact"
-                allowClear
-                aria-label={t('serverSettings.publicOrigin')}
-                value={config.publicOrigin ?? ''}
-                placeholder="https://files.example.com"
-                disabled={!canWriteServerSettings}
-                onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-                  setConfig({ ...config, publicOrigin: event.target.value });
-                  setHasChanges(true);
-                }}
-              />
-            )}
-          />
+          <div className="settings-public-origin">
+            <SettingRow
+              left={<label htmlFor="public-origin">{t('serverSettings.publicOrigin')}</label>}
+              right={(
+                <Input
+                  id="public-origin"
+                  type="url"
+                  className="settings-input-compact"
+                  allowClear
+                  aria-label={t('serverSettings.publicOrigin')}
+                  value={config.publicOrigin ?? ''}
+                  placeholder="https://files.example.com"
+                  disabled={!canWriteServerSettings}
+                  onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                    setConfig({ ...config, publicOrigin: event.target.value });
+                    setHasChanges(true);
+                  }}
+                />
+              )}
+            />
+            <details className="settings-disclosure">
+              <summary>{t('serverSettings.originHelp')}</summary>
+              <p>{t('serverSettings.originHint')}</p>
+            </details>
+          </div>
         </div>
       </SettingGroup>
 

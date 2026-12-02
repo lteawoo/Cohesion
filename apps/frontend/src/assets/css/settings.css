@@ -130,6 +130,22 @@
   font-weight: 400;
 }
 
+.settings-disclosure {
+  color: var(--ant-color-text-secondary);
+}
+
+.settings-disclosure summary {
+  align-content: center;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.settings-disclosure p {
+  max-width: 56ch;
+  margin: 0 0 8px;
+}
+
 .settings-select-compact {
   width: 144px;
   max-width: 100%;
@@ -169,18 +185,20 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--ant-color-link);
+  color: var(--ant-color-text);
   font: inherit;
   text-align: start;
-  cursor: pointer;
-}
-
-.settings-table-link:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .settings-table-pagination {
   flex-wrap: wrap;
+}
+
+.settings-table-pagination.ant-pagination .ant-pagination-options {
+  display: inline-flex;
 }
 
 .settings-permission-list.ant-checkbox-group {
@@ -360,6 +378,22 @@
 }
 
 @media (max-width: 480px) {
+  .settings-row-label:has(.settings-label-stack) {
+    flex-basis: 100%;
+  }
+
+  .settings-public-origin .settings-row-control {
+    flex-basis: 100%;
+  }
+
+  .settings-public-origin .settings-row-control .settings-input-compact {
+    width: 100%;
+  }
+
+  .settings-disclosure summary {
+    min-height: 44px;
+  }
+
   .space-capacity-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

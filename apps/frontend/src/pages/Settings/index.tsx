@@ -194,6 +194,7 @@ const SettingsPage = () => {
         )}
 
         <Content
+          key={effectiveSection}
           className="layout-content-scroll settings-content"
           style={{
             background: token.colorBgContainer,
