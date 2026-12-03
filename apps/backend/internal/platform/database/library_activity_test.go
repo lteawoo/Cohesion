@@ -16,7 +16,7 @@ func TestActivityAdoptsOnlyOutstandingLegacyJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, state := range []string{"ready", "failed", "queued", "running"} {
-		if _, err = db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state) VALUES(1,?,'media','v',?)", state, state); err != nil {
+		if _, err = db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state) VALUES(1,?,?,'v',?)", state, state, state); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -26,7 +26,7 @@ func TestActivityAdoptsOnlyOutstandingLegacyJobs(t *testing.T) {
 		}
 	}
 	var rows, total int
-	if err = db.QueryRow("SELECT COUNT(*),SUM(total) FROM library_activity WHERE finished IS NULL").Scan(&rows, &total); err != nil || rows != 1 || total != 2 {
+	if err = db.QueryRow("SELECT COUNT(*),SUM(total) FROM library_activity WHERE finished IS NULL").Scan(&rows, &total); err != nil || rows != 2 || total != 2 {
 		t.Fatal(rows, total, err)
 	}
 	if err = db.QueryRow("SELECT COUNT(*) FROM library_activity WHERE finished IS NOT NULL").Scan(&rows); err != nil || rows != 0 {

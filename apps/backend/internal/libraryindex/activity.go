@@ -100,16 +100,25 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 		}
 	}
 	s.mu.Unlock()
-	sort.Slice(report.Active, func(i, j int) bool { return report.Active[i].StartedAt.Before(report.Active[j].StartedAt) })
+	sort.Slice(report.Active, func(i, j int) bool {
+		a, b := report.Active[i], report.Active[j]
+		if a.StartedAt.Equal(b.StartedAt) {
+			if a.SpaceID != b.SpaceID {
+				return a.SpaceID < b.SpaceID
+			}
+			return a.Scope < b.Scope
+		}
+		return a.StartedAt.Before(b.StartedAt)
+	})
 	return report, nil
 }
 
 func activityRows(ctx context.Context, tx *sql.Tx, allowed string, spaces map[int64]ActivitySpace, active bool) ([]ActivityItem, error) {
-	filter := " AND a.finished >= (unixepoch()-3600)*1000 ORDER BY a.finished DESC,a.id DESC LIMIT 20"
+	filter := " AND a.finished >= (unixepoch()-3600)*1000 ORDER BY a.finished DESC,a.finished_order DESC LIMIT 20"
 	current := "''"
 	if active {
 		filter = " AND a.finished IS NULL ORDER BY a.started,a.id"
-		current = `COALESCE((SELECT path FROM library_thumbnails t WHERE t.space_id=a.space_id AND t.state='running' LIMIT 1),'')`
+		current = `COALESCE((SELECT path FROM library_thumbnails t WHERE t.space_id=a.space_id AND t.folder=a.scope AND t.state='running' LIMIT 1),'')`
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.space_id,a.kind,a.scope,a.token,a.started,a.finished,a.total,a.completed,a.failed,a.discovered,`+current+`, (SELECT json_group_array(path) FROM library_activity_failures f WHERE f.activity_id=a.id)
  FROM library_activity a WHERE a.space_id IN (SELECT value FROM json_each(?))`+filter, allowed)

@@ -168,3 +168,81 @@ func TestActivityVisibilityScopeAndRetention(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// One space may have a steady stream of uploads to one folder while a batch
+// in another folder reaches a terminal result.
+func TestThumbnailActivitiesStayWithTheirFolder(t *testing.T) {
+	f := setup(t, nil)
+	for _, p := range []string{"여행/a.mkv", "가족/a.mkv", "root.mkv"} {
+		f.write(p, "data")
+	}
+	f.scan()
+	batch := func(rows []ActivityItem, scope string) ActivityItem {
+		t.Helper()
+		for _, row := range rows {
+			if row.Kind == "thumbnail" && row.Scope == scope {
+				return row
+			}
+		}
+		t.Fatalf("missing %q in %+v", scope, rows)
+		return ActivityItem{}
+	}
+	r := f.report(1)
+	if len(r.Active) != 3 {
+		t.Fatal(r.Active)
+	}
+	original := batch(r.Active, "여행")
+	family := batch(r.Active, "가족")
+	root := batch(r.Active, "")
+	if root.Total != 1 || family.ID == original.ID || family.Total != 1 || original.Total != 1 {
+		t.Fatal(r.Active)
+	}
+	transition := func(p, state string) {
+		t.Helper()
+		if _, err := f.db.Exec("UPDATE library_thumbnails SET state=? WHERE space_id=1 AND path=?", state, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	transition("여행/a.mkv", "running")
+	r = f.report(1)
+	if v := batch(r.Active, "여행"); v.ID != original.ID || v.CurrentPath != "여행/a.mkv" || v.Status != "running" {
+		t.Fatal(v)
+	}
+	if v := batch(r.Active, "가족"); v.ID != family.ID || v.CurrentPath != "" || v.Status != "queued" {
+		t.Fatal(v)
+	}
+	f.write("가족/b.mkv", "more")
+	f.NotifyPath(1, "가족/b.mkv")
+	f.scan()
+	transition("여행/a.mkv", "failed")
+	r = f.report(1)
+	if len(r.Active) != 2 {
+		t.Fatal(r.Active)
+	}
+	if v := batch(r.Recent, "여행"); v.ID != original.ID || v.Status != "failed" || v.Total != 1 || len(v.FailurePaths) != 1 || v.FailurePaths[0] != "여행/a.mkv" {
+		t.Fatal(v)
+	}
+	if v := batch(r.Active, "가족"); v.ID != family.ID || v.Total != 2 || v.Failed != 0 || len(v.FailurePaths) != 0 {
+		t.Fatal(v)
+	}
+	if _, err := f.db.Exec("DELETE FROM library_thumbnails WHERE path='root.mkv'"); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.report(1).Active; len(v) != 1 || v[0].Scope != "가족" || v[0].Total != 2 {
+		t.Fatal(v)
+	}
+	for i := range 2 {
+		j, err := f.next(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		transition(j.name, "ready")
+		if i == 0 && batch(f.report(1).Active, "가족").Completed != 1 {
+			t.Fatal("family progress lost")
+		}
+	}
+	r = f.report(1)
+	if len(r.Active) != 0 || r.Recent[0].ID != family.ID || r.Recent[0].Completed != 2 || r.Recent[0].Status != "completed" {
+		t.Fatal(r)
+	}
+}
