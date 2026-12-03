@@ -27,7 +27,7 @@ func queue(ctx context.Context, db executor, id int64, p, version string) error 
 	now := time.Now().UnixMilli()
 	_, err := db.ExecContext(ctx, `INSERT INTO library_thumbnails(space_id,path,folder,version,state,updated,next_attempt)
  SELECT id,?,?,?,'queued',?,? FROM space WHERE id=?
- ON CONFLICT(space_id,path) DO UPDATE SET state='queued',jpeg=NULL,attempts=0,next_attempt=excluded.next_attempt,
+ ON CONFLICT(space_id,path) DO UPDATE SET state='queued',jpeg=NULL,failure_reason='unknown',attempts=0,next_attempt=excluded.next_attempt,
  updated=excluded.updated,version=excluded.version WHERE version!=excluded.version`, p, folder, version, now, now, id)
 	return err
 }
@@ -51,7 +51,7 @@ func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.Fil
 }
 
 func (s *Service) Retry(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='queued',attempts=0,next_attempt=0,updated=? WHERE space_id=? AND state='failed'", time.Now().UnixMilli(), id)
+	_, err := s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='queued',failure_reason='unknown',attempts=0,next_attempt=0,updated=? WHERE space_id=? AND state='failed'", time.Now().UnixMilli(), id)
 	if err == nil {
 		signal(s.work)
 	}
@@ -188,7 +188,7 @@ func (s *Service) process(ctx context.Context, j job) error {
 	if renderErr != nil || len(jpeg) == 0 {
 		return s.fail(ctx, j, renderErr)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',jpeg=?,updated=?,attempts=0,next_attempt=0
+	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',failure_reason='unknown',jpeg=?,updated=?,attempts=0,next_attempt=0
  WHERE space_id=? AND path=? AND version=? AND state='running'`, jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
 	return err
 }
@@ -200,12 +200,14 @@ func (s *Service) fail(ctx context.Context, j job, cause error) error {
 	now := time.Now()
 	state := "failed"
 	var due int64
-	if j.attempts < len(delays) && !errors.Is(cause, ErrUnsupportedThumbnail) {
+	reason := thumbnailFailure(cause)
+	if j.attempts < len(delays) && reason.retryable() && !errors.Is(cause, ErrUnsupportedThumbnail) {
+		reason = FailureUnknown
 		state = "queued"
 		due = now.Add(delays[j.attempts]).UnixMilli()
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,attempts=attempts+1,next_attempt=?,updated=?,jpeg=NULL
- WHERE space_id=? AND path=? AND version=? AND state='running'`, state, due, now.UnixMilli(), j.id, j.name, j.version)
+	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,failure_reason=?,attempts=attempts+1,next_attempt=?,updated=?,jpeg=NULL
+ WHERE space_id=? AND path=? AND version=? AND state='running'`, state, string(reason), due, now.UnixMilli(), j.id, j.name, j.version)
 	return err
 }
 func (s *Service) stale(ctx context.Context, j job, dir string, cause error) error {

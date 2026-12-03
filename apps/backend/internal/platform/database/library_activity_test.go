@@ -33,3 +33,37 @@ func TestActivityAdoptsOnlyOutstandingLegacyJobs(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestMigrateThumbnailFailureReasonsPreservesPriorHistory(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err = Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	// Reconstruct the previous release's layout, including an existing failed job and recent result.
+	_, err = db.Exec(`DROP TRIGGER library_activity_rendered;
+ ALTER TABLE library_thumbnails DROP COLUMN failure_reason;
+ ALTER TABLE library_activity_failures DROP COLUMN reason;
+ INSERT INTO space(space_name,space_path) VALUES('s','/s');
+ INSERT INTO library_thumbnails(space_id,path,folder,version,state,attempts) VALUES(1,'x.mkv','','v','failed',3);
+ INSERT INTO library_activity(id,space_id,kind,started,finished,total,failed) VALUES(1,1,'thumbnail',1,unixepoch()*1000,1,1);
+ INSERT INTO library_activity_failures(activity_id,path) VALUES(1,'x.mkv');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err = Migrate(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var code, history, state string
+	var attempts int
+	err = db.QueryRow("SELECT t.failure_reason,t.state,t.attempts,f.reason FROM library_thumbnails t JOIN library_activity_failures f ON f.path=t.path").Scan(&code, &state, &attempts, &history)
+	if err != nil || code != "unknown" || history != "unknown" || state != "failed" || attempts != 3 {
+		t.Fatal(code, state, attempts, history, err)
+	}
+}

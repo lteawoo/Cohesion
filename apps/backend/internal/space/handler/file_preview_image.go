@@ -111,5 +111,12 @@ func photoDecodeError(webErr *web.Error) error {
 	if errors.As(webErr.Err, &ioError) || webErr.Code == 408 {
 		return webErr.Err
 	}
-	return errors.Join(libraryindex.ErrUnsupportedThumbnail, webErr)
+	reason := libraryindex.FailureDecodeFailed
+	switch {
+	case webErr.Code == 413:
+		reason = libraryindex.FailureTooLarge
+	case webErr.Code == 415 && (webErr.Err == nil || errors.Is(webErr.Err, image.ErrFormat)):
+		reason = libraryindex.FailureUnsupported
+	}
+	return errors.Join(reason, libraryindex.ErrUnsupportedThumbnail, webErr)
 }
