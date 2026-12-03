@@ -113,7 +113,13 @@ func (h *Handler) handleExternalTools(w http.ResponseWriter, r *http.Request) *w
 	default:
 		return &web.Error{Code: 404, Message: "Unknown tool action"}
 	}
-	report := h.toolReport(r.Context())
+	ctx := r.Context()
+	if action == "install" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+	}
+	report := h.toolReport(ctx)
 	if action != "" {
 		mediaToolGeneration.Add(1)
 	}
@@ -122,7 +128,7 @@ func (h *Handler) handleExternalTools(w http.ResponseWriter, r *http.Request) *w
 		if report.Capabilities["thumbnail"] {
 			signature = ThumbnailToolSignature()
 		}
-		if err := h.libraryIndex.RefreshThumbnailTools(r.Context(), signature); err != nil {
+		if err := h.libraryIndex.RefreshThumbnailTools(ctx, signature); err != nil {
 			return &web.Error{Code: 503, Message: "Could not refresh thumbnail jobs", Err: err}
 		}
 	}
