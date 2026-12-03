@@ -36,14 +36,13 @@ Sign in as an administrator and open **Settings → File processing**. Check whe
 
 After correcting the cause, retry the failed thumbnails for that space. An unresolved file stays on the list while the worker retries it and disappears when its thumbnail is ready or the source is removed. Clearing a result in **Tasks** only dismisses it in your browser. The settings page keeps showing the server’s current state even after the recent activity has expired.
 
-### Video thumbnails on a Windows ZIP installation
+### Manage external tools
 
-The Windows ZIP includes Cohesion. Video thumbnails also require FFmpeg. JPEG, PNG, GIF and WebP thumbnails use the built-in image decoder.
+Open **Settings → External tools** as an administrator. Expand **FFmpeg** to see the executable paths and versions used by the server. Video thumbnails need FFmpeg. Resolution conversion also needs ffprobe and a supported video encoder. Image thumbnails use the built-in decoder.
 
-1. Download a static Windows build listed on the [FFmpeg download page](https://ffmpeg.org/download.html#build-windows).
-2. Find the folder containing the server’s active `config.prod.yaml`. The default is `%USERPROFILE%\.cohesion\config` for the account that runs Cohesion. Create `media-tools` inside that folder and copy `ffmpeg.exe` and `ffprobe.exe` from the build’s `bin` folder into it.
-3. Restart Cohesion. It checks the protected tool folder first and then the server process’s PATH. Installing or replacing FFmpeg schedules a new attempt for files that failed because of the tool.
-4. Open **Tasks**, expand a failed result, and read the reason beside the file. Members with write access can also retry the space’s failed thumbnails after correcting a problem.
+On a Windows x64 ZIP installation, **Install or update** downloads a pinned FFmpeg bundle and verifies its checksum. Cohesion activates the pair after both programs pass their version checks. If the download or verification fails, the previous installation stays active. Existing manual installations in the service account’s configuration directory under `media-tools` and on its PATH remain usable.
+
+For a system-managed installation, install or update FFmpeg with the server’s package manager and choose **Recheck**. If you changed the service account’s PATH, restart the service so it inherits the change. When Cohesion detects the restored tool, the worker retries thumbnails that failed because of it. **Manage tool** beside a tool-related failure opens the corresponding entry.
 
 ## Open a file
 

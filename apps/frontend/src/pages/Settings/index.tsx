@@ -7,6 +7,7 @@ import {
   GlobalOutlined,
   ClusterOutlined,
   FileSearchOutlined,
+  ToolOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
   AuditOutlined,
@@ -19,6 +20,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import GeneralSettings from './sections/GeneralSettings';
 import AppearanceSettings from './sections/AppearanceSettings';
 import FileProcessingSettings from './sections/FileProcessingSettings';
+import ExternalToolsSettings from './sections/ExternalToolsSettings';
 import ServerSettings from './sections/ServerSettings';
 import SpaceSettings from './sections/SpaceSettings';
 import AccountSettings from './sections/AccountSettings';
@@ -39,6 +41,7 @@ type SettingsSection =
   | 'general'
   | 'appearance'
   | 'processing'
+  | 'external-tools'
   | 'server'
   | 'spaces'
   | 'permissions'
@@ -53,22 +56,23 @@ const SettingsPage = () => {
   const isMobile = !screens.lg;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const processingRoute = useLocation().pathname.replace(/\/$/, '') === '/settings/processing';
+  const path = useLocation().pathname.replace(/\/$/, '');
+  const routeSection = path === '/settings/processing' ? 'processing' : path === '/settings/external-tools' ? 'external-tools' : undefined;
   const isAdmin = user?.role === 'admin';
   const [localSection, setLocalSection] = useState<SettingsSection>('profile');
   const [isNavOpen, setIsNavOpen] = useState(false);
 
-  const selectedSection = processingRoute ? 'processing' : localSection;
+  const selectedSection = routeSection ?? localSection;
   useEffect(() => {
-    if (processingRoute && !isAdmin) navigate('/settings', { replace: true });
-  }, [processingRoute, isAdmin, navigate]);
+    if (routeSection && !isAdmin) navigate('/settings', { replace: true });
+  }, [routeSection, isAdmin, navigate]);
 
   const selectSection = (section: SettingsSection) => {
-    if (section === 'processing') {
-      if (isAdmin && !processingRoute) navigate('/settings/processing');
+    if (section === 'processing' || section === 'external-tools') {
+      if (isAdmin && section !== routeSection) navigate('/settings/' + section);
     } else {
       setLocalSection(section);
-      if (processingRoute) navigate('/settings');
+      if (routeSection) navigate('/settings');
     }
     setIsNavOpen(false);
   };
@@ -103,6 +107,8 @@ const SettingsPage = () => {
       key: 'processing',
       icon: <FileSearchOutlined />,
       label: t('settingsPage.sections.processing'),
+    }, {
+      key: 'external-tools', icon: <ToolOutlined />, label: t('settingsPage.sections.externalTools'),
     }] : []),
     ...(canAccessSpaceSettings ? [{
       key: 'spaces',
@@ -132,7 +138,7 @@ const SettingsPage = () => {
   ], [isAdmin, canAccessAccountSettings, canAccessAuditLogs, canAccessServerSettings, canAccessSpaceSettings, t]);
 
   const effectiveSection: SettingsSection = (
-    (selectedSection === 'processing' && !isAdmin) ||
+    (routeSection && !isAdmin) ||
     (selectedSection === 'server' && !canAccessServerSettings) ||
     (selectedSection === 'spaces' && !canAccessSpaceSettings) ||
     (selectedSection === 'permissions' && !canAccessAccountSettings) ||
@@ -150,6 +156,8 @@ const SettingsPage = () => {
         return <GeneralSettings />;
       case 'appearance':
         return <AppearanceSettings />;
+      case 'external-tools':
+        return <ExternalToolsSettings key={user?.id} />;
       case 'processing':
         return <FileProcessingSettings />;
       case 'server':
