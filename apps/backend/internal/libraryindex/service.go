@@ -34,7 +34,7 @@ type Service struct {
 	pending  map[int64]map[string]bool
 	progress map[int64]int
 	roots    map[int64]string
-	watcher  *fsnotify.Watcher
+	watcher  *catalogWatcher
 	changed  chan struct{}
 	work     chan struct{}
 
@@ -135,13 +135,15 @@ func IsVideo(name string) bool {
 }
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	watcher, err := fsnotify.NewWatcher()
+	native, err := fsnotify.NewWatcher()
+	var watcher *catalogWatcher
 	if err == nil {
+		watcher = &catalogWatcher{Watcher: native, changed: s.onFilesystemChange}
 		s.mu.Lock()
 		s.watcher = watcher
 		s.mu.Unlock()
 		wg.Add(1)
-		go func() { defer wg.Done(); s.watch(ctx, watcher) }()
+		go func() { defer wg.Done(); s.watch(ctx, native) }()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); s.worker(ctx) }()
@@ -150,6 +152,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.watcher = nil
 		s.mu.Unlock()
 		if watcher != nil {
+			watcher.pruneSubtreeWatches(nil)
 			watcher.Close()
 		}
 		wg.Wait()
@@ -196,18 +199,24 @@ func (s *Service) watch(ctx context.Context, w *fsnotify.Watcher) {
 			if !event.Has(fsnotify.Create) && !event.Has(fsnotify.Remove) && !event.Has(fsnotify.Rename) && !event.Has(fsnotify.Write) && !event.Has(fsnotify.Chmod) {
 				continue
 			}
-			s.mu.Lock()
-			roots := make(map[int64]string, len(s.roots))
-			for id, root := range s.roots {
-				roots[id] = root
-			}
-			s.mu.Unlock()
-			for id, root := range roots {
-				rel, err := filepath.Rel(root, event.Name)
-				if err == nil && filepath.IsLocal(rel) {
-					s.NotifyPath(id, filepath.ToSlash(rel))
-				}
-			}
+			s.onFilesystemChange(event.Name)
+		}
+	}
+}
+
+type catalogWatcher struct {
+	*fsnotify.Watcher
+	subtreeWatches
+	changed func(string)
+}
+
+func (s *Service) onFilesystemChange(name string) {
+	s.mu.Lock()
+	roots := s.roots // Published maps are replaced, never modified.
+	s.mu.Unlock()
+	for id, root := range roots {
+		if rel, err := filepath.Rel(root, name); err == nil && filepath.IsLocal(rel) {
+			s.NotifyPath(id, filepath.ToSlash(rel))
 		}
 	}
 }

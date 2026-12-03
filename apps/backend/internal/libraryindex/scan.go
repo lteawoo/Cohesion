@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"taeu.kr/cohesion/internal/protocolfs"
 )
 
@@ -65,6 +64,9 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 	s.roots = roots
 	w := s.watcher
 	s.mu.Unlock()
+	if w != nil {
+		w.pruneSubtreeWatches(roots)
+	}
 	delete(pending, 0)
 	if all {
 		for id := range roots {
@@ -306,7 +308,7 @@ func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries
 
 // Walk through pinned directories so a rename or symlink substitution cannot
 // redirect a subtree scan. ReadDir's bounded batches also cap directory buffers.
-func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *fsnotify.Watcher, visit func(string, os.FileInfo)) error {
+func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *catalogWatcher, visit func(string, os.FileInfo)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -342,7 +344,7 @@ func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base str
 		return nil
 	}
 	if watch != nil {
-		_ = watch.Add(filepath.Join(base, filepath.FromSlash(rel)))
+		watch.watchDirectory(base, rel)
 	}
 	fd, err := child.Open(".")
 	if errors.Is(err, os.ErrPermission) {

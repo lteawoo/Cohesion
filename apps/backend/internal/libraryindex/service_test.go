@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"taeu.kr/cohesion/internal/platform/database"
+	"taeu.kr/cohesion/internal/platform/fsops"
 )
 
 type fixture struct {
@@ -321,4 +322,51 @@ func TestStartupBackfillsCatalogedPhotos(t *testing.T) {
 	if _, state, err := f.Thumbnail(t.Context(), 1, "existing.webp", info); err != nil || state != "queued" {
 		t.Fatal(state, err)
 	}
+}
+
+func TestWatchedCollectionCanMoveToTrash(t *testing.T) {
+	f := setup(t, nil)
+	f.write("collection/deep/seed.txt", "seed")
+	base, err := os.OpenRoot(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	if err = base.Mkdir(".trash", 0700); err != nil {
+		t.Fatal(err)
+	}
+	trash, err := base.OpenRoot(".trash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer trash.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	awaitCatalog := func(name string, expected int) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			var count int
+			err := f.db.QueryRow("SELECT count(*) FROM file_search_index WHERE space_id=1 AND path=?", name).Scan(&count)
+			if err == nil && count == expected {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("catalog %q: got %d; want %d (error %v)", name, count, expected, err)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	awaitCatalog("collection/deep/seed.txt", 1)
+	// The initial walk has visited all descendants. Verify recursive external
+	// change delivery and use the same rooted rename as WebDAV DELETE.
+	f.write("collection/deep/한글.txt", "created after watcher installation")
+	awaitCatalog("collection/deep/한글.txt", 1)
+	if err := fsops.RenameRootNoReplace(base, "collection", trash, "collection"); err != nil {
+		t.Fatal(err)
+	}
+	awaitCatalog("collection/deep/seed.txt", 0)
 }
