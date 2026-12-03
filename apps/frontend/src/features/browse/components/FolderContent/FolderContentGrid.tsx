@@ -3,11 +3,13 @@ import { Card, Empty, Grid } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
 import { formatSize } from '../../constants';
-import { isImageFile, isVideoFile } from '../../utils/fileTypeUtils';
-import { VideoThumbnail } from '../VideoThumbnail';
-import { ImageThumbnail } from '../ImageThumbnail';
+import { getFileExtension, isVideoFile } from '../../utils/fileTypeUtils';
+import { FileThumbnail } from '../FileThumbnail';
+import { VisibleThumbnails } from '../visibleThumbnails';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { useTranslation } from 'react-i18next';
+
+const thumbnailImageExtensions = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp']);
 
 interface FolderContentGridProps {
   dataSource: FileNode[];
@@ -61,6 +63,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   resolveThumbnail,
 }) => {
   const { t } = useTranslation();
+  const [previews] = React.useState(() => new VisibleThumbnails());
   const resolvedEmptyText = emptyText ?? t('folderContent.folderEmpty');
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
@@ -84,6 +87,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
           {dataSource.map((item, index) => {
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
+            const image = isVideoFile(item.name) ? 'poster' : thumbnailImageExtensions.has(getFileExtension(item.name)) ? 'thumb' : undefined;
             return (
               <Card
                 key={item.path}
@@ -145,17 +149,9 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                     >
                       <FolderFilled style={{ fontSize: '48px', color: 'var(--app-folder-icon-color, #415a77)' }} />
                     </div>
-                  ) : thumbnail && isVideoFile(item.name) ? (
-                    <VideoThumbnail spaceId={thumbnail.spaceId} path={thumbnail.path}
+                  ) : thumbnail && image ? (
+                    <FileThumbnail registry={previews} spaceId={thumbnail.spaceId} path={thumbnail.path} image={image}
                       name={item.name} size={item.size} modified={item.modTime} />
-                  ) : isImageFile(item.name) && thumbnail ? (
-                    <ImageThumbnail
-                      spaceId={thumbnail.spaceId}
-                      path={thumbnail.path}
-                      alt={item.name}
-                      size={128}
-                      fit="cover"
-                    />
                   ) : (
                     <div
                       style={{
