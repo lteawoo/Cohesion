@@ -19,6 +19,9 @@ var searchIndexDDL string
 //go:embed queries/library_jobs.sql
 var libraryJobsDDL string
 
+//go:embed queries/library_activity.sql
+var libraryActivityDDL string
+
 //go:embed queries/download_links.sql
 var downloadLinksDDL string
 
@@ -86,7 +89,22 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			}
 		}
 	}
+	if err := installLibraryActivity(ctx, db); err != nil {
+		return err
+	}
 	return installShareHistory(ctx, db)
+}
+
+func installLibraryActivity(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, libraryActivityDDL); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func installShareHistory(ctx context.Context, db *sql.DB) error {

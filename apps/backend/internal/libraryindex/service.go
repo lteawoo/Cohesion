@@ -23,6 +23,9 @@ const searchFreshnessWait = 2 * time.Second
 
 type Renderer func(context.Context, *os.File) ([]byte, error)
 type Service struct {
+	// scanActivity is guarded by mu and exists only while a walk is in progress.
+	scanActivity map[int64]ActivityItem
+
 	db       *sql.DB
 	search   *spacestore.SearchIndexStore
 	render   Renderer

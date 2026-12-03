@@ -1,0 +1,88 @@
+-- Finished rows describe work actually performed. An unfinished thumbnail row
+-- owns all pending/running files for that space, including work after restart.
+CREATE TABLE IF NOT EXISTS library_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    space_id INTEGER NOT NULL REFERENCES space(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT '',
+    token TEXT NOT NULL DEFAULT '',
+    started INTEGER NOT NULL,
+    finished INTEGER,
+    total INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    discovered INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS library_thumbnail_batch ON library_activity(space_id) WHERE kind='thumbnail' AND finished IS NULL;
+CREATE INDEX IF NOT EXISTS library_activity_recent ON library_activity(space_id,finished DESC,id DESC);
+CREATE INDEX IF NOT EXISTS library_activity_expiry ON library_activity(finished) WHERE finished IS NOT NULL;
+CREATE TABLE IF NOT EXISTS library_activity_failures (
+    activity_id INTEGER NOT NULL REFERENCES library_activity(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    PRIMARY KEY(activity_id,path)
+);
+CREATE TRIGGER IF NOT EXISTS library_activity_remove_failures AFTER DELETE ON library_activity BEGIN
+    DELETE FROM library_activity_failures WHERE activity_id=OLD.id;
+END;
+CREATE TABLE IF NOT EXISTS library_preview_revision (
+    space_id INTEGER PRIMARY KEY REFERENCES space(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL
+);
+
+-- Adopt pending work from older installations; existing cache entries do not
+-- constitute a completed batch. The partial unique index makes this idempotent.
+INSERT OR IGNORE INTO library_activity(space_id,kind,scope,started,total)
+SELECT space_id,'thumbnail',CASE WHEN MIN(folder)=MAX(folder) THEN MIN(folder) ELSE '' END,
+       MIN(updated),COUNT(*) FROM library_thumbnails WHERE state IN ('queued','running') GROUP BY space_id;
+
+CREATE TRIGGER IF NOT EXISTS library_activity_enqueue AFTER INSERT ON library_thumbnails
+WHEN NEW.state='queued' BEGIN
+    INSERT INTO library_activity(space_id,kind,scope,started,total) VALUES(NEW.space_id,'thumbnail',NEW.folder,NEW.updated,1)
+    ON CONFLICT(space_id) WHERE kind='thumbnail' AND finished IS NULL DO UPDATE SET
+        total=total+1,scope=CASE WHEN scope=excluded.scope THEN scope ELSE '' END;
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_requeue AFTER UPDATE OF state ON library_thumbnails
+WHEN NEW.state='queued' AND OLD.state IN ('ready','failed') BEGIN
+    INSERT INTO library_activity(space_id,kind,scope,started,total) VALUES(NEW.space_id,'thumbnail',NEW.folder,NEW.updated,1)
+    ON CONFLICT(space_id) WHERE kind='thumbnail' AND finished IS NULL DO UPDATE SET
+        total=total+1,scope=CASE WHEN scope=excluded.scope THEN scope ELSE '' END;
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_rendered AFTER UPDATE OF state ON library_thumbnails
+WHEN OLD.state='running' AND NEW.state IN ('ready','failed') BEGIN
+    INSERT OR IGNORE INTO library_activity_failures(activity_id,path)
+    SELECT id,NEW.path FROM library_activity a WHERE a.space_id=NEW.space_id AND a.kind='thumbnail'
+        AND a.finished IS NULL AND NEW.state='failed'
+        AND (SELECT COUNT(*) FROM library_activity_failures f WHERE f.activity_id=a.id)<5;
+    UPDATE library_activity SET completed=completed+(NEW.state='ready'),failed=failed+(NEW.state='failed')
+    WHERE space_id=NEW.space_id AND kind='thumbnail' AND finished IS NULL;
+    INSERT INTO library_preview_revision(space_id,revision) SELECT NEW.space_id,1 WHERE NEW.state='ready'
+    ON CONFLICT(space_id) DO UPDATE SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_drop_pending AFTER DELETE ON library_thumbnails
+WHEN OLD.state IN ('queued','running') BEGIN
+    UPDATE library_activity SET total=total-1 WHERE space_id=OLD.space_id AND kind='thumbnail' AND finished IS NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_settle AFTER UPDATE OF total,completed,failed ON library_activity
+WHEN NEW.kind='thumbnail' AND NEW.finished IS NULL AND NEW.completed+NEW.failed=NEW.total BEGIN
+    DELETE FROM library_activity WHERE id=NEW.id AND total=0;
+    UPDATE library_activity SET finished=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS library_activity_prune_finished AFTER UPDATE OF finished ON library_activity
+WHEN NEW.finished IS NOT NULL BEGIN
+    DELETE FROM library_activity WHERE finished < (unixepoch()-3600)*1000;
+    DELETE FROM library_activity WHERE id IN (SELECT id FROM library_activity
+        WHERE space_id=NEW.space_id AND finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT -1 OFFSET 20);
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_prune_scan AFTER INSERT ON library_activity
+WHEN NEW.finished IS NOT NULL BEGIN
+    DELETE FROM library_activity WHERE finished < (unixepoch()-3600)*1000;
+    DELETE FROM library_activity WHERE id IN (SELECT id FROM library_activity
+        WHERE space_id=NEW.space_id AND finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT -1 OFFSET 20);
+END;
+CREATE TRIGGER IF NOT EXISTS library_activity_space_removed AFTER DELETE ON space BEGIN
+    DELETE FROM library_activity WHERE space_id=OLD.id;
+    DELETE FROM library_preview_revision WHERE space_id=OLD.id;
+END;
+
+DELETE FROM library_activity WHERE finished < (unixepoch()-3600)*1000;

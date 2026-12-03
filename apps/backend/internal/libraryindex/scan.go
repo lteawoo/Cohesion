@@ -127,12 +127,19 @@ type entry struct {
 	version  string
 }
 
-func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) error {
+func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) (scanErr error) {
+	activity := s.startScan(id, paths)
 	s.mu.Lock()
-	s.progress[id] = 0
 	watch := s.watcher
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.progress, id); s.mu.Unlock() }()
+	defer func() {
+		if scanErr != nil && ctx.Err() == nil {
+			if err := saveScan(ctx, s.db, activity, 0, 1); err != nil {
+				slog.Warn("could not record scan failure", "space", id, "error", err)
+			}
+		}
+		s.endScan(id)
+	}()
 	if watch != nil {
 		_ = watch.Add(filepath.Dir(dir))
 	}
@@ -149,6 +156,10 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 		if offline {
 			paths = map[string]bool{".": true}
+			activity.Scope = ""
+			s.mu.Lock()
+			s.scanActivity[id] = activity
+			s.mu.Unlock()
 		}
 	}
 	old := map[string]entry{}
@@ -189,11 +200,8 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 				e.version = fileVersion(info)
 			}
 			fresh[p] = e
-			if len(fresh)%128 == 0 {
-				s.mu.Lock()
-				s.progress[id] = len(fresh)
-				s.mu.Unlock()
-			}
+			activity.Discovered = len(fresh)
+			s.scanPosition(id, p, activity.Discovered)
 		})
 		scope.Dir.Close()
 		if err != nil {
@@ -217,7 +225,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET offline=0 WHERE space_id=? AND offline=1", id); err != nil {
 		return err
 	}
-	changed := false
+	changed := 0
 	now := time.Now()
 	for p, v := range fresh {
 		prev, exists := old[p]
@@ -225,7 +233,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		if exists && v.dir == prev.dir && v.size == prev.size && v.modified.Equal(prev.modified) && v.version == prev.version {
 			continue
 		}
-		changed = true
+		changed++
 		parent := path.Dir(p)
 		if parent == "." {
 			parent = ""
@@ -246,7 +254,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 	}
 	for p := range old {
-		changed = true
+		changed++
 		if _, err = tx.ExecContext(ctx, "DELETE FROM file_search_index WHERE space_id=? AND path=?", id, p); err != nil {
 			return err
 		}
@@ -254,7 +262,10 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			return err
 		}
 	}
-	if changed {
+	if changed > 0 {
+		if err = saveScan(ctx, tx, activity, changed, 0); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET revision=revision+1 WHERE space_id=?", id); err != nil {
 			return err
 		}
