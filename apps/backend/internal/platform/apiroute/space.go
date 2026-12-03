@@ -28,7 +28,7 @@ func ParseSpace(path string) (Space, bool) {
 		return route, true
 	case 2:
 		switch parts[1] {
-		case "browse", "preview", "quota", "members", "jobs":
+		case "browse", "preview", "preview-status", "quota", "members", "jobs":
 			route.Resource = parts[1]
 			return route, true
 		}

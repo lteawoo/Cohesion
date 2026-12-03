@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
@@ -74,41 +73,14 @@ func (h *Handler) handleSearchFiles(w http.ResponseWriter, r *http.Request) *web
 		})
 	}
 
-	spaces, err := h.spaceService.GetAllSpaces(r.Context())
-	if err != nil {
-		return &web.Error{
-			Code:    http.StatusInternalServerError,
-			Message: "Failed to get spaces",
-			Err:     err,
-		}
+	readableSpaces, accessErr := h.readableLibrarySpaces(r.Context(), claims.Username)
+	if accessErr != nil {
+		return accessErr
 	}
-
 	queryLower := strings.ToLower(query)
-	readableSpaces := make([]*space.Space, 0, len(spaces))
-	readableSpaceIDs := make([]int64, 0, len(spaces))
-
-	for _, item := range spaces {
-		allowed, accessErr := h.accountService.CanAccessSpaceByID(r.Context(), claims.Username, item.ID, account.PermissionRead)
-		if accessErr != nil {
-			return &web.Error{
-				Code:    http.StatusInternalServerError,
-				Message: "Failed to evaluate space access",
-				Err:     accessErr,
-			}
-		}
-		if !allowed {
-			continue
-		}
-		overlap, err := h.spaceService.OverlapsDownloadStorage(item.SpacePath)
-		if overlap || err != nil {
-			continue
-		}
-		readableSpaces = append(readableSpaces, item)
-		readableSpaceIDs = append(readableSpaceIDs, item.ID)
-	}
 
 	if h.searchIndexer != nil {
-		indexedResults, err := h.searchIndexer.Search(r.Context(), readableSpaceIDs, queryLower, limit+1)
+		indexedResults, err := h.searchIndexer.Search(r.Context(), librarySpaceIDs(readableSpaces), queryLower, limit+1)
 		if err != nil {
 			return &web.Error{
 				Code:    http.StatusInternalServerError,

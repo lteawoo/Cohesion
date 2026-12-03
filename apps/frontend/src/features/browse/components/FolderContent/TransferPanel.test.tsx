@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import TransferPanel from './TransferPanel';
+import type { LibraryJob } from '../../hooks/useLibraryActivity';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -216,10 +217,10 @@ describe('TransferPanel', () => {
   });
 });
 
-const failedJobs = {
-  scanning: false, offline: false, discovered: 2, pending: 0, running: 0, completed: 1, failed: 1, revision: 3,
-  updatedAt: '2026-12-03T02:00:00Z', folders: [],
-  failures: [{ path: 'films/movie.mkv', reason: 'thumbnailUnavailable' }],
+const worker: LibraryJob = {
+  id: 'job-3', spaceId: 17, spaceName: 'Library', scope: 'films', currentPath: 'films/movie.mkv',
+  kind: 'thumbnail', status: 'running', failurePaths: [], discovered: 0, total: 4, completed: 2, failed: 0,
+  startedAt: '2026-12-03T02:00:00Z',
 };
 
 it('opens an idle task panel and returns focus to its status-bar trigger on Escape', async () => {
@@ -236,18 +237,21 @@ it('opens an idle task panel and returns focus to its status-bar trigger on Esca
   expect(view.queryByTestId('transfer-center-panel')).toBeNull();
 });
 
-it('keeps other users’ transfers private and gates failed space tasks by write access', async () => {
+it('shows active and recent server jobs across spaces, with paths and no processing buttons', () => {
   useTransferCenterStore.getState().reset();
   useTransferCenterStore.getState().setOpen(true);
-  const user = userEvent.setup();
-  const retry = vi.fn().mockResolvedValue(undefined);
-  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} jobs={failedJobs} spaceName="Library" />);
-  expect(view.getByText('films/movie.mkv')).toBeTruthy();
-  expect(view.queryByText('fileOperations.jobRetry')).toBeNull();
-  expect(view.queryByText('fileOperations.transferStatusUploading')).toBeNull();
-  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} jobs={failedJobs} spaceName="Library" onRetryJobs={retry} />);
-  await user.click(view.getByText('fileOperations.jobRetry'));
-  expect(retry).toHaveBeenCalledOnce();
-  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} spaceName="Other" />);
-  expect(view.queryByText('films/movie.mkv')).toBeNull();
+  const finished: LibraryJob = { ...worker, id: 'scan-5', spaceId: 5, spaceName: 'Photos', kind: 'scan',
+    currentPath: '', scope: 'spring', status: 'partial', finishedAt: '2026-12-03T02:01:00Z' };
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
+    activity={{ spaces: [], active: [worker], recent: [finished] }} />);
+  expect(view.getByText('Library / films/movie.mkv')).toBeTruthy();
+  expect(view.getByText('Photos / spring')).toBeTruthy();
+  expect(view.getByText('fileOperations.workerStatus.partial')).toBeTruthy();
+  expect(view.getAllByRole('button')).toHaveLength(2);
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activityUnavailable />);
+  expect(view.queryByText('Photos / spring')).toBeNull();
+  expect(view.getByText('fileOperations.jobUnavailable')).toBeTruthy();
+  expect(view.queryByText('fileOperations.jobEmpty')).toBeNull();
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activity={{ active: [], recent: [], spaces: [] }} />);
+  expect(view.getByText('fileOperations.jobEmpty')).toBeTruthy();
 });

@@ -76,14 +76,17 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	return nil, errors.New("video contains no decodable frame")
 }
 
-func (h *Handler) serveVideoThumbnail(w http.ResponseWriter, r *http.Request, spaceID int64, path string, info os.FileInfo) *web.Error {
-	if !info.Mode().IsRegular() || !libraryindex.IsVideo(path) {
-		return &web.Error{Code: http.StatusUnsupportedMediaType, Message: "No video thumbnail"}
+func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, spaceID int64, path string, info os.FileInfo) *web.Error {
+	if !info.Mode().IsRegular() || !libraryindex.CanThumbnail(path) {
+		return &web.Error{Code: http.StatusUnsupportedMediaType, Message: "No thumbnail"}
 	}
 	if h.libraryIndex == nil {
 		return &web.Error{Code: http.StatusServiceUnavailable, Message: "Thumbnail service unavailable"}
 	}
 	query := r.URL.Query()
+	if query.Has("version") && !libraryindex.MatchesFileVersion(info, query.Get("version")) {
+		return &web.Error{Code: http.StatusConflict, Message: "File changed"}
+	}
 	if query.Has("modified") || query.Has("size") {
 		modified, err := time.Parse(time.RFC3339Nano, query.Get("modified"))
 		size, sizeErr := strconv.ParseInt(query.Get("size"), 10, 64)
@@ -105,11 +108,11 @@ func (h *Handler) serveVideoThumbnail(w http.ResponseWriter, r *http.Request, sp
 		w.Header().Set("Content-Disposition", "inline")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		http.ServeContent(w, r, "thumbnail.jpg", time.Time{}, bytes.NewReader(data))
-	case "queued", "running":
+	case "pending", "queued", "running":
 		w.Header().Set("Retry-After", "2")
 		w.WriteHeader(http.StatusAccepted)
 	case "failed", "unsupported":
-		return &web.Error{Code: http.StatusUnsupportedMediaType, Message: "No video thumbnail"}
+		return &web.Error{Code: http.StatusUnsupportedMediaType, Message: "No thumbnail"}
 	default:
 		return &web.Error{Code: http.StatusServiceUnavailable, Message: "Thumbnail service unavailable"}
 	}

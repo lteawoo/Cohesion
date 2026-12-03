@@ -76,11 +76,12 @@ func TestThumbnailRejectsStaleVersionBeforeQueueing(t *testing.T) {
 		status      int
 	}{
 		{"clip.mkv", "modified=2000-01-01T00:00:00Z&size=0", http.StatusConflict},
+		{"clip.mkv", "version=previous", http.StatusConflict},
 		{"clip.mkv", "modified=bad&size=0", http.StatusBadRequest},
 		{"document.txt", "", http.StatusUnsupportedMediaType},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/preview?"+tc.query, nil)
-		got := handler.serveVideoThumbnail(httptest.NewRecorder(), req, 1, tc.path, info)
+		got := handler.serveThumbnail(httptest.NewRecorder(), req, 1, tc.path, info)
 		if got == nil || got.Code != tc.status {
 			t.Errorf("%s?%s: got %v, want HTTP %d", tc.path, tc.query, got, tc.status)
 		}

@@ -476,7 +476,7 @@ func main() {
 		log.Fatal().Err(err).Msg("failed to recover transfer state")
 	}
 
-	library, err := libraryindex.New(db, spaceHandler.RenderVideoThumbnail, spaceService.OverlapsDownloadStorage)
+	library, err := libraryindex.New(db, spaceHandler.RenderThumbnail, spaceService.OverlapsDownloadStorage)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to open library index")
 	}

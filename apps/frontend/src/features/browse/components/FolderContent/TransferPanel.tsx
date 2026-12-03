@@ -12,7 +12,8 @@ import {
   StopOutlined,
   LoadingOutlined,
   UnorderedListOutlined,
-  WarningOutlined,
+  FileSearchOutlined,
+  PictureOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -25,13 +26,12 @@ import {
 import { useSpaceStore } from '@/stores/spaceStore';
 import type { BrowserTransferItem } from '@/stores/transferCenterStore';
 
-import type { SpaceJobs } from '../../hooks/useSpaceJobs';
+import type { LibraryActivity, LibraryJob } from '../../hooks/useLibraryActivity';
 
 interface TransferPanelProps {
-  spaceName?: string;
-  jobs?: SpaceJobs;
-  jobsUnavailable?: boolean;
-  onRetryJobs?: () => Promise<void>;
+  activity?: LibraryActivity;
+  activityUnavailable?: boolean;
+  activityLoading?: boolean;
   isMobile: boolean;
   onCancelUpload: (transferId: string) => void;
   onRetryTransfer?: (transferId: string) => void;
@@ -285,39 +285,37 @@ function TransferRow({
   );
 }
 
-function SpaceResult({ spaceName, jobs, onRetry }: {
-  spaceName?: string; jobs: SpaceJobs; onRetry?: () => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const [retrying, setRetrying] = React.useState(false);
-  const [error, setError] = React.useState(false);
-  const retry = async () => {
-    if (!onRetry || retrying) return;
-    setRetrying(true);
-    setError(false);
-    try { await onRetry(); }
-    catch { setError(true); }
-    finally { setRetrying(false); }
-  };
-  return <div className="explorer-job-row">
-    <small>{spaceName}</small>
-    {!jobs.scanning && jobs.revision > 0 && <div>{t('fileOperations.jobIndexed', { count: jobs.discovered })}</div>}
-    {!!jobs.completed && <div>{t('fileOperations.jobReady', { count: jobs.completed })}</div>}
-    {!!jobs.failed && <>
-      <details>
-        <summary>{t('fileOperations.jobFailed', { count: jobs.failed })}</summary>
-        <ul className="explorer-job-errors">{jobs.failures.map(failure => <li key={failure.path}>
-          <bdi>{failure.path}</bdi><small>{t('fileOperations.jobReason')}</small>
-        </li>)}</ul>
-      </details>
-      {onRetry && <Button size="small" loading={retrying} onClick={retry}>{t('fileOperations.jobRetry')}</Button>}
-      {error && <small role="alert">{t('fileOperations.jobRetryFailed')}</small>}
-    </>}
-  </div>;
+function LibraryJobRow({ job }: { job: LibraryJob }) {
+  const { t, i18n } = useTranslation();
+  const scanning = job.kind === 'scan';
+  const terminal = ['completed', 'failed', 'partial'].includes(job.status);
+  const path = [job.spaceName, job.currentPath || job.scope].filter(Boolean).join(' / ');
+  const counts = scanning
+    ? terminal ? t('fileOperations.jobChanges', { count: job.completed }) : t('fileOperations.jobFound', { count: job.discovered })
+    : t('fileOperations.jobThumbnailProgress', { processed: job.completed + job.failed, total: job.total });
+  const time = job.finishedAt || job.startedAt;
+  return <article className="explorer-job-row" data-worker-kind={job.kind}>
+    <div className="explorer-worker-heading">
+      {scanning ? <FileSearchOutlined /> : <PictureOutlined />}
+      <strong>{t(scanning ? 'fileOperations.jobScan' : 'fileOperations.jobThumbnail')}</strong>
+      <span>{t(`fileOperations.workerStatus.${job.status}`)}</span>
+    </div>
+    <div className="explorer-worker-path" title={path}><bdi>{path}</bdi></div>
+    <small>{counts}{job.failed > 0 && ` · ${t('fileOperations.jobFailureCount', { count: job.failed })}`}</small>
+    {job.failurePaths?.length > 0 && <details className="explorer-worker-failures">
+      <summary>{t('fileOperations.jobFailedPaths')}</summary>
+      <ul>{job.failurePaths.map(failed => <li key={failed}><bdi>{failed}</bdi></li>)}</ul>
+    </details>}
+    {terminal && time && <small><time dateTime={time}>{new Date(time).toLocaleString(i18n?.resolvedLanguage)}</time></small>}
+  </article>;
+}
+
+function resultTime(item: LibraryJob | BrowserTransferItem): number {
+  return 'scope' in item ? Date.parse(item.finishedAt || item.startedAt) : item.updatedAt;
 }
 
 const TransferPanel: React.FC<TransferPanelProps> = ({
-  isMobile, onCancelUpload, onRetryTransfer, spaceName, jobs, jobsUnavailable, onRetryJobs,
+  isMobile, onCancelUpload, onRetryTransfer, activity, activityUnavailable, activityLoading,
 }) => {
   const { token } = theme.useToken();
   const { t } = useTranslation();
@@ -326,10 +324,9 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   const instance = React.useId();
   const active = transfers.filter(item => isActiveTransferStatus(item.status));
   const recent = transfers.filter(item => !isActiveTransferStatus(item.status));
-  const busy = jobs && !jobs.offline && !!(jobs.scanning || jobs.pending || jobs.running);
-  const activeCount = active.length + Number(!!busy);
-  const hasSpaceResult = jobs && (!!(jobs.failed || jobs.completed) || (!jobs.scanning && jobs.revision > 0));
-  const hasResults = recent.length > 0 || hasSpaceResult;
+  const workers = activity?.active ?? [];
+  const activeCount = active.length + workers.length;
+  const history = [...recent, ...(activity?.recent ?? [])].sort((a, b) => resultTime(b) - resultTime(a));
   const close = React.useCallback(() => {
     setOpen(false);
     trigger.current?.focus();
@@ -344,12 +341,15 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   }, [isOpen, close]);
   const row = (transfer: BrowserTransferItem) => <TransferRow key={transfer.id} transfer={transfer}
     onCancelUpload={onCancelUpload} onRetryTransfer={onRetryTransfer} onDismiss={dismissTransfer} />;
-  const folders = jobs?.folders || [];
+
   const panel = <section id={instance} aria-label={t('fileOperations.transferPanelTitle')}
     className={isMobile ? undefined : 'explorer-job-popover'}
     data-testid={isMobile ? 'transfer-center-mobile-sheet' : 'transfer-center-panel'}
     style={{ padding: 14, borderRadius: isMobile ? 0 : 10, border: isMobile ? undefined : `1px solid ${token.colorBorderSecondary}`,
-      background: token.colorBgElevated, boxShadow: isMobile ? undefined : token.boxShadowTertiary }}>
+      background: token.colorBgElevated, color: token.colorText, fontFamily: token.fontFamily,
+      fontSize: isMobile ? token.fontSize : token.fontSizeSM, lineHeight: token.lineHeight,
+      '--ant-color-text-secondary': token.colorTextSecondary, '--ant-color-border-secondary': token.colorBorderSecondary,
+      boxShadow: isMobile ? undefined : token.boxShadowTertiary } as React.CSSProperties}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
       <strong style={{ flex: 1 }}>{t('fileOperations.transferPanelTitle')}</strong>
       {recent.some(item => isClearableTransferStatus(item.status)) && <Button size="small" type="text"
@@ -359,36 +359,29 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     <div data-testid="transfer-center-list" style={{ overflowY: 'auto', overscrollBehavior: 'contain', maxHeight: isMobile ? '480px' : '420px' }}>
       {activeCount > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobActive')}</h3>}
       {active.map(row)}
-      {busy && <div className="explorer-job-row">
-        <small>{spaceName}</small>
-        {jobs.scanning && <div>{t('fileOperations.jobScanning', { count: jobs.discovered })}</div>}
-        {!!(jobs.pending || jobs.running) && <div>{t('fileOperations.jobProcessing', { pending: jobs.pending, running: jobs.running })}</div>}
-      </div>}
-      {hasResults && <h3 className="explorer-job-group">{t('fileOperations.jobRecent')}</h3>}
-      {recent.map(row)}
-      {hasSpaceResult && <SpaceResult key={spaceName} jobs={jobs} spaceName={spaceName} onRetry={onRetryJobs} />}
-      {folders.length > 0 && <details className="explorer-job-row">
-        <summary>{t('fileOperations.jobFolders')}</summary>
-        {folders.map(folder => <div key={folder.path}><bdi>{folder.path || spaceName}</bdi>
-          <small>{t('fileOperations.jobFolderStats', { ...folder })}</small></div>)}
-      </details>}
-      {(jobsUnavailable || jobs?.offline) && <div className="explorer-job-row"><small>{spaceName}</small>
-        {t(jobs?.offline ? 'fileOperations.jobOffline' : 'fileOperations.jobUnavailable')}</div>}
-      {!activeCount && !hasResults && !jobsUnavailable && !jobs?.offline && <p className="explorer-jobs-empty">{t('fileOperations.jobEmpty')}</p>}
+      {workers.map(job => <LibraryJobRow key={job.id} job={job} />)}
+      {history.length > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobRecent')}</h3>}
+      {history.map(item => 'scope' in item ? <LibraryJobRow key={`worker-${item.id}`} job={item} /> : row(item))}
+      {activityUnavailable && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobUnavailable')}</p>}
+      {activityLoading && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobLoading')}</p>}
+      {!activeCount && !history.length && !activityLoading && !activityUnavailable &&
+        <p className="explorer-jobs-empty">{t('fileOperations.jobEmpty')}</p>}
     </div>
   </section>;
-  const single = active.length === 1 && !busy ? active[0] : undefined;
+  const single = activeCount === 1 ? active[0] : undefined;
+  const runningWorker = workers.find(job => job.status === 'running');
   let summary = t('fileOperations.transferPanelTitle');
   if (single?.kind === 'upload' && single.status === 'uploading') {
     summary = t('fileOperations.jobUpload', { percent: single.progressPercent });
-  } else if (busy && active.length === 0) {
-    summary = t(jobs.scanning ? 'fileOperations.jobIndexing' : 'fileOperations.jobThumbnails');
+  } else if (runningWorker) {
+    summary = runningWorker.kind === 'scan'
+      ? t('fileOperations.jobIndexing', { count: runningWorker.discovered })
+      : t('fileOperations.jobThumbnails', { processed: runningWorker.completed + runningWorker.failed, total: runningWorker.total });
   } else if (activeCount) {
     summary = t('fileOperations.jobCount', { count: activeCount });
   }
-  if (!activeCount && jobs?.offline) summary = t('fileOperations.jobOffline');
-  else if (!activeCount && jobs?.failed) summary = t('fileOperations.jobFailureCount', { count: jobs.failed });
-  const icon = activeCount ? <LoadingOutlined /> : jobs?.offline || jobs?.failed ? <WarningOutlined /> : <UnorderedListOutlined />;
+  const progressing = active.length > 0 || workers.some(job => job.status === 'running');
+  const icon = progressing ? <LoadingOutlined /> : <UnorderedListOutlined />;
   return <div className="explorer-jobs">
     <Button ref={trigger} data-testid="transfer-center-trigger" className="explorer-job-trigger" type="text"
       aria-label={t('fileOperations.transferPanelTitle')} title={summary} aria-expanded={isOpen} aria-controls={instance}

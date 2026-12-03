@@ -178,6 +178,8 @@ func TestRequiredPermissionForRequest_SpaceUsageAndQuota(t *testing.T) {
 		path     string
 		expected string
 	}{
+		{"library activity", http.MethodGet, "/api/library/activity", PermissionFileRead},
+		{"read available thumbnails", http.MethodPost, "/api/spaces/7/preview-status", PermissionFileRead},
 		{"jobs status", http.MethodGet, "/api/spaces/7/jobs", PermissionFileRead},
 		{"jobs retry", http.MethodPost, "/api/spaces/7/jobs/retry", PermissionFileWrite},
 		{
@@ -313,6 +315,7 @@ func TestRequiredSpacePermissionForRequest_SpaceQuotaPatch(t *testing.T) {
 		expectedSpace  int64
 		expectedAccess account.Permission
 	}{
+		{"read available thumbnails", http.MethodPost, "/api/spaces/7/preview-status", 7, account.PermissionRead},
 		{"jobs status", http.MethodGet, "/api/spaces/7/jobs", 7, account.PermissionRead},
 		{"jobs retry", http.MethodPost, "/api/spaces/7/jobs/retry", 7, account.PermissionWrite},
 		{

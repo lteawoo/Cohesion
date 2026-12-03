@@ -28,6 +28,7 @@ type BrowseService interface {
 }
 
 type SpaceAccessService interface {
+	AccessibleSpaceIDs(context.Context, string, []int64, account.Permission) (map[int64]bool, error)
 	CanAccessSpaceByID(ctx context.Context, username string, spaceID int64, required account.Permission) (bool, error)
 }
 
@@ -162,6 +163,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/spaces", web.Handler(h.handleSpaces))
 	mux.Handle("/api/spaces/validate-root", web.Handler(h.handleValidateSpaceRoot))
 	mux.Handle("/api/spaces/", web.Handler(h.handleSpaceByID))
+	mux.Handle("/api/library/activity", web.Handler(h.handleLibraryActivity))
 	mux.Handle("/api/search/files", web.Handler(h.handleSearchFiles))
 	mux.Handle("/api/downloads/", web.Handler(h.handleDownloadByTicket))
 }
@@ -370,6 +372,8 @@ func (h *Handler) handleSpaceByID(w http.ResponseWriter, r *http.Request) *web.E
 		return h.handleSpaceBrowse(w, r, id)
 	case "jobs", "jobs/retry":
 		return h.handleLibraryJobs(w, r, id, route.Resource == "jobs/retry")
+	case "preview-status":
+		return h.handlePreviewStatus(w, r, id)
 	case "preview":
 		return h.handleFilePreview(w, r, id)
 	case "quota":

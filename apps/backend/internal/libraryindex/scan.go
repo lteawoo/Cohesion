@@ -8,21 +8,18 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"taeu.kr/cohesion/internal/protocolfs"
 )
 
-func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr error) {
-	s.scanMu.Lock()
-	defer s.scanMu.Unlock()
+func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 	s.mu.Lock()
 	all := s.pending[0] != nil
 	pending := s.pending
+	generation := s.generation
 	s.pending = make(map[int64]map[string]bool)
 	s.mu.Unlock()
 	if len(pending) == 0 {
@@ -30,6 +27,10 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 	}
 	defer func() {
 		if resultErr == nil {
+			return
+		}
+		if all {
+			s.Notify(0)
 			return
 		}
 		for id, paths := range pending {
@@ -63,6 +64,9 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 	s.roots = roots
 	w := s.watcher
 	s.mu.Unlock()
+	if w != nil {
+		w.pruneSubtreeWatches(roots)
+	}
 	delete(pending, 0)
 	if all {
 		for id := range roots {
@@ -88,13 +92,7 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 		dir, exists := roots[id]
 		if !exists {
 			delete(pending, id)
-			continue
-		}
-		if requested != nil && !slices.Contains(requested, id) {
-			for p := range paths {
-				s.NotifyPath(id, p)
-			}
-			delete(pending, id)
+			s.finishScan(id, generation)
 			continue
 		}
 		if err = s.scanSpace(ctx, id, dir, paths); err != nil {
@@ -116,6 +114,10 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 			}
 		}
 		delete(pending, id)
+		s.finishScan(id, generation)
+	}
+	if all {
+		s.finishScan(0, generation)
 	}
 	return nil
 }
@@ -127,12 +129,19 @@ type entry struct {
 	version  string
 }
 
-func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) error {
+func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) (scanErr error) {
+	activity := s.startScan(id, paths)
 	s.mu.Lock()
-	s.progress[id] = 0
 	watch := s.watcher
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.progress, id); s.mu.Unlock() }()
+	defer func() {
+		if scanErr != nil && ctx.Err() == nil {
+			if err := saveScan(ctx, s.db, activity, 0, 1); err != nil {
+				slog.Warn("could not record scan failure", "space", id, "error", err)
+			}
+		}
+		s.endScan(id)
+	}()
 	if watch != nil {
 		_ = watch.Add(filepath.Dir(dir))
 	}
@@ -149,6 +158,10 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 		if offline {
 			paths = map[string]bool{".": true}
+			activity.Scope = ""
+			s.mu.Lock()
+			s.scanActivity[id] = activity
+			s.mu.Unlock()
 		}
 	}
 	old := map[string]entry{}
@@ -185,15 +198,12 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 		err = s.walk(ctx, scope.Dir, scope.Name, rel, dir, watch, func(p string, info os.FileInfo) {
 			e := entry{dir: info.IsDir(), size: info.Size(), modified: info.ModTime()}
-			if !e.dir && IsVideo(p) {
+			if info.Mode().IsRegular() && CanThumbnail(p) {
 				e.version = fileVersion(info)
 			}
 			fresh[p] = e
-			if len(fresh)%128 == 0 {
-				s.mu.Lock()
-				s.progress[id] = len(fresh)
-				s.mu.Unlock()
-			}
+			activity.Discovered = len(fresh)
+			s.scanPosition(id, p, activity.Discovered)
 		})
 		scope.Dir.Close()
 		if err != nil {
@@ -217,7 +227,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET offline=0 WHERE space_id=? AND offline=1", id); err != nil {
 		return err
 	}
-	changed := false
+	changed := 0
 	now := time.Now()
 	for p, v := range fresh {
 		prev, exists := old[p]
@@ -225,7 +235,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		if exists && v.dir == prev.dir && v.size == prev.size && v.modified.Equal(prev.modified) && v.version == prev.version {
 			continue
 		}
-		changed = true
+		changed++
 		parent := path.Dir(p)
 		if parent == "." {
 			parent = ""
@@ -237,7 +247,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			return err
 		}
 		if v.version != "" {
-			err = queue(ctx, tx, id, p, v.version, 0)
+			err = queue(ctx, tx, id, p, v.version)
 		} else if prev.version != "" {
 			_, err = tx.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=?", id, p)
 		}
@@ -246,7 +256,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 	}
 	for p := range old {
-		changed = true
+		changed++
 		if _, err = tx.ExecContext(ctx, "DELETE FROM file_search_index WHERE space_id=? AND path=?", id, p); err != nil {
 			return err
 		}
@@ -254,7 +264,10 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			return err
 		}
 	}
-	if changed {
+	if changed > 0 {
+		if err = saveScan(ctx, tx, activity, changed, 0); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET revision=revision+1 WHERE space_id=?", id); err != nil {
 			return err
 		}
@@ -295,7 +308,7 @@ func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries
 
 // Walk through pinned directories so a rename or symlink substitution cannot
 // redirect a subtree scan. ReadDir's bounded batches also cap directory buffers.
-func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *fsnotify.Watcher, visit func(string, os.FileInfo)) error {
+func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *catalogWatcher, visit func(string, os.FileInfo)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -331,7 +344,7 @@ func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base str
 		return nil
 	}
 	if watch != nil {
-		_ = watch.Add(filepath.Join(base, filepath.FromSlash(rel)))
+		watch.watchDirectory(base, rel)
 	}
 	fd, err := child.Open(".")
 	if errors.Is(err, os.ErrPermission) {

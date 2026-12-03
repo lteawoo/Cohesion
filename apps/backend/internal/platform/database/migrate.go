@@ -19,6 +19,9 @@ var searchIndexDDL string
 //go:embed queries/library_jobs.sql
 var libraryJobsDDL string
 
+//go:embed queries/library_activity.sql
+var libraryActivityDDL string
+
 //go:embed queries/download_links.sql
 var downloadLinksDDL string
 
@@ -57,6 +60,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, libraryJobsDDL+"\n"+fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
 	}
+	if err := migrateThumbnailRetries(ctx, db); err != nil {
+		return err
+	}
 	hasFolderID, err := tableHasColumn(ctx, db, "file_requests", "folder_id")
 	if err != nil {
 		return err
@@ -86,7 +92,46 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			}
 		}
 	}
+	if err := installLibraryActivity(ctx, db); err != nil {
+		return err
+	}
 	return installShareHistory(ctx, db)
+}
+
+func installLibraryActivity(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, libraryActivityDDL); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Preserve existing JPEGs when adding retry state to older databases.
+func migrateThumbnailRetries(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var installed bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='attempts')`).Scan(&installed); err != nil {
+		return err
+	}
+	if !installed {
+		if _, err = tx.ExecContext(ctx, `ALTER TABLE library_thumbnails ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE library_thumbnails ADD COLUMN next_attempt INTEGER NOT NULL DEFAULT 0;
+ UPDATE library_thumbnails SET state='queued' WHERE state='failed';`); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS library_thumbnail_due ON library_thumbnails(state,next_attempt,updated)"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func installShareHistory(ctx context.Context, db *sql.DB) error {

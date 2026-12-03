@@ -78,8 +78,8 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to inspect file")
 	}
-	if r.URL.Query().Get("image") == "poster" {
-		return h.serveVideoThumbnail(w, r, spaceID, paths[0], info)
+	if view := r.URL.Query().Get("image"); view == "poster" || view == "thumb" {
+		return h.serveThumbnail(w, r, spaceID, paths[0], info)
 	}
 	if r.URL.Query().Get("format") == "subtitle" {
 		switch strings.ToLower(filepath.Ext(info.Name())) {
@@ -119,10 +119,10 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	}
 	view := r.URL.Query().Get("image")
 	if view != "" {
-		if kind != "image" || (view != "screen" && view != "thumb") {
+		if kind != "image" || view != "screen" {
 			return &web.Error{Code: 415, Message: "Unsupported image"}
 		}
-		mediaType, content, webErr = renderPreviewImage(r.Context(), file, info, mediaType, view)
+		mediaType, content, webErr = renderPreviewImage(r.Context(), file, info, mediaType)
 		if webErr != nil {
 			return webErr
 		}

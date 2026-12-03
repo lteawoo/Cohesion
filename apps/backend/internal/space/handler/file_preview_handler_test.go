@@ -2,7 +2,10 @@ package handler
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"mime"
 	"net/http"
@@ -12,7 +15,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
+	"taeu.kr/cohesion/internal/libraryindex"
+	"taeu.kr/cohesion/internal/platform/database"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -151,7 +157,27 @@ func TestFilePreviewLimitsAndDownload(t *testing.T) {
 
 func TestScreenAndThumbnailDimensions(t *testing.T) {
 	root := t.TempDir()
-	_, mux := previewTestRoute(t, root)
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "catalog.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err = database.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO space(space_name,space_path) VALUES('test',?)", root); err != nil {
+		t.Fatal(err)
+	}
+	index, err := libraryindex.New(db, RenderThumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := space.NewService(&fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{1: {ID: 1, SpacePath: root}}})
+	handler := NewHandler(service, nil, &allowAllSpaceAccessService{})
+	handler.SetLibraryIndex(index)
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
 	file, err := os.Create(filepath.Join(root, "wide.png"))
 	if err != nil {
 		t.Fatal(err)
@@ -162,14 +188,40 @@ func TestScreenAndThumbnailDimensions(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for view, width := range map[string]int{"thumb": 256, "screen": 1920} {
+	get := func(view string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/spaces/1/preview?path=wide.png&image="+view, nil))
-		cfg, err := png.DecodeConfig(rec.Body)
-		if err != nil || rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || cfg.Width != width {
-			t.Fatalf("%s: %d %+v %v", view, rec.Code, cfg, err)
-		}
+		return rec
 	}
+	if rec := get("thumb"); rec.Code != 202 {
+		t.Fatalf("before discovery: %d", rec.Code)
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM library_thumbnails").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("GET enqueued work: count=%d, err=%v", count, err)
+	}
+	rec := get("screen")
+	cfg, err := png.DecodeConfig(rec.Body)
+	if err != nil || rec.Code != 200 || cfg.Width != 1920 {
+		t.Fatalf("screen: %d %+v %v", rec.Code, cfg, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); index.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		rec = get("thumb")
+		if rec.Code != 202 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cfg, err = jpeg.DecodeConfig(rec.Body)
+	if err != nil || rec.Code != 200 || rec.Header().Get("Content-Type") != "image/jpeg" || cfg.Width != 256 || cfg.Height != 8 {
+		t.Fatalf("worker poster: %d %+v %v", rec.Code, cfg, err)
+	}
+
 }
 
 func TestFilePreviewPathProtection(t *testing.T) {

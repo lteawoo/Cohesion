@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -93,6 +94,10 @@ func TestProtocolClients(t *testing.T) {
 	library := testLibraryIndex(t, db, spaces)
 	srv, f, s, audit, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 	check(err)
+	indexCtx, stopIndex := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	workers.Go(func() { library.Run(indexCtx) })
+	defer func() { stopIndex(); workers.Wait() }()
 	defer srv.Shutdown(ctx)
 	defer audit.Close(ctx)
 	check(f.Start())
