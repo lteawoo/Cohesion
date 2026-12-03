@@ -50,8 +50,10 @@ func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.Fil
 	return jpeg, state, err
 }
 
+const requeueFailed = `UPDATE library_thumbnails SET state='queued',failure_reason='unknown',attempts=0,next_attempt=0,updated=? WHERE state='failed'`
+
 func (s *Service) Retry(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='queued',failure_reason='unknown',attempts=0,next_attempt=0,updated=? WHERE space_id=? AND state='failed'", time.Now().UnixMilli(), id)
+	_, err := s.db.ExecContext(ctx, requeueFailed+" AND space_id=?", time.Now().UnixMilli(), id)
 	if err == nil {
 		signal(s.work)
 	}

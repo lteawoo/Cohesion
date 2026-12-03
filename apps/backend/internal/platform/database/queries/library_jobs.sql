@@ -5,6 +5,12 @@ CREATE TABLE IF NOT EXISTS library_space_state (
     revision INTEGER NOT NULL DEFAULT 0
 );
 
+-- Absence of this singleton identifies the first run with classified diagnostics.
+CREATE TABLE IF NOT EXISTS library_thumbnail_tools (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    signature TEXT NOT NULL
+);
+
 -- One current thumbnail per file. The version guard prevents an old render
 -- from publishing a frame after the file has been replaced or removed.
 CREATE TABLE IF NOT EXISTS library_thumbnails (
