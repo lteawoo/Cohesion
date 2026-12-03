@@ -161,6 +161,7 @@ const BottomSheet: React.FC<BottomSheetProps> = ({
       recalculateSheetLayout();
     });
     observer.observe(target);
+    for (const child of target.children) observer.observe(child);
     return () => observer.disconnect();
   }, [shouldRender, recalculateSheetLayout]);
 
@@ -210,6 +211,8 @@ const BottomSheet: React.FC<BottomSheetProps> = ({
     if (!panelRef.current) {
       return;
     }
+    // Capturing the mouse here would retarget the click from a content control to the sheet.
+    if (event.target instanceof Element && event.target.closest('button, a, input, textarea, select, summary, [role="button"], [role="menuitem"]')) return;
     panelRef.current.setPointerCapture(event.pointerId);
     const startedInContent = !!(contentRef.current && contentRef.current.contains(event.target as Node));
     beginDrag(event.clientY, startedInContent);

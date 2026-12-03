@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, ViewMode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
-import { useSpaceJobs } from '../hooks/useSpaceJobs';
+import { useLibraryActivity } from '../hooks/useLibraryActivity';
 import ExplorerStatusBar from './FolderContent/ExplorerStatusBar';
 import { useFileOperations } from '../hooks/useFileOperations';
 import { useDragAndDrop } from '../hooks/useDragAndDrop';
@@ -297,7 +297,7 @@ const FolderContent: React.FC = () => {
     await fetchSpaceContents(selectedSpace.id, selectedPath);
   }, [fetchSpaceContents, isSearchMode, selectedPath, selectedSpace]);
 
-  const spaceJobs = useSpaceJobs(isSearchMode ? undefined : selectedSpace?.id, async () => {
+  const libraryActivity = useLibraryActivity(isSearchMode ? undefined : selectedSpace?.id, async () => {
     if (!selectedSpace) return;
     await fetchSpaceContents(selectedSpace.id, selectedPath, true);
     const listing = useBrowseStore.getState();
@@ -799,8 +799,7 @@ const FolderContent: React.FC = () => {
 
   const transferPanel = (
     <TransferPanel isMobile={isMobileLayout} onCancelUpload={cancelUpload} onRetryTransfer={retryTransfer}
-      spaceName={isSearchMode ? undefined : selectedSpace?.space_name} jobs={spaceJobs.jobs}
-      jobsUnavailable={spaceJobs.unavailable} onRetryJobs={canWriteFiles ? spaceJobs.retry : undefined} />
+      activity={libraryActivity.report} activityUnavailable={libraryActivity.unavailable} activityLoading={libraryActivity.loading} />
   );
 
   // Browse 모드에서만 Space 선택 필수

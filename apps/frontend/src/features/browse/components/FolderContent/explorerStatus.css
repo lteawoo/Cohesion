@@ -56,9 +56,9 @@
 .explorer-job-group { margin: 0; color: var(--ant-color-text-secondary); font-size: 12px; font-weight: 600; }
 .explorer-job-row { padding: 8px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .explorer-job-row small { display: block; color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
-.explorer-job-errors { padding-inline-start: 18px; overflow-wrap: anywhere; }
-.explorer-job-errors small { display: block; }
-.explorer-job-row summary { cursor: pointer; }
+.explorer-worker-heading { display: flex; align-items: center; gap: 8px; }
+.explorer-worker-heading > span:last-child { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
+.explorer-worker-path { padding-block: 4px; overflow-wrap: anywhere; }
 .explorer-jobs-empty { margin: 12px 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) {
   .explorer-status-main { min-height: 44px; gap: 6px; }
@@ -67,3 +67,6 @@
 
 .explorer-job-row bdi { overflow-wrap: anywhere; }
 .explorer-job-group:not(:first-child) { margin-top: 12px; }
+
+.explorer-worker-failures summary { cursor: pointer; }
+.explorer-worker-failures ul { padding-inline-start: 20px; overflow-wrap: anywhere; }
