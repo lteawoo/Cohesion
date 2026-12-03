@@ -97,8 +97,10 @@ func (s *playbackService) initialize() {
 	}
 }
 
+const mediaFormats = "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg,mpegvideo,asf,flv,mxf"
+
 func inputArgs() []string {
-	return []string{"-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg,mpegvideo,asf,flv,mxf", "-i", "fd:"}
+	return []string{"-protocol_whitelist", "fd", "-format_whitelist", mediaFormats, "-i", "fd:"}
 }
 
 // The revision must survive metadata cache eviction during a long viewing session.
