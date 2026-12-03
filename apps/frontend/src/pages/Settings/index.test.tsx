@@ -88,6 +88,7 @@ vi.mock('@ant-design/icons', () => ({
   GlobalOutlined: () => null,
   ClusterOutlined: () => null,
   FileSearchOutlined: () => null,
+  ToolOutlined: () => null,
   SafetyCertificateOutlined: () => null,
   TeamOutlined: () => null,
   AuditOutlined: () => null,
