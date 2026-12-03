@@ -3,8 +3,20 @@ import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { apiFetch } from '@/api/client';
+import { useSpaceStore } from '@/stores/spaceStore';
 import TransferPanel from './TransferPanel';
 import type { LibraryJob } from '../../hooks/useLibraryActivity';
+
+const auth = vi.hoisted(() => ({ user: { id: 123, permissions: ['file.read', 'file.write'] } }));
+vi.mock('@/features/auth/useAuth', () => ({ useAuth: () => auth }));
+vi.mock('@/api/client', async original => ({ ...await original<typeof import('@/api/client')>(), apiFetch: vi.fn() }));
+beforeEach(() => {
+  localStorage.clear();
+  auth.user.permissions = ['file.read', 'file.write'];
+  useSpaceStore.getState().clearSpaces();
+  vi.mocked(apiFetch).mockReset();
+});
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -247,11 +259,76 @@ it('shows active and recent server jobs across spaces, with paths and no process
   expect(view.getByText('Library / films/movie.mkv')).toBeTruthy();
   expect(view.getByText('Photos / spring')).toBeTruthy();
   expect(view.getByText('fileOperations.workerStatus.partial')).toBeTruthy();
-  expect(view.getAllByRole('button')).toHaveLength(2);
+  expect(view.queryByRole('button', { name: 'fileOperations.retrySpaceThumbnails' })).toBeNull();
   view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activityUnavailable />);
   expect(view.queryByText('Photos / spring')).toBeNull();
   expect(view.getByText('fileOperations.jobUnavailable')).toBeTruthy();
   expect(view.queryByText('fileOperations.jobEmpty')).toBeNull();
   view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activity={{ active: [], recent: [], spaces: [] }} />);
   expect(view.getByText('fileOperations.jobEmpty')).toBeTruthy();
+});
+
+it('shows measured thumbnail progress, discovery without a percentage, and busy before final results', () => {
+  useTransferCenterStore.getState().reset();
+  useTransferCenterStore.getState().setOpen(true);
+  const scan: LibraryJob = { ...worker, id: 'scan', kind: 'scan', total: 0, discovered: 8 };
+  const failed: LibraryJob = { ...worker, id: 'failure', status: 'failed' };
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
+    activity={{ spaces: [], active: [worker, scan], recent: [failed] }} />);
+  const measured = view.getByRole('progressbar', { name: 'fileOperations.jobThumbnail' }) as HTMLProgressElement;
+  expect(measured.value).toBe(2);
+  expect(measured.max).toBe(4);
+  const discovery = view.getByRole('progressbar', { name: 'fileOperations.jobScan' });
+  expect(discovery.hasAttribute('value')).toBe(false);
+  expect(discovery.getAttribute('aria-valuetext')).toBe('fileOperations.jobFound');
+  expect(view.getByTestId('transfer-center-trigger').dataset.state).toBe('busy');
+});
+
+it('shows a failure until dismissed, then a successful result, then neutral when cleared', async () => {
+  useTransferCenterStore.getState().reset();
+  useTransferCenterStore.getState().setOpen(true);
+  const user = userEvent.setup();
+  const failed: LibraryJob = { ...worker, id: 'older', status: 'partial', finishedAt: '2026-12-04T00:04:00Z' };
+  const success: LibraryJob = { ...worker, id: 'newer', status: 'completed', finishedAt: '2026-12-04T00:05:00Z' };
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
+    activity={{ spaces: [], active: [], recent: [success, failed] }} />);
+  const trigger = view.getByTestId('transfer-center-trigger');
+  expect(trigger.dataset.state).toBe('failure');
+  expect(trigger.getAttribute('aria-label')).toContain('fileOperations.recentTasksFailed');
+  const row = view.getByText('fileOperations.workerStatus.partial').closest('article')!;
+  await user.click(row.querySelector<HTMLButtonElement>('button[aria-label="fileOperations.dismissTask"]')!);
+  expect(trigger.dataset.state).toBe('success');
+  expect(trigger.getAttribute('aria-label')).toContain('fileOperations.recentTaskCompleted');
+  await user.click(view.getByTestId('transfer-center-clear-completed'));
+  expect(trigger.dataset.state).toBe('idle');
+  expect(view.getByText('fileOperations.jobEmpty')).toBeTruthy();
+});
+
+it('keeps failure reasons readable without write access and retries a whole space only on request', async () => {
+  useTransferCenterStore.getState().reset();
+  useTransferCenterStore.getState().setOpen(true);
+  const user = userEvent.setup();
+  const path = '영화/겨울.mkv';
+  const failed: LibraryJob = { ...worker, status: 'failed', failurePaths: [path, 'older.mov'],
+    failureReasons: { [path]: 'toolMissing' }, failed: 2 };
+  const activity = { spaces: [], active: [], recent: [failed, { ...failed, id: 'older' }] };
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activity={activity} />);
+  expect(view.getAllByText('fileOperations.thumbnailFailure.toolMissing')).toHaveLength(2);
+  expect(view.getAllByText('fileOperations.thumbnailFailure.unknown')).toHaveLength(2);
+  expect(view.queryByText('fileOperations.retrySpaceThumbnails')).toBeNull();
+  auth.user.permissions = ['file.read'];
+  useSpaceStore.setState({ spaces: [{ id: 17, space_name: 'Library', can_write_files: true }] });
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activity={activity} />);
+  expect(view.queryByText('fileOperations.retrySpaceThumbnails')).toBeNull();
+  auth.user.permissions.push('file.write');
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} activity={activity} />);
+  const retry = view.getByRole('button', { name: 'fileOperations.retrySpaceThumbnails' });
+  expect(apiFetch).not.toHaveBeenCalled();
+  vi.mocked(apiFetch).mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await user.click(retry);
+  expect(view.getByRole('alert').textContent).toBe('fileOperations.retrySpaceError');
+  await user.click(retry);
+  expect(apiFetch).toHaveBeenLastCalledWith('/api/spaces/17/jobs/retry', { method: 'POST' });
+  expect(view.getByText('fileOperations.retrySpaceRequested')).toBeTruthy();
+  expect(view.queryByText('fileOperations.retrySpaceThumbnails')).toBeNull();
 });

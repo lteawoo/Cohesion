@@ -16,6 +16,7 @@ export interface LibraryJob {
   completed: number;
   failed: number;
   failurePaths: string[];
+  failureReasons?: Record<string, string>;
   startedAt: string;
   finishedAt?: string;
 }

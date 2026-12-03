@@ -57,7 +57,7 @@
 .explorer-job-row { padding: 8px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .explorer-job-row small { display: block; color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
 .explorer-worker-heading { display: flex; align-items: center; gap: 8px; }
-.explorer-worker-heading > span:last-child { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
+.explorer-worker-status { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
 .explorer-worker-path { padding-block: 4px; overflow-wrap: anywhere; }
 .explorer-jobs-empty { margin: 12px 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) {
@@ -70,3 +70,33 @@
 
 .explorer-worker-failures summary { cursor: pointer; }
 .explorer-worker-failures ul { padding-inline-start: 20px; overflow-wrap: anywhere; }
+
+
+.explorer-worker-progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: var(--worker-progress-track);
+}
+.explorer-worker-progress::-webkit-progress-bar { background: transparent; }
+.explorer-worker-progress::-webkit-progress-value { background: var(--worker-progress-fill); }
+.explorer-worker-progress::-moz-progress-bar { background: var(--worker-progress-fill); }
+.explorer-worker-progress:indeterminate {
+  background-image: linear-gradient(var(--worker-progress-fill), var(--worker-progress-fill));
+  background-size: 36% 100%;
+  background-repeat: no-repeat;
+  animation: worker-discovery 1.5s ease-in-out infinite alternate;
+}
+.explorer-worker-progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes worker-discovery { from { background-position: left; } to { background-position: right; } }
+.explorer-worker-progress[data-paused="true"] { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .explorer-worker-progress:indeterminate { animation: none; } }
+.explorer-job-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.explorer-worker-retry { margin-block: 6px; }
+.explorer-worker-retry button { max-width: 100%; }
+.explorer-worker-retry button > span { overflow: hidden; text-overflow: ellipsis; }
