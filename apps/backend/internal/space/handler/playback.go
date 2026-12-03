@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,7 +70,14 @@ func (b *limitedOutput) Write(p []byte) (int, error) {
 
 // Run media tools on an already-authorized, seekable descriptor. Demuxers cannot open other files or network URLs.
 func mediaCommand(ctx context.Context, name string, file *os.File, limit int, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	path, err := resolveMediaTool(name)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	if runtime.GOOS == "windows" {
+		cmd.Dir = filepath.Dir(path)
+	}
 	if file != nil {
 		cmd.Stdin = file
 	}
@@ -303,7 +312,7 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 	defer unlock()
 	p, err := s.inspect(ctx, file, info)
 	if err != nil {
-		if _, lookup := exec.LookPath("ffprobe"); lookup != nil {
+		if _, lookup := resolveMediaTool("ffprobe"); lookup != nil {
 			return &web.Error{Code: 503, Message: "Media tools unavailable"}
 		}
 		return &web.Error{Code: 415, Message: "Unsupported media"}
