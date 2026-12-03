@@ -87,6 +87,9 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	if path == "/api/spaces/validate-root" && method == http.MethodPost {
 		return PermissionSpaceWrite, true
 	}
+	if method == http.MethodGet && (path == "/api/library/processing" || strings.HasPrefix(path, "/api/library/processing/")) {
+		return PermissionServerRead, true
+	}
 	if (path == "/api/search/files" || path == "/api/library/activity") && method == http.MethodGet {
 		return PermissionFileRead, true
 	}

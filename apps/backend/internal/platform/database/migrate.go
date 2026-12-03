@@ -106,14 +106,20 @@ func installLibraryActivity(ctx context.Context, db *sql.DB) error {
 	defer tx.Rollback()
 	// A v0.20 installation can already have both tables and retained history.
 	// Keep those rows and mark their unavailable diagnostics as unknown.
-	var addJobReason, addHistoryReason bool
+	var addJobReason, addHistoryReason, addRetryReason bool
 	err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='failure_reason'),
- EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures')) AND NOT EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures') WHERE name='reason')`).Scan(&addJobReason, &addHistoryReason)
+ EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures')) AND NOT EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures') WHERE name='reason'),
+ NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='retry_reason')`).Scan(&addJobReason, &addHistoryReason, &addRetryReason)
 	if err != nil {
 		return err
 	}
 	if addJobReason {
 		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_thumbnails ADD COLUMN failure_reason TEXT NOT NULL DEFAULT 'unknown'"); err != nil {
+			return err
+		}
+	}
+	if addRetryReason {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_thumbnails ADD COLUMN retry_reason TEXT"); err != nil {
 			return err
 		}
 	}
@@ -142,7 +148,8 @@ func migrateThumbnailRetries(ctx context.Context, db *sql.DB) error {
 	if !installed {
 		if _, err = tx.ExecContext(ctx, `ALTER TABLE library_thumbnails ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
  ALTER TABLE library_thumbnails ADD COLUMN next_attempt INTEGER NOT NULL DEFAULT 0;
- UPDATE library_thumbnails SET state='queued' WHERE state='failed';`); err != nil {
+ ALTER TABLE library_thumbnails ADD COLUMN retry_reason TEXT;
+ UPDATE library_thumbnails SET state='queued',retry_reason='unknown' WHERE state='failed';`); err != nil {
 			return err
 		}
 	}

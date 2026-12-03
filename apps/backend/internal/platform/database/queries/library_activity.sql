@@ -1,5 +1,10 @@
 -- Finished rows describe work actually performed. An unfinished thumbnail row
 -- owns all pending/running files for that folder, including work after restart.
+CREATE INDEX IF NOT EXISTS library_processing_counts ON library_thumbnails(space_id,state,retry_reason)
+    WHERE state IN ('queued','running','failed');
+CREATE INDEX IF NOT EXISTS library_processing_failures ON library_thumbnails(space_id,path)
+    WHERE state='failed' OR retry_reason IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS library_activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id INTEGER NOT NULL REFERENCES space(id) ON DELETE CASCADE,

@@ -271,7 +271,8 @@ func TestThumbnailRetryMigrationPreservesCacheAndRunsOnce(t *testing.T) {
 	if err = db.QueryRow("SELECT state,hex(jpeg) FROM library_thumbnails WHERE path='good.mp4'").Scan(&state, &hex); err != nil || state != "ready" || hex != "1234" {
 		t.Fatal(state, hex, err)
 	}
-	if err = db.QueryRow("SELECT state FROM library_thumbnails WHERE path='retry.mp4'").Scan(&state); err != nil || state != "queued" {
+	var reason string
+	if err = db.QueryRow("SELECT state,retry_reason FROM library_thumbnails WHERE path='retry.mp4'").Scan(&state, &reason); err != nil || state != "queued" || reason != "unknown" {
 		t.Fatal(state, err)
 	}
 	if _, err = db.Exec("UPDATE library_thumbnails SET state='failed',attempts=3 WHERE path='retry.mp4'"); err != nil {

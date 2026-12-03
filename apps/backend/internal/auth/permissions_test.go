@@ -179,6 +179,8 @@ func TestRequiredPermissionForRequest_SpaceUsageAndQuota(t *testing.T) {
 		expected string
 	}{
 		{"library activity", http.MethodGet, "/api/library/activity", PermissionFileRead},
+		{"server processing", http.MethodGet, "/api/library/processing", PermissionServerRead},
+		{"server failure details", http.MethodGet, "/api/library/processing/8/failures", PermissionServerRead},
 		{"read available thumbnails", http.MethodPost, "/api/spaces/7/preview-status", PermissionFileRead},
 		{"jobs status", http.MethodGet, "/api/spaces/7/jobs", PermissionFileRead},
 		{"jobs retry", http.MethodPost, "/api/spaces/7/jobs/retry", PermissionFileWrite},
