@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
   const navigate = vi.fn();
   const authState = {
     permissions: [] as string[],
+    role: 'user',
   };
   const breakpointState = {
     lg: true,
@@ -15,6 +16,7 @@ const h = vi.hoisted(() => {
 
   return {
     navigate,
+    location: { pathname: '/settings' },
     authState,
     breakpointState,
   };
@@ -28,12 +30,14 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('react-router', () => ({
   useNavigate: () => h.navigate,
+  useLocation: () => h.location,
 }));
 
 vi.mock('@/features/auth/useAuth', () => ({
   useAuth: () => ({
     user: {
       permissions: h.authState.permissions,
+      role: h.authState.role,
     },
   }),
 }));
@@ -42,6 +46,7 @@ function createSectionStub(testId: string) {
   return () => <div data-testid={testId}>{testId}</div>;
 }
 
+vi.mock('./sections/FileProcessingSettings', () => ({ default: createSectionStub('processing-section') }));
 vi.mock('./sections/ProfileSettings', () => ({ default: createSectionStub('profile-section') }));
 vi.mock('./sections/GeneralSettings', () => ({ default: createSectionStub('general-section') }));
 vi.mock('./sections/AppearanceSettings', () => ({ default: createSectionStub('appearance-section') }));
@@ -81,6 +86,7 @@ vi.mock('@ant-design/icons', () => ({
   InfoCircleOutlined: () => null,
   GlobalOutlined: () => null,
   ClusterOutlined: () => null,
+  FileSearchOutlined: () => null,
   SafetyCertificateOutlined: () => null,
   TeamOutlined: () => null,
   AuditOutlined: () => null,
@@ -148,6 +154,8 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.authState.permissions = [];
+    h.authState.role = 'user';
+    h.location.pathname = '/settings';
     h.breakpointState.lg = true;
   });
 
@@ -164,6 +172,32 @@ describe('SettingsPage', () => {
     expect(view.queryByText('settingsPage.sections.accounts')).toBeNull();
     expect(view.queryByText('settingsPage.sections.auditLogs')).toBeNull();
     expect(view.getByTestId('profile-section')).toBeTruthy();
+  });
+
+  it('guards the processing URL by admin role, including a role change on the active page', () => {
+    h.authState.permissions = ['server.config.read', 'space.read'];
+    h.location.pathname = '/settings/processing';
+    const view = render(<SettingsPage />);
+    expect(view.queryByText('settingsPage.sections.processing')).toBeNull();
+    expect(view.queryByTestId('processing-section')).toBeNull();
+    expect(h.navigate).toHaveBeenCalledWith('/settings', { replace: true });
+    h.authState.role = 'admin';
+    view.rerender(<SettingsPage />);
+    expect(view.getByTestId('processing-section')).toBeTruthy();
+    h.authState.role = 'user';
+    view.rerender(<SettingsPage />);
+    expect(view.queryByTestId('processing-section')).toBeNull();
+  });
+
+  it('opens the admin processing address from the mobile menu', async () => {
+    h.breakpointState.lg = false;
+    h.authState.role = 'admin';
+    const user = userEvent.setup();
+    const view = render(<SettingsPage />);
+    await user.click(view.getByRole('button', { name: 'settingsPage.openMenu' }));
+    await user.click(view.getByRole('button', { name: 'settingsPage.sections.processing' }));
+    expect(h.navigate).toHaveBeenCalledWith('/settings/processing');
+    expect(view.getByRole('button', { name: 'settingsPage.openMenu' }).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('renders available sections when the corresponding menu item is selected', async () => {

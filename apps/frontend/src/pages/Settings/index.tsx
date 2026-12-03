@@ -6,17 +6,19 @@ import {
   InfoCircleOutlined,
   GlobalOutlined,
   ClusterOutlined,
+  FileSearchOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
   AuditOutlined,
   MenuOutlined,
   CloseOutlined,
 } from '@ant-design/icons';
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/useAuth';
 import GeneralSettings from './sections/GeneralSettings';
 import AppearanceSettings from './sections/AppearanceSettings';
+import FileProcessingSettings from './sections/FileProcessingSettings';
 import ServerSettings from './sections/ServerSettings';
 import SpaceSettings from './sections/SpaceSettings';
 import AccountSettings from './sections/AccountSettings';
@@ -36,6 +38,7 @@ type SettingsSection =
   | 'profile'
   | 'general'
   | 'appearance'
+  | 'processing'
   | 'server'
   | 'spaces'
   | 'permissions'
@@ -50,9 +53,25 @@ const SettingsPage = () => {
   const isMobile = !screens.lg;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [selectedSection, setSelectedSection] = useState<SettingsSection>('profile');
+  const processingRoute = useLocation().pathname.replace(/\/$/, '') === '/settings/processing';
+  const isAdmin = user?.role === 'admin';
+  const [localSection, setLocalSection] = useState<SettingsSection>('profile');
   const [isNavOpen, setIsNavOpen] = useState(false);
 
+  const selectedSection = processingRoute ? 'processing' : localSection;
+  useEffect(() => {
+    if (processingRoute && !isAdmin) navigate('/settings', { replace: true });
+  }, [processingRoute, isAdmin, navigate]);
+
+  const selectSection = (section: SettingsSection) => {
+    if (section === 'processing') {
+      if (isAdmin && !processingRoute) navigate('/settings/processing');
+    } else {
+      setLocalSection(section);
+      if (processingRoute) navigate('/settings');
+    }
+    setIsNavOpen(false);
+  };
   const permissions = user?.permissions ?? [];
   const canAccessServerSettings = permissions.includes('server.config.read');
   const canAccessSpaceSettings = permissions.includes('space.read');
@@ -80,6 +99,11 @@ const SettingsPage = () => {
       icon: <GlobalOutlined />,
       label: t('settingsPage.sections.server'),
     }] : []),
+    ...(isAdmin ? [{
+      key: 'processing',
+      icon: <FileSearchOutlined />,
+      label: t('settingsPage.sections.processing'),
+    }] : []),
     ...(canAccessSpaceSettings ? [{
       key: 'spaces',
       icon: <ClusterOutlined />,
@@ -105,9 +129,10 @@ const SettingsPage = () => {
       icon: <InfoCircleOutlined />,
       label: t('settingsPage.sections.about'),
     },
-  ], [canAccessAccountSettings, canAccessAuditLogs, canAccessServerSettings, canAccessSpaceSettings, t]);
+  ], [isAdmin, canAccessAccountSettings, canAccessAuditLogs, canAccessServerSettings, canAccessSpaceSettings, t]);
 
   const effectiveSection: SettingsSection = (
+    (selectedSection === 'processing' && !isAdmin) ||
     (selectedSection === 'server' && !canAccessServerSettings) ||
     (selectedSection === 'spaces' && !canAccessSpaceSettings) ||
     (selectedSection === 'permissions' && !canAccessAccountSettings) ||
@@ -125,6 +150,8 @@ const SettingsPage = () => {
         return <GeneralSettings />;
       case 'appearance':
         return <AppearanceSettings />;
+      case 'processing':
+        return <FileProcessingSettings />;
       case 'server':
         return canAccessServerSettings ? <ServerSettings /> : <ProfileSettings />;
       case 'spaces':
@@ -187,7 +214,7 @@ const SettingsPage = () => {
                 mode="inline"
                 selectedKeys={[effectiveSection]}
                 items={menuItems}
-                onClick={({ key }: { key: string }) => setSelectedSection(key as SettingsSection)}
+                onClick={({ key }: { key: string }) => selectSection(key as SettingsSection)}
               />
             </SidePanelShell>
           </Sider>
@@ -239,10 +266,7 @@ const SettingsPage = () => {
                 mode="inline"
                 selectedKeys={[effectiveSection]}
                 items={menuItems}
-                onClick={({ key }: { key: string }) => {
-                  setSelectedSection(key as SettingsSection);
-                  setIsNavOpen(false);
-                }}
+                onClick={({ key }: { key: string }) => selectSection(key as SettingsSection)}
               />
             </SidePanelShell>
           </div>

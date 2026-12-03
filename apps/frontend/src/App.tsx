@@ -32,7 +32,7 @@ export default function App() {
           <Route path="/my-shares" element={<MyShares />} />
         </Route>
         <Route
-          path="/settings"
+          path="/settings/processing?"
           element={<RequireAuth><Settings /></RequireAuth>}
         />
       </Routes>
