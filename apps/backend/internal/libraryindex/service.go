@@ -116,6 +116,16 @@ func visiblePath(rel string) bool {
 	}
 	return true
 }
+func IsPhoto(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
+		return true
+	}
+	return false
+}
+
+func CanThumbnail(name string) bool { return IsPhoto(name) || IsVideo(name) }
+
 func IsVideo(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg", ".vob", ".wmv", ".asf", ".flv", ".f4v", ".ogv", ".3gp", ".3g2", ".m2v", ".mxf":

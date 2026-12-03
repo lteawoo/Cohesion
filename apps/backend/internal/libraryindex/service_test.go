@@ -7,9 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"taeu.kr/cohesion/internal/platform/database"
 	"testing"
 	"time"
+
+	"taeu.kr/cohesion/internal/platform/database"
 )
 
 type fixture struct {
@@ -68,34 +69,44 @@ func (f fixture) status() Status {
 	}
 	return v
 }
-func TestCatalogJobsAndVisiblePriority(t *testing.T) {
+func TestCatalogJobsAndReadOnlyThumbnail(t *testing.T) {
 	f := setup(t, func(_ context.Context, f *os.File) ([]byte, error) { return io.ReadAll(f) })
-	a := f.write("folder/a.mkv", "a")
-	f.write("folder/b.mkv", "b")
+	a := f.write("folder/a.jpg", "a")
+	b := f.write("folder/b.mkv", "b")
+	_, state, err := f.Thumbnail(t.Context(), 1, "folder/a.jpg", a)
+	if state != "pending" || err != nil || f.status().Pending != 0 {
+		t.Fatal("GET enqueued an undiscovered photo", state, err)
+	}
 	f.write("code.ts", "code")
 	f.write(".cohesion_trash/secret.mkv", "secret")
 	f.scan()
 	found, err := f.Search(t.Context(), []int64{1}, "mkv", 50)
-	if err != nil || len(found) != 2 {
+	if err != nil || len(found) != 1 {
 		t.Fatalf("search %v %v", found, err)
 	}
 	before := f.status()
 	if before.Discovered != 4 || before.Pending != 2 {
 		t.Fatalf("initial %+v", before)
 	}
-	_, state, err := f.Thumbnail(t.Context(), 1, "folder/a.mkv", a)
+	_, state, err = f.Thumbnail(t.Context(), 1, "folder/a.jpg", a)
 	if state != "queued" || err != nil {
 		t.Fatal(state, err)
 	}
 	j, err := f.next(t.Context())
-	if err != nil || j.name != "folder/a.mkv" {
+	if err != nil {
 		t.Fatal(j, err)
 	}
 	if err = f.process(t.Context(), j); err != nil {
 		t.Fatal(err)
 	}
-	jpeg, state, err := f.Thumbnail(t.Context(), 1, j.name, a)
-	if string(jpeg) != "a" || state != "ready" || err != nil {
+	info := a
+	want := "a"
+	if j.name == "folder/b.mkv" {
+		info = b
+		want = "b"
+	}
+	jpeg, state, err := f.Thumbnail(t.Context(), 1, j.name, info)
+	if string(jpeg) != want || state != "ready" || err != nil {
 		t.Fatal(string(jpeg), state, err)
 	}
 	f.Notify(1)
@@ -168,7 +179,7 @@ func TestRestartFailureRetryAndChangedSource(t *testing.T) {
 	if _, err := f.next(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := New(f.db, func(context.Context, *os.File) ([]byte, error) { return nil, errors.New("unavailable") })
+	svc, err := New(f.db, func(context.Context, *os.File) ([]byte, error) { return nil, ErrUnsupportedThumbnail })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,4 +245,80 @@ func TestExternalChangeAndStop(t *testing.T) {
 	})
 	f.write("movie.mkv", "external")
 	eventually(func() bool { return f.status().Pending == 1 })
+}
+
+func TestRetryBackoffSurvivesRestartAndExhaustion(t *testing.T) {
+	render := func(context.Context, *os.File) ([]byte, error) { return nil, errors.New("filesystem busy") }
+	f := setup(t, render)
+	info := f.write("photo.png", "png")
+	f.scan()
+	for attempt := 1; attempt <= 3; attempt++ {
+		j, err := f.next(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = f.process(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+		var attempts int
+		var due int64
+		if err = f.db.QueryRow("SELECT attempts,next_attempt FROM library_thumbnails").Scan(&attempts, &due); err != nil {
+			t.Fatal(err)
+		}
+		if attempts != attempt {
+			t.Fatal(attempts)
+		}
+		if attempt < 3 && due <= time.Now().UnixMilli() {
+			t.Fatal("missing retry delay")
+		}
+		f.Service, err = New(f.db, render)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.next(t.Context()); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("immediate claim after restart: %v", err)
+		}
+		if attempt < 3 {
+			if _, err = f.db.Exec("UPDATE library_thumbnails SET next_attempt=0"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 3 {
+		if _, state, err := f.Thumbnail(t.Context(), 1, "photo.png", info); err != nil || state != "failed" {
+			t.Fatal(state, err)
+		}
+	}
+	if f.status().Failed != 1 {
+		t.Fatal(f.status())
+	}
+	if err := f.Retry(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	j, err := f.next(t.Context())
+	if err != nil || j.attempts != 0 {
+		t.Fatal(j, err)
+	}
+}
+
+func TestStartupBackfillsCatalogedPhotos(t *testing.T) {
+	f := setup(t, nil)
+	info := f.write("existing.webp", "data")
+	f.scan()
+	// v0.19 had a search row for the photo, but no derived thumbnail.
+	if _, err := f.db.Exec("DELETE FROM library_thumbnails WHERE path='existing.webp'"); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := New(f.db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Service = restarted
+	if _, state, err := f.Thumbnail(t.Context(), 1, "existing.webp", info); err != nil || state != "pending" {
+		t.Fatal(state, err)
+	}
+	f.scan()
+	if _, state, err := f.Thumbnail(t.Context(), 1, "existing.webp", info); err != nil || state != "queued" {
+		t.Fatal(state, err)
+	}
 }

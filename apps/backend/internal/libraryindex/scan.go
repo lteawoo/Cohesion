@@ -196,7 +196,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 		err = s.walk(ctx, scope.Dir, scope.Name, rel, dir, watch, func(p string, info os.FileInfo) {
 			e := entry{dir: info.IsDir(), size: info.Size(), modified: info.ModTime()}
-			if !e.dir && IsVideo(p) {
+			if info.Mode().IsRegular() && CanThumbnail(p) {
 				e.version = fileVersion(info)
 			}
 			fresh[p] = e
@@ -245,7 +245,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			return err
 		}
 		if v.version != "" {
-			err = queue(ctx, tx, id, p, v.version, 0)
+			err = queue(ctx, tx, id, p, v.version)
 		} else if prev.version != "" {
 			_, err = tx.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=?", id, p)
 		}

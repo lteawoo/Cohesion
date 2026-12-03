@@ -11,7 +11,7 @@ import (
 
 func testLibraryIndex(t *testing.T, db *sql.DB, spaces *space.Service) *libraryindex.Service {
 	t.Helper()
-	index, err := libraryindex.New(db, spacehandler.RenderVideoThumbnail, spaces.OverlapsDownloadStorage)
+	index, err := libraryindex.New(db, spacehandler.RenderThumbnail, spaces.OverlapsDownloadStorage)
 	if err != nil {
 		t.Fatal(err)
 	}

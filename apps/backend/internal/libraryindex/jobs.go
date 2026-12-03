@@ -16,45 +16,40 @@ type executor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func queue(ctx context.Context, db executor, id int64, p, version string, priority int) error {
+// A decoding failure known to be permanent for this revision does not consume retries.
+var ErrUnsupportedThumbnail = errors.New("unsupported thumbnail")
+
+func queue(ctx context.Context, db executor, id int64, p, version string) error {
 	folder := path.Dir(p)
 	if folder == "." {
 		folder = ""
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO library_thumbnails(space_id,path,folder,version,state,priority,updated)
+	now := time.Now().UnixMilli()
+	_, err := db.ExecContext(ctx, `INSERT INTO library_thumbnails(space_id,path,folder,version,state,updated,next_attempt)
  SELECT id,?,?,?,'queued',?,? FROM space WHERE id=?
- ON CONFLICT(space_id,path) DO UPDATE SET
- state=CASE WHEN version!=excluded.version THEN 'queued' ELSE state END,
- jpeg=CASE WHEN version!=excluded.version THEN NULL ELSE jpeg END,
- priority=CASE WHEN version!=excluded.version THEN excluded.priority ELSE MAX(priority,excluded.priority) END,
- updated=excluded.updated, version=excluded.version
- WHERE version!=excluded.version OR (state='queued' AND priority<excluded.priority)`, p, folder, version, priority, time.Now().UnixMilli(), id)
+ ON CONFLICT(space_id,path) DO UPDATE SET state='queued',jpeg=NULL,attempts=0,next_attempt=excluded.next_attempt,
+ updated=excluded.updated,version=excluded.version WHERE version!=excluded.version`, p, folder, version, now, now, id)
 	return err
 }
 
+func MatchesFileVersion(info os.FileInfo, version string) bool { return fileVersion(info) == version }
+
 func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.FileInfo) ([]byte, string, error) {
-	if info == nil || !info.Mode().IsRegular() || !visiblePath(p) || !IsVideo(p) {
+	if info == nil || !info.Mode().IsRegular() || !visiblePath(p) || !CanThumbnail(p) {
 		return nil, "unsupported", nil
 	}
-	version := fileVersion(info)
 	var state string
 	var jpeg []byte
-	err := s.db.QueryRowContext(ctx, "SELECT state,jpeg FROM library_thumbnails WHERE space_id=? AND path=? AND version=?", id, p, version).Scan(&state, &jpeg)
-	if err == nil && state != "queued" {
-		return jpeg, state, nil
+	err := s.db.QueryRowContext(ctx, "SELECT state,jpeg FROM library_thumbnails WHERE space_id=? AND path=? AND version=?", id, p, fileVersion(info)).Scan(&state, &jpeg)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Discovery runs on adds, filesystem notifications and periodic reconciliation.
+		return nil, "pending", nil
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, "", err
-	}
-	if err = queue(ctx, s.db, id, p, version, 1); err != nil {
-		return nil, "", err
-	}
-	signal(s.work)
-	return nil, "queued", nil
+	return jpeg, state, err
 }
 
 func (s *Service) Retry(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='queued',updated=? WHERE space_id=? AND state='failed'", time.Now().UnixMilli(), id)
+	_, err := s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='queued',attempts=0,next_attempt=0,updated=? WHERE space_id=? AND state='failed'", time.Now().UnixMilli(), id)
 	if err == nil {
 		signal(s.work)
 	}
@@ -64,14 +59,16 @@ func (s *Service) Retry(ctx context.Context, id int64) error {
 type job struct {
 	id            int64
 	name, version string
+	attempts      int
 }
 
 func (s *Service) next(ctx context.Context) (job, error) {
 	var j job
+	now := time.Now().UnixMilli()
 	err := s.db.QueryRowContext(ctx, `UPDATE library_thumbnails SET state='running',updated=?
  WHERE rowid=(SELECT t.rowid FROM library_thumbnails t JOIN library_space_state s ON s.space_id=t.space_id
- WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' ORDER BY t.priority DESC,t.updated,t.rowid LIMIT 1)
- RETURNING space_id,path,version`, time.Now().UnixMilli()).Scan(&j.id, &j.name, &j.version)
+ WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' AND t.next_attempt<=? ORDER BY t.next_attempt,t.updated,t.rowid LIMIT 1)
+ RETURNING space_id,path,version,attempts`, now, now).Scan(&j.id, &j.name, &j.version, &j.attempts)
 	return j, err
 }
 
@@ -98,10 +95,8 @@ func (s *Service) worker(ctx context.Context) {
 			continue
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			select {
-			case <-ctx.Done():
-				return
-			case <-s.work:
+			err = s.waitForWork(ctx)
+			if err == nil {
 				continue
 			}
 		}
@@ -114,6 +109,31 @@ func (s *Service) worker(ctx context.Context) {
 		case <-tick.C:
 		case <-s.work:
 		}
+	}
+}
+
+// A completely idle queue sleeps until a scan. A persisted retry supplies its
+// own wake-up time even when the filesystem has no further changes.
+func (s *Service) waitForWork(ctx context.Context) error {
+	var due sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT MIN(t.next_attempt) FROM library_thumbnails t
+ JOIN library_space_state s ON s.space_id=t.space_id
+ WHERE t.state='queued' AND s.offline=0 AND s.root_id!=''`).Scan(&due); err != nil {
+		return err
+	}
+	var wake <-chan time.Time
+	if due.Valid {
+		timer := time.NewTimer(time.Until(time.UnixMilli(due.Int64)))
+		defer timer.Stop()
+		wake = timer.C
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.work:
+		return nil
+	case <-wake:
+		return nil
 	}
 }
 
@@ -163,13 +183,27 @@ func (s *Service) process(ctx context.Context, j job) error {
 		return s.stale(ctx, j, dir, err)
 	}
 	again.Close()
-	state := "ready"
 	if renderErr != nil || len(jpeg) == 0 {
-		state = "failed"
-		jpeg = nil
+		return s.fail(ctx, j, renderErr)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,jpeg=?,updated=?
- WHERE space_id=? AND path=? AND version=? AND state='running'`, state, jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
+	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',jpeg=?,updated=?,attempts=0,next_attempt=0
+ WHERE space_id=? AND path=? AND version=? AND state='running'`, jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
+	return err
+}
+
+// Retry transient errors after 5 and 30 seconds. Persist both the count and due
+// time, so restarting the server neither reopens exhausted jobs nor skips a delay.
+func (s *Service) fail(ctx context.Context, j job, cause error) error {
+	delays := [...]time.Duration{5 * time.Second, 30 * time.Second}
+	now := time.Now()
+	state := "failed"
+	var due int64
+	if j.attempts < len(delays) && !errors.Is(cause, ErrUnsupportedThumbnail) {
+		state = "queued"
+		due = now.Add(delays[j.attempts]).UnixMilli()
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,attempts=attempts+1,next_attempt=?,updated=?,jpeg=NULL
+ WHERE space_id=? AND path=? AND version=? AND state='running'`, state, due, now.UnixMilli(), j.id, j.name, j.version)
 	return err
 }
 func (s *Service) stale(ctx context.Context, j job, dir string, cause error) error {
@@ -183,10 +217,7 @@ func (s *Service) stale(ctx context.Context, j job, dir string, cause error) err
 	}
 	root.Close()
 	if !errors.Is(cause, os.ErrNotExist) {
-		// Permission and read errors are stable failures for this revision. A new
-		// scan must not schedule an unreadable regular file in an endless loop.
-		_, err = s.db.ExecContext(ctx, "UPDATE library_thumbnails SET state='failed',updated=? WHERE space_id=? AND path=? AND version=? AND state='running'", time.Now().UnixMilli(), j.id, j.name, j.version)
-		return err
+		return s.fail(ctx, j, cause)
 	}
 	_, err = s.db.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=? AND version=? AND state='running'", j.id, j.name, j.version)
 	s.NotifyPath(j.id, j.name)

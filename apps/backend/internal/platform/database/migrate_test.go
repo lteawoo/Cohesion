@@ -252,3 +252,36 @@ INSERT INTO file_requests(token,owner,space_id,root,folder,title,expires,byte_li
 		}
 	}
 }
+
+func TestThumbnailRetryMigrationPreservesCacheAndRunsOnce(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`CREATE TABLE library_thumbnails(path TEXT PRIMARY KEY,state TEXT,updated INTEGER,jpeg BLOB);
+ INSERT INTO library_thumbnails VALUES ('good.mp4','ready',1,X'1234'),('retry.mp4','failed',1,NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateThumbnailRetries(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var state, hex string
+	if err = db.QueryRow("SELECT state,hex(jpeg) FROM library_thumbnails WHERE path='good.mp4'").Scan(&state, &hex); err != nil || state != "ready" || hex != "1234" {
+		t.Fatal(state, hex, err)
+	}
+	if err = db.QueryRow("SELECT state FROM library_thumbnails WHERE path='retry.mp4'").Scan(&state); err != nil || state != "queued" {
+		t.Fatal(state, err)
+	}
+	if _, err = db.Exec("UPDATE library_thumbnails SET state='failed',attempts=3 WHERE path='retry.mp4'"); err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateThumbnailRetries(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var attempts int
+	if err = db.QueryRow("SELECT state,attempts FROM library_thumbnails WHERE path='retry.mp4'").Scan(&state, &attempts); err != nil || state != "failed" || attempts != 3 {
+		t.Fatal(state, attempts, err)
+	}
+}
