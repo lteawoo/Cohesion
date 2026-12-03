@@ -23,6 +23,9 @@ jobs:
         with:
           go-version: "1.25.7"
           cache-dependency-path: apps/backend/go.sum
+      - name: Test background indexing and thumbnail jobs on Windows
+        working-directory: apps/backend
+        run: go test ./internal/libraryindex
       - name: Test administrator password recovery on Windows
         working-directory: apps/backend
         run: go test -run '^TestResetAdministratorPassword' .
