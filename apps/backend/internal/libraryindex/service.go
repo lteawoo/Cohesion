@@ -19,6 +19,7 @@ import (
 )
 
 const reconcileInterval = 5 * time.Minute
+const searchFreshnessWait = 2 * time.Second
 
 type Renderer func(context.Context, *os.File) ([]byte, error)
 type Service struct {
@@ -26,8 +27,6 @@ type Service struct {
 	search   *spacestore.SearchIndexStore
 	render   Renderer
 	excludes func(string) (bool, error)
-	// scanMu serializes background walks and read-after-write searches.
-	scanMu   sync.Mutex
 	mu       sync.Mutex
 	pending  map[int64]map[string]bool
 	progress map[int64]int
@@ -35,12 +34,20 @@ type Service struct {
 	watcher  *fsnotify.Watcher
 	changed  chan struct{}
 	work     chan struct{}
+
+	// A search captures only generations already requested for its spaces.
+	// Space zero denotes a full-library pass.
+	generation uint64
+	requested  map[int64]uint64
+	settled    map[int64]uint64
+	advanced   chan struct{}
 }
 
 func New(db *sql.DB, render Renderer, exclude ...func(string) (bool, error)) (*Service, error) {
 	s := &Service{
 		db: db, search: spacestore.NewSearchIndexStore(db), render: render,
 		pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
+		requested: make(map[int64]uint64), settled: make(map[int64]uint64), advanced: make(chan struct{}),
 		changed: make(chan struct{}, 1), work: make(chan struct{}, 1),
 	}
 	if len(exclude) > 0 {
@@ -68,6 +75,8 @@ func (s *Service) NotifyPath(id int64, rel string) {
 		return
 	}
 	s.mu.Lock()
+	s.generation++
+	s.requested[id] = s.generation
 	paths := s.pending[id]
 	if paths == nil {
 		paths = map[string]bool{}
@@ -148,7 +157,7 @@ func (s *Service) Run(ctx context.Context) {
 				return
 			case <-time.After(250 * time.Millisecond):
 			}
-			if err := s.reconcile(ctx, nil); err != nil && ctx.Err() == nil {
+			if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("library reconciliation", "error", err)
 			}
 		}
@@ -194,10 +203,64 @@ func (s *Service) Search(ctx context.Context, ids []int64, query string, limit i
 	if len(ids) == 0 || strings.TrimSpace(query) == "" {
 		return []space.SearchIndexResult{}, nil
 	}
-	if err := s.reconcile(ctx, ids); err != nil {
+	if err := s.waitForCatalog(ctx, ids); err != nil {
 		return nil, err
 	}
 	return s.search.SearchEntries(ctx, ids, query, limit)
+}
+
+// Wait for writes already reported to the worker. A long walk leaves the last
+// committed catalog searchable, and new writes cannot prolong this request.
+func (s *Service) waitForCatalog(ctx context.Context, ids []int64) error {
+	s.mu.Lock()
+	targets := make(map[int64]uint64)
+	for _, id := range ids {
+		target := max(s.requested[0], s.requested[id])
+		if target > max(s.settled[0], s.settled[id]) {
+			targets[id] = target
+		}
+	}
+	if len(targets) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	timer := time.NewTimer(searchFreshnessWait)
+	defer timer.Stop()
+	for len(targets) > 0 {
+		advanced := s.advanced
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		case <-advanced:
+		}
+		s.mu.Lock()
+		for id, target := range targets {
+			if target <= max(s.settled[0], s.settled[id]) {
+				delete(targets, id)
+			}
+		}
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Service) finishScan(id int64, generation uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.requested[id] <= generation {
+		delete(s.requested, id)
+	}
+	if id == 0 {
+		// The global generation now covers all previous per-space completions,
+		// including spaces that have since been removed.
+		clear(s.settled)
+	}
+	s.settled[id] = generation
+	close(s.advanced)
+	s.advanced = make(chan struct{})
 }
 
 // A changed identity at an existing mount path (e.g. an empty mount point)

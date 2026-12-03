@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,12 +16,11 @@ import (
 	"taeu.kr/cohesion/internal/protocolfs"
 )
 
-func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr error) {
-	s.scanMu.Lock()
-	defer s.scanMu.Unlock()
+func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 	s.mu.Lock()
 	all := s.pending[0] != nil
 	pending := s.pending
+	generation := s.generation
 	s.pending = make(map[int64]map[string]bool)
 	s.mu.Unlock()
 	if len(pending) == 0 {
@@ -30,6 +28,10 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 	}
 	defer func() {
 		if resultErr == nil {
+			return
+		}
+		if all {
+			s.Notify(0)
 			return
 		}
 		for id, paths := range pending {
@@ -88,13 +90,7 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 		dir, exists := roots[id]
 		if !exists {
 			delete(pending, id)
-			continue
-		}
-		if requested != nil && !slices.Contains(requested, id) {
-			for p := range paths {
-				s.NotifyPath(id, p)
-			}
-			delete(pending, id)
+			s.finishScan(id, generation)
 			continue
 		}
 		if err = s.scanSpace(ctx, id, dir, paths); err != nil {
@@ -116,6 +112,10 @@ func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr e
 			}
 		}
 		delete(pending, id)
+		s.finishScan(id, generation)
+	}
+	if all {
+		s.finishScan(0, generation)
 	}
 	return nil
 }

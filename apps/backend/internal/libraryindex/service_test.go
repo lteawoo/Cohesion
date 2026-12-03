@@ -56,7 +56,7 @@ func (f fixture) write(name, data string) os.FileInfo {
 }
 func (f fixture) scan() {
 	f.t.Helper()
-	if err := f.reconcile(f.t.Context(), nil); err != nil {
+	if err := f.reconcile(f.t.Context()); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -74,6 +74,7 @@ func TestCatalogJobsAndVisiblePriority(t *testing.T) {
 	f.write("folder/b.mkv", "b")
 	f.write("code.ts", "code")
 	f.write(".cohesion_trash/secret.mkv", "secret")
+	f.scan()
 	found, err := f.Search(t.Context(), []int64{1}, "mkv", 50)
 	if err != nil || len(found) != 2 {
 		t.Fatalf("search %v %v", found, err)
