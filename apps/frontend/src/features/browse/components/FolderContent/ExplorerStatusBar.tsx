@@ -74,6 +74,10 @@ export default function ExplorerStatusBar({ spaceName, path, search, selection, 
     <footer data-path-bar="true" data-selection-exclude="true" className="explorer-status"
       onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}>
+      {selection.length > 0 && <div data-testid="selection-info" className="explorer-selection-info">
+        <bdi title={single?.name}>{single?.name || t('folderContent.selectedCount', { count: selection.length })}</bdi>
+        {size && <span> · {size}</span>}
+      </div>}
       <div className="explorer-status-main">
         {search !== undefined ? (
           <nav className="explorer-path" aria-label={t('folderContent.currentPath')}>
@@ -84,10 +88,6 @@ export default function ExplorerStatusBar({ spaceName, path, search, selection, 
         ) : <FolderPath spaceName={spaceName} path={path} onNavigate={onNavigate} />}
         {children}
       </div>
-      {selection.length > 0 && <div data-testid="selection-info" className="explorer-selection-info">
-        <bdi title={single?.name}>{single?.name || t('folderContent.selectedCount', { count: selection.length })}</bdi>
-        {size && <span> · {size}</span>}
-      </div>}
     </footer>
   );
 }

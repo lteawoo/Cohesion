@@ -41,7 +41,7 @@
 }
 .explorer-path-menu .ant-dropdown-menu { max-width: min(420px, 90vw); max-height: 45dvh; overflow: auto; }
 .explorer-path-menu bdi { overflow-wrap: anywhere; }
-.explorer-selection-info { padding-bottom: 6px; gap: 4px; color: var(--ant-color-text-secondary); }
+.explorer-selection-info { padding-top: 6px; gap: 4px; color: var(--ant-color-text-secondary); }
 .explorer-selection-info span { flex: none; }
 
 .explorer-jobs { position: relative; flex: none; max-width: 55%; }

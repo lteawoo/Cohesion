@@ -22,7 +22,7 @@ If your existing direct Linux install keeps its config and database under `/var/
 
 ## Browse a space
 
-The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size below the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
+The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
 
 Cohesion indexes files and prepares image and video thumbnails on the server, including when every browser is closed. Photos and videos show their file icon until a thumbnail is ready. Opening a folder leaves the worker’s queue in its original order. Video thumbnails require FFmpeg.
 
