@@ -60,7 +60,8 @@ func TestServerHardeningAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, _, _, audits, err := createServer(db, nil, nil, nil, spaces, transfers)
+	library := testLibraryIndex(t, db, spaces)
+	server, _, _, audits, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 	if err != nil {
 		t.Fatal(err)
 	}

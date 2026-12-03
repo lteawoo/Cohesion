@@ -1,6 +1,6 @@
 //go:build unix
 
-package handler
+package fsops
 
 import (
 	"fmt"
@@ -8,7 +8,8 @@ import (
 	"syscall"
 )
 
-func requestDirectoryID(dir *os.Root) (string, error) {
+// DirectoryID returns a filesystem identity for a pinned directory.
+func DirectoryID(dir *os.Root) (string, error) {
 	info, err := dir.Stat(".")
 	if err != nil {
 		return "", err

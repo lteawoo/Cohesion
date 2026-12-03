@@ -73,7 +73,7 @@ describe('TransferPanel', () => {
     const rowLabels = view.getAllByText(/active\.bin|report\.pdf/);
     expect(rowLabels[0].textContent).toContain('active.bin');
     expect(rowLabels[1].textContent).toContain('report.pdf');
-    expect(view.getAllByText('fileOperations.transferStatusCompleted').length).toBeGreaterThan(0);
+    expect(view.getAllByText('fileOperations.transferStatusHandedOff').length).toBeGreaterThan(0);
     expect(view.getByText('50%')).toBeTruthy();
     expect(view.queryByText('100%')).toBeNull();
 
@@ -211,7 +211,43 @@ describe('TransferPanel', () => {
     expect(mobileList.style.overflowY).toBe('auto');
     expect(mobileList.style.maxHeight).toBe('480px');
     expect(view.getByText('manual.pdf')).toBeTruthy();
-    expect(view.getAllByText('fileOperations.transferStatusCompleted').length).toBeGreaterThan(0);
+    expect(view.getAllByText('fileOperations.transferStatusHandedOff').length).toBeGreaterThan(0);
     expect(view.queryByText('100%')).toBeNull();
   });
+});
+
+const failedJobs = {
+  scanning: false, offline: false, discovered: 2, pending: 0, running: 0, completed: 1, failed: 1, revision: 3,
+  updatedAt: '2026-12-03T02:00:00Z', folders: [],
+  failures: [{ path: 'films/movie.mkv', reason: 'thumbnailUnavailable' }],
+};
+
+it('opens an idle task panel and returns focus to its status-bar trigger on Escape', async () => {
+  useTransferCenterStore.getState().reset();
+  const user = userEvent.setup();
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} />);
+  const trigger = view.getByTestId('transfer-center-trigger');
+  await user.click(trigger);
+  expect(view.getByText('fileOperations.jobEmpty')).toBeTruthy();
+  await user.click(view.getByRole('button', { name: 'fileOperations.closeTasks' }));
+  expect(document.activeElement).toBe(trigger);
+  await user.click(trigger);
+  await user.keyboard('{Escape}');
+  expect(view.queryByTestId('transfer-center-panel')).toBeNull();
+});
+
+it('keeps other users’ transfers private and gates failed space tasks by write access', async () => {
+  useTransferCenterStore.getState().reset();
+  useTransferCenterStore.getState().setOpen(true);
+  const user = userEvent.setup();
+  const retry = vi.fn().mockResolvedValue(undefined);
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} jobs={failedJobs} spaceName="Library" />);
+  expect(view.getByText('films/movie.mkv')).toBeTruthy();
+  expect(view.queryByText('fileOperations.jobRetry')).toBeNull();
+  expect(view.queryByText('fileOperations.transferStatusUploading')).toBeNull();
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} jobs={failedJobs} spaceName="Library" onRetryJobs={retry} />);
+  await user.click(view.getByText('fileOperations.jobRetry'));
+  expect(retry).toHaveBeenCalledOnce();
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} spaceName="Other" />);
+  expect(view.queryByText('films/movie.mkv')).toBeNull();
 });

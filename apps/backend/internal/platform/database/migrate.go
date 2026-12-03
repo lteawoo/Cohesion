@@ -16,6 +16,9 @@ var fileRequestsDDL string
 //go:embed queries/search_index.sql
 var searchIndexDDL string
 
+//go:embed queries/library_jobs.sql
+var libraryJobsDDL string
+
 //go:embed queries/download_links.sql
 var downloadLinksDDL string
 
@@ -51,7 +54,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	// Install the foreign keys after legacy migrations that replace the space table.
-	if _, err := db.ExecContext(ctx, fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
+	if _, err := db.ExecContext(ctx, libraryJobsDDL+"\n"+fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
 	}
 	hasFolderID, err := tableHasColumn(ctx, db, "file_requests", "folder_id")

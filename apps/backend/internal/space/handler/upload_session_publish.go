@@ -15,6 +15,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"taeu.kr/cohesion/internal/audit"
+	"taeu.kr/cohesion/internal/platform/fsops"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
 	store "taeu.kr/cohesion/internal/space/store"
@@ -51,7 +52,7 @@ func (h *Handler) completeUploadSession(w http.ResponseWriter, r *http.Request, 
 	}
 	defer dir.Close()
 	if link != nil {
-		id, err := requestDirectoryID(dir)
+		id, err := fsops.DirectoryID(dir)
 		if err != nil || id != link.FolderID {
 			return fileRequestUnavailable()
 		}
@@ -245,7 +246,11 @@ func (h *Handler) finishUploadResponse(w http.ResponseWriter, r *http.Request, u
 		result = audit.ResultPartial
 	} else {
 		h.invalidateQuotaForSpaces(u.SpaceID)
-		h.markSearchIndexDirty(r.Context(), u.SpaceID, "upload")
+		if h.libraryIndex != nil {
+			h.libraryIndex.NotifyPath(u.SpaceID, filepath.ToSlash(filepath.Join(u.Path, u.Destination)))
+		} else {
+			h.markSearchIndexDirty(r.Context(), u.SpaceID, "upload")
+		}
 	}
 	h.recordSpaceAudit(r, audit.Event{Action: "file.upload", Result: result, Target: filepath.ToSlash(filepath.Join(u.Path, u.Destination)), Metadata: map[string]any{"status": status, "size": u.Size}}, u.SpaceID)
 	if u.RequestID != 0 {

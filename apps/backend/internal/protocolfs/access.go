@@ -33,7 +33,13 @@ type Index interface {
 	MarkSpaceDirty(context.Context, int64) error
 }
 
-func Changed(index Index, id int64) {
+func changed(index Index, id int64, paths ...string) {
+	if idx, ok := index.(interface{ NotifyPath(int64, string) }); ok {
+		for _, rel := range paths {
+			idx.NotifyPath(id, rel)
+		}
+		return
+	}
 	if index != nil {
 		if err := index.MarkSpaceDirty(context.Background(), id); err != nil {
 			log.Error().Err(err).Int64("space_id", id).Msg("Failed to mark protocol file change for reindex")

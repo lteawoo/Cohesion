@@ -230,7 +230,7 @@ func (s *StagedWrite) Finish() error {
 	if err := s.writes.quota.PublishWrite(s.ctx, e.Space.ID, s.size-s.baseSize, s.name, s.publish); err != nil {
 		return err
 	}
-	Changed(e.index, e.Space.ID)
+	changed(e.index, e.Space.ID, e.relative)
 	return nil
 }
 

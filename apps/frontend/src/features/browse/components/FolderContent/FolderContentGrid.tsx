@@ -3,7 +3,8 @@ import { Card, Empty, Grid } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
 import { formatSize } from '../../constants';
-import { isImageFile } from '../../utils/fileTypeUtils';
+import { isImageFile, isVideoFile } from '../../utils/fileTypeUtils';
+import { VideoThumbnail } from '../VideoThumbnail';
 import { ImageThumbnail } from '../ImageThumbnail';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,7 @@ interface FolderContentGridProps {
   selectedItems: Set<string>;
   dragOverFolder: string | null;
   spaceId?: number;
+  resolveThumbnail?: (path: string) => { spaceId: number; path: string } | null;
   onItemClick: (e: React.MouseEvent<HTMLElement>, record: FileNode, index: number) => void;
   onItemDoubleClick: (path: string) => void;
   onItemTouchStart?: (record: FileNode, index: number) => void;
@@ -56,6 +58,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   renderMeta,
   emptyText,
   spaceId,
+  resolveThumbnail,
 }) => {
   const { t } = useTranslation();
   const resolvedEmptyText = emptyText ?? t('folderContent.folderEmpty');
@@ -80,6 +83,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
         >
           {dataSource.map((item, index) => {
             const isSelected = selectedItems.has(item.path);
+            const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
             return (
               <Card
                 key={item.path}
@@ -141,10 +145,13 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                     >
                       <FolderFilled style={{ fontSize: '48px', color: 'var(--app-folder-icon-color, #415a77)' }} />
                     </div>
-                  ) : isImageFile(item.name) && spaceId ? (
+                  ) : thumbnail && isVideoFile(item.name) ? (
+                    <VideoThumbnail spaceId={thumbnail.spaceId} path={thumbnail.path}
+                      name={item.name} size={item.size} modified={item.modTime} />
+                  ) : isImageFile(item.name) && thumbnail ? (
                     <ImageThumbnail
-                      spaceId={spaceId}
-                      path={item.path}
+                      spaceId={thumbnail.spaceId}
+                      path={thumbnail.path}
                       alt={item.name}
                       size={128}
                       fit="cover"
@@ -166,11 +173,16 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 </div>
                 <div
                   title={item.name}
+                  data-grid-filename
                   style={{
                     fontSize: '12px',
                     overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
+                    display: '-webkit-box',
+                    WebkitBoxOrient: 'vertical',
+                    WebkitLineClamp: 3,
+                    lineHeight: '16px',
+                    minHeight: '48px',
+                    overflowWrap: 'anywhere',
                     marginBottom: '4px',
                   }}
                 >

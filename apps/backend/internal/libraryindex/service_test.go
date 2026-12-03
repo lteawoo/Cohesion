@@ -1,0 +1,236 @@
+package libraryindex
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"taeu.kr/cohesion/internal/platform/database"
+	"testing"
+	"time"
+)
+
+type fixture struct {
+	*Service
+	dir string
+	t   *testing.T
+}
+
+func setup(t *testing.T, render Renderer) fixture {
+	t.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "test.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.Close() })
+	if err = database.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err = db.Exec("INSERT INTO space(space_name,space_path) VALUES('test',?)", dir); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := New(db, render)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{svc, dir, t}
+}
+func (f fixture) write(name, data string) os.FileInfo {
+	f.t.Helper()
+	p := filepath.Join(f.dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(data), 0600); err != nil {
+		f.t.Fatal(err)
+	}
+	v, err := os.Stat(p)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return v
+}
+func (f fixture) scan() {
+	f.t.Helper()
+	if err := f.reconcile(f.t.Context(), nil); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func (f fixture) status() Status {
+	f.t.Helper()
+	v, err := f.Status(f.t.Context(), 1)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return v
+}
+func TestCatalogJobsAndVisiblePriority(t *testing.T) {
+	f := setup(t, func(_ context.Context, f *os.File) ([]byte, error) { return io.ReadAll(f) })
+	a := f.write("folder/a.mkv", "a")
+	f.write("folder/b.mkv", "b")
+	f.write("code.ts", "code")
+	f.write(".cohesion_trash/secret.mkv", "secret")
+	found, err := f.Search(t.Context(), []int64{1}, "mkv", 50)
+	if err != nil || len(found) != 2 {
+		t.Fatalf("search %v %v", found, err)
+	}
+	before := f.status()
+	if before.Discovered != 4 || before.Pending != 2 {
+		t.Fatalf("initial %+v", before)
+	}
+	_, state, err := f.Thumbnail(t.Context(), 1, "folder/a.mkv", a)
+	if state != "queued" || err != nil {
+		t.Fatal(state, err)
+	}
+	j, err := f.next(t.Context())
+	if err != nil || j.name != "folder/a.mkv" {
+		t.Fatal(j, err)
+	}
+	if err = f.process(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	jpeg, state, err := f.Thumbnail(t.Context(), 1, j.name, a)
+	if string(jpeg) != "a" || state != "ready" || err != nil {
+		t.Fatal(string(jpeg), state, err)
+	}
+	f.Notify(1)
+	f.scan()
+	after := f.status()
+	if after.Revision != before.Revision || after.Completed != 1 || after.Pending != 1 {
+		t.Fatalf("duplicate scan %+v", after)
+	}
+	f.write(j.name, "replacement")
+	f.NotifyPath(1, j.name)
+	f.scan()
+	after = f.status()
+	if after.Revision <= before.Revision || after.Pending != 2 || after.Completed != 0 {
+		t.Fatalf("replace %+v", after)
+	}
+	if err = os.RemoveAll(filepath.Join(f.dir, "folder")); err != nil {
+		t.Fatal(err)
+	}
+	f.NotifyPath(1, "folder")
+	f.scan()
+	after = f.status()
+	if after.Discovered != 1 || after.Pending != 0 || after.Completed != 0 {
+		t.Fatalf("remove %+v", after)
+	}
+}
+func TestOfflineVolumeKeepsCatalogAndQueueUntilRestored(t *testing.T) {
+	f := setup(t, nil)
+	f.write("original.mkv", "data")
+	f.scan()
+	before := f.status()
+	held := filepath.Join(t.TempDir(), "held")
+	if err := os.Rename(f.dir, held); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := New(f.db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Service = svc
+	f.scan()
+	offline := f.status()
+	if !offline.Offline || offline.Pending != 1 || offline.Discovered != 1 || offline.Revision != before.Revision {
+		t.Fatalf("offline %+v", offline)
+	}
+	got, err := f.Search(t.Context(), []int64{1}, "original", 10)
+	if err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	if err = os.Remove(f.dir); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(held, f.dir); err != nil {
+		t.Fatal(err)
+	}
+	f.write("new.mkv", "file")
+	f.NotifyPath(1, "new.mkv")
+	f.scan()
+	v := f.status()
+	if v.Offline || v.Discovered != 2 || v.Pending != 2 {
+		t.Fatalf("restored %+v", v)
+	}
+}
+func TestRestartFailureRetryAndChangedSource(t *testing.T) {
+	f := setup(t, nil)
+	f.write("clip.mp4", "1")
+	f.scan()
+	if _, err := f.next(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := New(f.db, func(context.Context, *os.File) ([]byte, error) { return nil, errors.New("unavailable") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Service = svc
+	j, err := f.next(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.process(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	v := f.status()
+	if v.Failed != 1 || len(v.Failures) != 1 || v.Failures[0].Reason != "thumbnailUnavailable" {
+		t.Fatal(v)
+	}
+	if err = f.Retry(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	j, err = f.next(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.render = func(context.Context, *os.File) ([]byte, error) {
+		f.write("clip.mp4", "changed")
+		return []byte("stale"), nil
+	}
+	if err = f.process(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	v = f.status()
+	if v.Completed != 0 || v.Pending != 1 || v.Failed != 0 {
+		t.Fatal(v)
+	}
+}
+func TestExternalChangeAndStop(t *testing.T) {
+	f := setup(t, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx) }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Run did not stop")
+		}
+	}()
+	eventually := func(test func() bool) {
+		t.Helper()
+		end := time.Now().Add(8 * time.Second)
+		for !test() {
+			if time.Now().After(end) {
+				t.Fatal("change not observed")
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}
+	eventually(func() bool {
+		var count int
+		_ = f.db.QueryRow("SELECT count(*) FROM file_search_index_state WHERE dirty=0").Scan(&count)
+		return count == 1
+	})
+	f.write("movie.mkv", "external")
+	eventually(func() bool { return f.status().Pending == 1 })
+}

@@ -79,7 +79,7 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
         setPreview({ kind: 'image', url: imageUrl });
       } else if (result.kind === 'audio' || result.kind === 'video') {
         const { profile } = result;
-        if (profile && !profile.qualities.length &&
+        if (profile && !profile.compatible && !profile.qualities.length &&
           !(profile.originalMime && document.createElement(result.kind).canPlayType(profile.originalMime))) {
           setPreview({ kind: 'toolsUnavailable' });
           return;

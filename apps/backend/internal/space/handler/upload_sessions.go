@@ -15,6 +15,7 @@ import (
 
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
+	"taeu.kr/cohesion/internal/platform/fsops"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
 	store "taeu.kr/cohesion/internal/space/store"
@@ -151,7 +152,7 @@ func (h *Handler) beginUploadSession(w http.ResponseWriter, r *http.Request, spa
 	}
 	defer dir.Close()
 	if link != nil {
-		id, err := requestDirectoryID(dir)
+		id, err := fsops.DirectoryID(dir)
 		if err != nil || id != link.FolderID {
 			return fileRequestUnavailable()
 		}

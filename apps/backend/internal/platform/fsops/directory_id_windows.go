@@ -1,15 +1,17 @@
-package handler
+package fsops
 
 import (
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-func requestDirectoryID(dir *os.Root) (string, error) {
+// DirectoryID returns a filesystem identity for a pinned directory.
+func DirectoryID(dir *os.Root) (string, error) {
 	f, err := dir.Open(".")
 	if err != nil {
 		return "", err
@@ -17,14 +19,19 @@ func requestDirectoryID(dir *os.Root) (string, error) {
 	defer f.Close()
 	// FILE_ID_INFO includes the 128-bit ID needed on ReFS. Older volumes
 	// and providers can still supply the NTFS-style file index below.
-	var fileID [24]byte
+	// Windows requires FILE_ID_INFO to be aligned for its leading ULONGLONG.
+	var id struct {
+		Volume uint64
+		File   [16]byte
+	}
+	fileID := unsafe.Slice((*byte)(unsafe.Pointer(&id)), int(unsafe.Sizeof(id)))
 	handle := windows.Handle(f.Fd())
 	if err := windows.GetFileInformationByHandleEx(handle, windows.FileIdInfo, &fileID[0], uint32(len(fileID))); err == nil {
 		var empty [16]byte
-		if [16]byte(fileID[8:]) != empty {
-			return hex.EncodeToString(fileID[:]), nil
+		if id.File != empty {
+			return hex.EncodeToString(fileID), nil
 		}
-	} else if !errors.Is(err, windows.ERROR_INVALID_FUNCTION) && !errors.Is(err, windows.ERROR_NOT_SUPPORTED) && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) && !errors.Is(err, windows.ERROR_CALL_NOT_IMPLEMENTED) {
+	} else if !errors.Is(err, windows.ERROR_NOACCESS) && !errors.Is(err, windows.ERROR_INVALID_FUNCTION) && !errors.Is(err, windows.ERROR_NOT_SUPPORTED) && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) && !errors.Is(err, windows.ERROR_CALL_NOT_IMPLEMENTED) {
 		return "", err
 	}
 	var info windows.ByHandleFileInformation

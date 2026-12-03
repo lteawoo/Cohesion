@@ -24,3 +24,20 @@ it('accepts WebVTT cues with identifiers and skips files containing only comment
   expect(parse(source, 'demo.vtt')[0].vtt).toBe(source);
   expect(parse(`WEBVTT\n\nNOTE\n${cue}`, 'demo.vtt')).toEqual([]);
 });
+
+it.each(['le', 'be'])('decodes UTF-16%s SAMI with a byte order mark', (order: string) => {
+  const source = '\uFEFF<SYNC Start=125><P Class=KRCC>안녕<Sync Start=1100><P>&nbsp;';
+  const bytes = new Uint8Array(source.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < source.length; i++) view.setUint16(i * 2, source.charCodeAt(i), order === 'le');
+  const [track] = parseSubtitles(bytes.buffer, { path: 'film.smi', label: 'film.smi', language: '' });
+  expect(track.language).toBe('ko');
+  expect(track.vtt).toContain('안녕');
+});
+
+it('decodes legacy Korean SAMI bytes', () => {
+  const prefix = new TextEncoder().encode('<SYNC Start=0><P Class=KRCC>');
+  const bytes = Uint8Array.from([...prefix, 0xbe, 0xc8, 0xb3, 0xe7]); // CP949 안녕
+  const [track] = parseSubtitles(bytes.buffer, { path: 'film.smi', label: 'film.smi', language: '' });
+  expect(track.vtt).toContain('안녕');
+});

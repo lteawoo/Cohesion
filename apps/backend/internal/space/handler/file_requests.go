@@ -15,6 +15,7 @@ import (
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/config"
+	"taeu.kr/cohesion/internal/platform/fsops"
 	"taeu.kr/cohesion/internal/platform/web"
 	store "taeu.kr/cohesion/internal/space/store"
 )
@@ -76,7 +77,7 @@ func (h *Handler) handleFileRequests(w http.ResponseWriter, r *http.Request, spa
 		if err != nil {
 			return &web.Error{Code: 400, Message: "Invalid request folder"}
 		}
-		folderID, err := requestDirectoryID(dir)
+		folderID, err := fsops.DirectoryID(dir)
 		dir.Close()
 		if err != nil {
 			return &web.Error{Code: 409, Message: "Cannot identify the request folder on this filesystem", Err: err}

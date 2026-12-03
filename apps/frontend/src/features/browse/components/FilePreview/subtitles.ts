@@ -40,26 +40,45 @@ export function orderSubtitleChoices(
   }).sort((first, second) => first.rank - second.rank);
 }
 
-export async function listSubtitles(url: string, signal: AbortSignal): Promise<SubtitleFile[]> {
+type SubtitleListing = { matching: SubtitleFile[]; others: SubtitleFile[] };
+
+function subtitleLanguage(videoStem: string, subtitleStem: string): string | undefined {
+  const base = subtitleStem.normalize('NFC').toLowerCase();
+  if (base === videoStem) return '';
+  if (!base.startsWith(videoStem)) return undefined;
+  const suffix = base.slice(videoStem.length);
+  const tag = /^\.([a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/.exec(suffix)?.[1];
+  if (tag) return tag === 'kor' ? 'ko' : tag;
+
+  // Require a separator or a bracketed label so names like "Film2" never match "Film".
+  const label = suffix.replace(/^[ ._-]+/, '');
+  const enclosed = /^\((.+)\)$|^\[(.+)\]$/.exec(label);
+  if (label === suffix && !enclosed) return undefined;
+  const hint = (enclosed?.[1] ?? enclosed?.[2] ?? label).replace(/\s+/g, '');
+  if (['한글', '한글자막', '한국어', '한국어자막', 'kor', 'ko'].includes(hint)) return 'ko';
+  return hint === '자막' ? '' : undefined;
+}
+
+export async function listSubtitles(url: string, signal: AbortSignal): Promise<SubtitleListing> {
   const preview = new URL(url, window.location.origin);
   const path = preview.searchParams.get('path')!;
   const slash = path.lastIndexOf('/');
-  const stem = path.slice(slash + 1).replace(/\.[^.]+$/, '').toLowerCase();
+  const stem = path.slice(slash + 1).replace(/\.[^.]+$/, '').normalize('NFC').toLowerCase();
   const folder = slash < 0 ? '' : path.slice(0, slash);
   const browse = preview.pathname.replace(/\/preview$/, '/browse');
   const response = await apiFetch(browse + '?path=' + encodeURIComponent(folder), { signal });
   if (!response.ok) throw new Error('Subtitle listing failed');
   const files: FileNode[] | null = await response.json();
-  return (files ?? []).flatMap(({ name, path, isDir }) => {
+  const listing: SubtitleListing = { matching: [], others: [] };
+  for (const { name, path, isDir } of files ?? []) {
     const match = /^(.*)\.(vtt|srt|smi|sami)$/i.exec(name);
-    if (isDir || !match) return [];
-    const base = match[1].toLowerCase();
-    if (base === stem) return [{ path, label: name, language: '' }];
-    if (!base.startsWith(stem + '.')) return [];
-    const language = base.slice(stem.length + 1);
-    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) return [];
-    return [{ path, label: name, language }];
-  });
+    if (isDir || !match) continue;
+    const language = subtitleLanguage(stem, match[1]);
+    const file = { path, label: name, language: language ?? '' };
+    if (language === undefined) listing.others.push(file);
+    else listing.matching.push(file);
+  }
+  return listing;
 }
 
 function timestamp(ms: number) {
@@ -112,14 +131,19 @@ function hasWebVttCue(source: string) {
   return source.split(/\n[ \t]*\n+/).some(block => !/^NOTE(?:[ \t\n]|$)/.test(block) && timing.test(block));
 }
 
-export function parseSubtitles(bytes: ArrayBuffer, file: SubtitleFile): SubtitleTrack[] {
-  let source: string;
+function decodeSubtitle(bytes: ArrayBuffer) {
+  const [first, second] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+  if (first === 0xff && second === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes);
+  if (first === 0xfe && second === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes);
   try {
-    source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    source = new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
+    return new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
   }
-  source = source.replace(/\r\n?/g, '\n').trim();
+}
+
+export function parseSubtitles(bytes: ArrayBuffer, file: SubtitleFile): SubtitleTrack[] {
+  const source = decodeSubtitle(bytes).replace(/\r\n?/g, '\n').trim();
   if (isSamiSubtitle(file)) return samiTracks(source, file);
   let vtt = source;
   if (/\.srt$/i.test(file.path)) {

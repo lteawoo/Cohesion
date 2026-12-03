@@ -7,7 +7,8 @@ import {
 
 type SamiTracks = ReadonlyMap<string, SubtitleTrack[]>;
 type SubtitleSource = {
-  files: SubtitleFile[];
+  matching: SubtitleFile[];
+  others: SubtitleFile[];
   read: (file: SubtitleFile) => Promise<SubtitleTrack[]>;
   sami: Promise<SamiTracks>;
 };
@@ -25,12 +26,12 @@ async function inspectSami(files: SubtitleFile[], read: SubtitleSource['read'], 
 
 async function* automaticChoices(source: SubtitleSource) {
   const preferences = navigator.languages.length ? navigator.languages : [navigator.language];
-  const known = orderSubtitleChoices(source.files.filter(file => !isSamiSubtitle(file)), undefined, preferences);
+  const known = orderSubtitleChoices(source.matching.filter(file => !isSamiSubtitle(file)), undefined, preferences);
   const exact = known.filter(choice => choice.rank === 0);
   yield* exact;
 
   const tried = new Set(exact.map(choice => choice.file));
-  const choices = orderSubtitleChoices(source.files, await source.sami, preferences);
+  const choices = orderSubtitleChoices(source.matching, await source.sami, preferences);
   yield* choices.filter(choice => !tried.has(choice.file));
 }
 
@@ -61,9 +62,9 @@ export function useVideoSubtitles(videoUrl: string | undefined) {
       reads.set(file.path, pending);
       return pending;
     };
-    void listSubtitles(videoUrl, abort.signal).then(files => {
+    void listSubtitles(videoUrl, abort.signal).then(listing => {
       if (abort.signal.aborted) return;
-      const source = { files, read, sami: inspectSami(files, read, abort.signal) };
+      const source = { ...listing, read, sami: inspectSami(listing.matching, read, abort.signal) };
       setListing({ url: videoUrl, source });
       void source.sami.then(tracks => {
         if (!abort.signal.aborted) setInspection({ source, tracks });
@@ -73,7 +74,7 @@ export function useVideoSubtitles(videoUrl: string | undefined) {
   }, [videoUrl]);
 
   useEffect(() => {
-    if (!source?.files.length || requested === null) return;
+    if (!source || requested === null || (!requested && !source.matching.length)) return;
     let active = true;
     let src: string | undefined;
     const choices = requested ? [requested] : automaticChoices(source);
@@ -103,13 +104,22 @@ export function useVideoSubtitles(videoUrl: string | undefined) {
   const loaded = result?.loaded;
   const choice = requested ?? loaded?.choice;
   const current = loaded?.tracks[loaded.choice.index];
-  const automaticPending = requested === undefined && !result;
+  const automaticPending = !!source?.matching.length && requested === undefined && !result;
   const names = new Intl.DisplayNames([i18n?.resolvedLanguage || 'ko'], { type: 'language' });
   const name = (language: string, fallback: string) => {
     if (!language) return fallback;
     try { return names.of(language) || fallback; } catch { return fallback; }
   };
-  const controls = source && source.files.length > 0 && (
+  function options(item: SubtitleFile) {
+    const tracks = (loaded?.choice.file === item ? loaded.tracks : undefined) ?? sami?.get(item.path);
+    return (tracks?.length ? tracks : [item]).map((track, index) => {
+      const value = JSON.stringify([item.path, index]);
+      const label = track.language || track.label !== item.label
+        ? name(track.language, track.label) + ' · ' + item.label : item.label;
+      return <option key={value} value={value}>{label}</option>;
+    });
+  }
+  const controls = source && (source.matching.length + source.others.length > 0) && (
     <div className="subtitle-controls">
       <label><span className="caption-icon" aria-hidden="true">CC</span>{' '}
         <select aria-label={t('filePreview.subtitles')} title={t('filePreview.subtitles')} value={choice ? JSON.stringify([choice.file.path, choice.index]) : automaticPending ? 'loading' : ''} onChange={event => {
@@ -118,20 +128,15 @@ export function useVideoSubtitles(videoUrl: string | undefined) {
             return;
           }
           const [path, index]: [string, number] = JSON.parse(event.target.value);
-          const file = source.files.find(item => item.path === path);
+          const file = source.matching.find(item => item.path === path) ?? source.others.find(item => item.path === path);
           if (file) setManual({ source, choice: { file, index } });
         }}>
           {automaticPending && <option value="loading" disabled>{t('filePreview.subtitleLoading')}</option>}
           <option value="">{t('filePreview.subtitlesOff')}</option>
-          {source.files.flatMap(item => {
-            const choices = (loaded?.choice.file === item ? loaded.tracks : undefined) ?? sami?.get(item.path);
-            return (choices?.length ? choices : [item]).map((choice, i) => (
-              <option key={JSON.stringify([item.path, i])} value={JSON.stringify([item.path, i])}>
-                {choice.language || choice.label !== item.label
-                  ? name(choice.language, choice.label) + ' · ' + item.label : item.label}
-              </option>
-            ));
-          })}
+          {source.matching.map(options)}
+          {source.others.length > 0 && <optgroup label={t('filePreview.otherFolderSubtitles')}>
+            {source.others.map(options)}
+          </optgroup>}
         </select>
       </label>
       {result && !loaded && <span role="status">{t('filePreview.subtitleError')}</span>}

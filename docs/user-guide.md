@@ -20,11 +20,21 @@ Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)
 
 If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
+## Browse a space
+
+The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size below the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
+
+Open **Tasks** in the footer to see what is running and review recent results. On a phone, Tasks opens in a bottom sheet. Upload and download entries belong to your account in this browser tab. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
+
+A new space starts indexing automatically. Uploading, renaming, moving or deleting a file updates the index. Changes made directly on the server are also picked up. Spaces you can read show shared indexing progress and video thumbnail counts in **Tasks**, including work triggered by another person’s upload. Their personal transfer details stay in their own tab. Expand **Folder status** for a breakdown. If a thumbnail fails, members with write access can choose **Retry failed tasks**.
+
+Video tiles show a frame when the server has generated one with FFmpeg. Until then, or if the file cannot yield a frame, the tile shows its video icon. You can open the video while the thumbnail is pending.
+
 ## Open a file
 
 Open a file from a space or search result. Use the back arrow to return to your place in the list. Images have zoom and fit controls. PDFs have page navigation, zoom, fit, and rotation. Text files have word wrap and type size controls. For large text files, use the section arrows to read more.
 
-In the music or video player, use the timeline to seek and open playback settings to change speed. Videos with matching subtitle files in the same folder show captions automatically. For example, place `Film.en.srt` beside `Film.mp4`. Use **CC** to choose another language or turn subtitles off for that video. Manual video resolution selection requires FFmpeg and ffprobe on the server.
+In the music or video player, use the timeline to seek and open playback settings to change speed. Videos with matching subtitle files in the same folder show captions automatically. For example, place `Film.en.srt` or `Film (한글).smi` beside `Film.mp4`. To use a differently named file, open **CC → Other subtitles in this folder** and choose the subtitle. You can switch languages in a multilingual SAMI file or turn subtitles off for the current video. Manual video resolution selection requires FFmpeg and ffprobe on the server.
 
 ## Connect a file client
 
@@ -81,7 +91,7 @@ Check the displayed database path. Press Enter to select the only administrator,
 
 ## Resume a browser upload
 
-Files larger than 8 MiB upload in 4 MiB chunks. If your connection drops or you reload the page, reconnect and open the transfer center in the same browser tab. Choose **Resume upload** and select the original file. Cohesion checks its name, size and modification time, then continues from the last chunk the server confirmed. A session expires after 24 hours without a successful chunk. Choose **Cancel** to release it sooner.
+Files larger than 8 MiB upload in 4 MiB chunks. If your connection drops or you reload the page, reconnect and open **Tasks** in the same browser tab. Choose **Resume upload** and select the original file. Cohesion checks its name, size and modification time, then continues from the last chunk the server confirmed. A session expires after 24 hours without a successful chunk. Choose **Cancel** to release it sooner.
 
 ## Collect files with a request link
 

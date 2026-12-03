@@ -34,7 +34,7 @@ interface BrowseStore {
   setPath: (path: string, space?: Space) => void;
   reconcileSelectedSpace: (spaces: Space[]) => void;
   fetchSystemContents: (path: string) => Promise<void>;
-  fetchSpaceContents: (spaceId: number, relativePath: string) => Promise<void>;
+  fetchSpaceContents: (spaceId: number, relativePath: string, background?: boolean) => Promise<void>;
   invalidateTree: (targets?: TreeInvalidationTarget[]) => void;
   requestOpenTrash: (spaceId: number) => void;
   clearTrashOpenRequest: () => void;
@@ -123,11 +123,11 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
     }
   },
 
-  fetchSpaceContents: async (spaceId: number, relativePath: string) => {
+  fetchSpaceContents: async (spaceId: number, relativePath: string, background = false) => {
     const current = get();
     if (current.selectedSpace?.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath)) return;
     const request = ++latestDirectoryRequest;
-    set({ isLoading: true, error: null });
+    if (!background) set({ isLoading: true, error: null });
     try {
       const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(relativePath)}`;
       const response = await apiFetch(url);
@@ -144,6 +144,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       }
 
       set({
+        error: null,
         content: data,
         isLoading: false,
       });

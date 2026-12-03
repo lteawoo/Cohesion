@@ -37,6 +37,10 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 		Result: audit.ResultSuccess,
 	}
 	defer func() {
+		// Pending poster polls transfer no file data. Record the completed read.
+		if webErr == nil && w.Header().Get("Retry-After") != "" {
+			return
+		}
 		if webErr != nil {
 			if webErr.Code == http.StatusUnauthorized || webErr.Code == http.StatusForbidden {
 				h.recordDeniedFileActionAudit(r, "preview", spaceID, webErr)
@@ -73,6 +77,9 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	info, err := file.Stat()
 	if err != nil {
 		return storageAccessWebError(err, "File not found", "Failed to inspect file")
+	}
+	if r.URL.Query().Get("image") == "poster" {
+		return h.serveVideoThumbnail(w, r, spaceID, paths[0], info)
 	}
 	if r.URL.Query().Get("format") == "subtitle" {
 		switch strings.ToLower(filepath.Ext(info.Name())) {

@@ -412,3 +412,24 @@ it.each([['stalled', 10], ['waiting', 5.1]])(
     view.unmount();
   },
 );
+
+it('retries a rejected source-quality MKV stream at a compatible resolution and preserves the seek position', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type: string) =>
+    type === 'application/vnd.apple.mpegurl' ? 'probably' : '');
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({
+    kind: 'video',
+    url: '/api/spaces/1/preview?path=movie.mkv',
+    profile: { kind: 'video', duration: 20, edge: 1080, originalMime: '', compatible: 'remux', qualities: [1080, 720], revision: 'r' },
+  });
+  const view = render(<FilePreview {...props} />);
+  const source = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
+  expect(source.src).toContain('quality=source');
+  act(() => { source.currentTime = 9; source.dispatchEvent(new Event('error')); });
+  const converted = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
+  expect(source.isConnected).toBe(false);
+  expect(converted.src).toContain('quality=1080&start=9');
+  act(() => { converted.dispatchEvent(new Event('error')); });
+  expect(await view.findByText('filePreview.mediaError')).toBeTruthy();
+});

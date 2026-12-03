@@ -62,7 +62,7 @@ func (h *Handler) handleSpaceFiles(w http.ResponseWriter, r *http.Request, space
 	if webErr != nil && (webErr.Code == http.StatusForbidden || webErr.Code == http.StatusUnauthorized) {
 		r = h.recordDeniedFileActionAudit(r, action, spaceID, webErr)
 	}
-	if webErr == nil {
+	if webErr == nil && h.libraryIndex == nil {
 		h.markSearchIndexDirty(r.Context(), spaceID, action)
 	}
 	return webErr

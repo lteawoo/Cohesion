@@ -1,4 +1,5 @@
 import React from 'react';
+import { MdDriveFileMove } from 'react-icons/md';
 import { Table, Dropdown, Button } from 'antd';
 import type { MenuProps } from 'antd';
 import { FolderFilled, MoreOutlined, EditOutlined, DeleteOutlined, CopyOutlined, DownloadOutlined, ShareAltOutlined } from '@ant-design/icons';
@@ -94,11 +95,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
                 },
                 {
                   key: 'move',
-                  icon: (
-                    <span className="material-symbols-rounded move-action-icon" style={{ fontVariationSettings: '"FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20' }}>
-                      drive_file_move
-                    </span>
-                  ),
+                  icon: <MdDriveFileMove aria-hidden size={18} />,
                   label: t('browseMenu.move'),
                 },
                 {
