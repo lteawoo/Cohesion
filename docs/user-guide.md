@@ -30,6 +30,12 @@ Open **Tasks** at the bottom right of the explorer, including on the home or sea
 
 For a thumbnail batch, the progress bar shows how many files have finished out of the total. While indexing, the worker shows an animated bar and the number of entries found. When processing ends, a red dot indicates a failure in your visible recent results. A green dot indicates a recent success. The icon returns to neutral when the history is empty. Dismiss one finished result or clear the finished entries for your account in this browser. Other members retain their view.
 
+### Manage file processing
+
+Sign in as an administrator and open **Settings → File processing**. Check whether the server detects FFmpeg, then select a space to see which thumbnails still need attention. Each failed file shows its relative path and the reason processing stopped.
+
+After correcting the cause, retry the failed thumbnails for that space. An unresolved file stays on the list while the worker retries it and disappears when its thumbnail is ready or the source is removed. Clearing a result in **Tasks** only dismisses it in your browser. The settings page keeps showing the server’s current state even after the recent activity has expired.
+
 ### Video thumbnails on a Windows ZIP installation
 
 The Windows ZIP includes Cohesion. Video thumbnails also require FFmpeg. JPEG, PNG, GIF and WebP thumbnails use the built-in image decoder.
