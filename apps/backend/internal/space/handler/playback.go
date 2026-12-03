@@ -47,18 +47,17 @@ type cachedPart struct {
 	data   []byte
 }
 
-var mediaToolGeneration atomic.Uint64
-
 type playbackService struct {
-	generation   uint64
-	init         sync.Once
-	slot         chan struct{}
-	encoder      string
-	audioEncoder bool
-	ffmpeg       bool
-	profiles     []playbackInfo
-	parts        []cachedPart
-	cachedBytes  int
+	toolGeneration atomic.Uint64
+	generation     uint64
+	init           sync.Once
+	slot           chan struct{}
+	encoder        string
+	audioEncoder   bool
+	ffmpeg         bool
+	profiles       []playbackInfo
+	parts          []cachedPart
+	cachedBytes    int
 }
 
 type limitedOutput struct {
@@ -300,7 +299,7 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os.File, info os.FileInfo, mode string) *web.Error {
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	s.init.Do(func() { s.slot = make(chan struct{}, 1); s.generation = mediaToolGeneration.Load(); s.initialize() })
+	s.init.Do(func() { s.slot = make(chan struct{}, 1); s.generation = s.toolGeneration.Load(); s.initialize() })
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	foregroundMedia.Add(1)
@@ -320,7 +319,7 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 		}
 	}
 	defer unlock()
-	if gen := mediaToolGeneration.Load(); s.generation != gen {
+	if gen := s.toolGeneration.Load(); s.generation != gen {
 		s.initialize()
 		s.generation = gen
 	}

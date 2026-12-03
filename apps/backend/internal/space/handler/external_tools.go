@@ -121,7 +121,7 @@ func (h *Handler) handleExternalTools(w http.ResponseWriter, r *http.Request) *w
 	}
 	report := h.toolReport(ctx)
 	if action != "" {
-		mediaToolGeneration.Add(1)
+		h.playback.toolGeneration.Add(1)
 	}
 	if action != "" && h.libraryIndex != nil {
 		signature := ""

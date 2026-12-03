@@ -46,6 +46,7 @@ function createSectionStub(testId: string) {
   return () => <div data-testid={testId}>{testId}</div>;
 }
 
+vi.mock('./sections/ExternalToolsSettings', () => ({ default: createSectionStub('tools-section') }));
 vi.mock('./sections/FileProcessingSettings', () => ({ default: createSectionStub('processing-section') }));
 vi.mock('./sections/ProfileSettings', () => ({ default: createSectionStub('profile-section') }));
 vi.mock('./sections/GeneralSettings', () => ({ default: createSectionStub('general-section') }));
@@ -187,6 +188,15 @@ describe('SettingsPage', () => {
     h.authState.role = 'user';
     view.rerender(<SettingsPage />);
     expect(view.queryByTestId('processing-section')).toBeNull();
+  });
+
+  it('only exposes the linked external tool to administrators', () => {
+    h.location.pathname = '/settings/external-tools';
+    const view = render(<SettingsPage />);
+    expect(view.queryByTestId('tools-section')).toBeNull();
+    h.authState.role = 'admin';
+    view.rerender(<SettingsPage />);
+    expect(view.getByTestId('tools-section')).toBeTruthy();
   });
 
   it('opens the admin processing address from the mobile menu', async () => {
