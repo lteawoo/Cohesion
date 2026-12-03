@@ -369,11 +369,14 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     </div>
   </section>;
   const single = activeCount === 1 ? active[0] : undefined;
+  const runningWorker = workers.find(job => job.status === 'running');
   let summary = t('fileOperations.transferPanelTitle');
   if (single?.kind === 'upload' && single.status === 'uploading') {
     summary = t('fileOperations.jobUpload', { percent: single.progressPercent });
-  } else if (activeCount === 1 && workers.length === 1 && workers[0].status === 'running') {
-    summary = t(workers[0].kind === 'scan' ? 'fileOperations.jobIndexing' : 'fileOperations.jobThumbnails');
+  } else if (runningWorker) {
+    summary = runningWorker.kind === 'scan'
+      ? t('fileOperations.jobIndexing', { count: runningWorker.discovered })
+      : t('fileOperations.jobThumbnails', { processed: runningWorker.completed + runningWorker.failed, total: runningWorker.total });
   } else if (activeCount) {
     summary = t('fileOperations.jobCount', { count: activeCount });
   }
