@@ -87,7 +87,7 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	if path == "/api/spaces/validate-root" && method == http.MethodPost {
 		return PermissionSpaceWrite, true
 	}
-	if path == "/api/search/files" && method == http.MethodGet {
+	if (path == "/api/search/files" || path == "/api/library/activity") && method == http.MethodGet {
 		return PermissionFileRead, true
 	}
 	if path == "/api/auth/me" && method == http.MethodPatch {
@@ -125,7 +125,7 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 			}
 		case "jobs/retry":
 			return PermissionFileWrite, true
-		case "preview", "jobs":
+		case "preview", "preview-status", "jobs":
 			return PermissionFileRead, true
 		case "files":
 			return fileRolePermission(route.FileAction), true
@@ -188,7 +188,7 @@ func requiredSpacePermissionForRequest(r *http.Request) (*spacePermissionRequire
 	switch route.Resource {
 	case "jobs/retry":
 		required = account.PermissionWrite
-	case "browse", "preview", "jobs":
+	case "browse", "preview", "preview-status", "jobs":
 		required = account.PermissionRead
 	case "":
 		if r.Method != http.MethodPatch && r.Method != http.MethodDelete {

@@ -32,7 +32,9 @@ func queue(ctx context.Context, db executor, id int64, p, version string) error 
 	return err
 }
 
-func MatchesFileVersion(info os.FileInfo, version string) bool { return fileVersion(info) == version }
+func MatchesFileVersion(info os.FileInfo, version string) bool {
+	return previewToken(fileVersion(info)) == version
+}
 
 func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.FileInfo) ([]byte, string, error) {
 	if info == nil || !info.Mode().IsRegular() || !visiblePath(p) || !CanThumbnail(p) {

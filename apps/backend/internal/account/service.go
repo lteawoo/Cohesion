@@ -411,24 +411,36 @@ func (s *Service) ReplaceSpaceMembers(ctx context.Context, spaceID int64, permis
 }
 
 func (s *Service) CanAccessSpaceByID(ctx context.Context, username string, spaceID int64, required Permission) (bool, error) {
+	allowed, err := s.AccessibleSpaceIDs(ctx, username, []int64{spaceID}, required)
+	return allowed[spaceID], err
+}
+
+// AccessibleSpaceIDs reads one membership snapshot for a cross-space request.
+func (s *Service) AccessibleSpaceIDs(ctx context.Context, username string, ids []int64, required Permission) (map[int64]bool, error) {
 	user, err := s.store.GetUserByUsername(ctx, username)
 	if err != nil {
-		return false, nil
+		return nil, nil
+	}
+	allowed := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		allowed[id] = false
 	}
 	if user.Role == RoleAdmin {
-		return true, nil
+		for _, id := range ids {
+			allowed[id] = true
+		}
+		return allowed, nil
 	}
-
 	permissions, err := s.store.GetUserPermissions(ctx, user.ID)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	for _, permission := range permissions {
-		if permission.SpaceID == spaceID && permission.Permission.Allows(required) {
-			return true, nil
+	for _, p := range permissions {
+		if _, requested := allowed[p.SpaceID]; requested && p.Permission.Allows(required) {
+			allowed[p.SpaceID] = true
 		}
 	}
-	return false, nil
+	return allowed, nil
 }
 
 func (s *Service) IsAdmin(ctx context.Context, username string) (bool, error) {

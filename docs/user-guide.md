@@ -26,9 +26,9 @@ The footer shows the current folder. If a long path runs out of room, open the e
 
 Open **Tasks** in the footer to see what is running and review recent results. On a phone, Tasks opens in a bottom sheet. Upload and download entries belong to your account in this browser tab. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
 
-A new space starts indexing automatically. Uploading, renaming, moving or deleting a file updates the index. Changes made directly on the server are also picked up. Spaces you can read show shared indexing progress and video thumbnail counts in **Tasks**, including work triggered by another person’s upload. Their personal transfer details stay in their own tab. Expand **Folder status** for a breakdown. If a thumbnail fails, members with write access can choose **Retry failed tasks**.
+Cohesion indexes files and prepares image and video thumbnails on the server, including when every browser is closed. Photos and videos show their file icon until a thumbnail is ready. Opening a folder leaves the worker’s queue in its original order. Video thumbnails require FFmpeg.
 
-Video tiles show a frame when the server has generated one with FFmpeg. Until then, or if the file cannot yield a frame, the tile shows its video icon. You can open the video while the thumbnail is pending.
+Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Expand a task to see its location. When a batch finishes, its result moves to recent activity. If some files fail, the result shows the failure count. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab.
 
 ## Open a file
 
