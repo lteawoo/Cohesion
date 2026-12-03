@@ -22,13 +22,19 @@ If your existing direct Linux install keeps its config and database under `/var/
 
 ## Browse a space
 
-The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size below the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
+The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
 
 Cohesion indexes files and prepares image and video thumbnails on the server, including when every browser is closed. Photos and videos show their file icon until a thumbnail is ready. Opening a folder leaves the worker’s queue in its original order. Video thumbnails require FFmpeg.
 
 Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Each row shows the current file or folder. When a batch finishes, its result stays in recent activity for up to one hour. Open a partial or failed result to see up to five affected paths. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab. On a phone, the panel opens from the bottom. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
 
 For a thumbnail batch, the progress bar shows how many files have finished out of the total. While indexing, the worker shows an animated bar and the number of entries found. When processing ends, a red dot indicates a failure in your visible recent results. A green dot indicates a recent success. The icon returns to neutral when the history is empty. Dismiss one finished result or clear the finished entries for your account in this browser. Other members retain their view.
+
+### Manage file processing
+
+Sign in as an administrator and open **Settings → File processing**. Check whether the server detects FFmpeg, then select a space to see which thumbnails still need attention. Each failed file shows its relative path and the reason processing stopped.
+
+After correcting the cause, retry the failed thumbnails for that space. An unresolved file stays on the list while the worker retries it and disappears when its thumbnail is ready or the source is removed. Clearing a result in **Tasks** only dismisses it in your browser. The settings page keeps showing the server’s current state even after the recent activity has expired.
 
 ### Video thumbnails on a Windows ZIP installation
 

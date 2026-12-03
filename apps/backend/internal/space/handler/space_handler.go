@@ -163,6 +163,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/spaces", web.Handler(h.handleSpaces))
 	mux.Handle("/api/spaces/validate-root", web.Handler(h.handleValidateSpaceRoot))
 	mux.Handle("/api/spaces/", web.Handler(h.handleSpaceByID))
+	mux.Handle("/api/library/processing", web.Handler(h.handleLibraryProcessing))
+	mux.Handle("/api/library/processing/{id}/failures", web.Handler(h.handleLibraryProcessing))
 	mux.Handle("/api/library/activity", web.Handler(h.handleLibraryActivity))
 	mux.Handle("/api/search/files", web.Handler(h.handleSearchFiles))
 	mux.Handle("/api/downloads/", web.Handler(h.handleDownloadByTicket))

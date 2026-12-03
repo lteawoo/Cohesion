@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS library_thumbnails (
     updated INTEGER NOT NULL DEFAULT 0,
     jpeg BLOB,
     failure_reason TEXT NOT NULL DEFAULT 'unknown',
+    retry_reason TEXT,
     PRIMARY KEY (space_id,path)
 );
 CREATE INDEX IF NOT EXISTS library_thumbnail_queue ON library_thumbnails(state,priority DESC,updated);

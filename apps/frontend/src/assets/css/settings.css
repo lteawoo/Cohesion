@@ -437,3 +437,13 @@
     width: 192px;
   }
 }
+
+.processing-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.processing-controls > span, .processing-failures li > span { color: var(--ant-color-text-secondary); }
+.processing-hint { padding-block-start: 8px; }
+.processing-failures { padding-block: 0 16px; }
+.processing-failures ul { list-style: none; margin: 0; padding: 0; }
+.processing-failures li { display: grid; gap: 2px; padding: 8px 0; overflow-wrap: anywhere; }
+.processing-failures li + li { border-top: 1px solid var(--ant-color-border-secondary); }
+.processing-failures li > span { font-size: 12px; }
+.processing-failures .processing-controls { margin-block: 8px; }
