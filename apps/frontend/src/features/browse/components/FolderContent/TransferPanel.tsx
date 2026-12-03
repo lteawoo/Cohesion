@@ -12,11 +12,11 @@ import {
   StopOutlined,
   LoadingOutlined,
   UnorderedListOutlined,
-  FileSearchOutlined,
-  PictureOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import LibraryJobRow from './LibraryJobRow';
+import { useWorkerHistory } from '../../hooks/useWorkerHistory';
 import BottomSheet from '@/components/common/BottomSheet';
 import {
   isActiveTransferStatus,
@@ -285,31 +285,6 @@ function TransferRow({
   );
 }
 
-function LibraryJobRow({ job }: { job: LibraryJob }) {
-  const { t, i18n } = useTranslation();
-  const scanning = job.kind === 'scan';
-  const terminal = ['completed', 'failed', 'partial'].includes(job.status);
-  const path = [job.spaceName, job.currentPath || job.scope].filter(Boolean).join(' / ');
-  const counts = scanning
-    ? terminal ? t('fileOperations.jobChanges', { count: job.completed }) : t('fileOperations.jobFound', { count: job.discovered })
-    : t('fileOperations.jobThumbnailProgress', { processed: job.completed + job.failed, total: job.total });
-  const time = job.finishedAt || job.startedAt;
-  return <article className="explorer-job-row" data-worker-kind={job.kind}>
-    <div className="explorer-worker-heading">
-      {scanning ? <FileSearchOutlined /> : <PictureOutlined />}
-      <strong>{t(scanning ? 'fileOperations.jobScan' : 'fileOperations.jobThumbnail')}</strong>
-      <span>{t(`fileOperations.workerStatus.${job.status}`)}</span>
-    </div>
-    <div className="explorer-worker-path" title={path}><bdi>{path}</bdi></div>
-    <small>{counts}{job.failed > 0 && ` · ${t('fileOperations.jobFailureCount', { count: job.failed })}`}</small>
-    {job.failurePaths?.length > 0 && <details className="explorer-worker-failures">
-      <summary>{t('fileOperations.jobFailedPaths')}</summary>
-      <ul>{job.failurePaths.map(failed => <li key={failed}><bdi>{failed}</bdi></li>)}</ul>
-    </details>}
-    {terminal && time && <small><time dateTime={time}>{new Date(time).toLocaleString(i18n?.resolvedLanguage)}</time></small>}
-  </article>;
-}
-
 function resultTime(item: LibraryJob | BrowserTransferItem): number {
   return 'scope' in item ? Date.parse(item.finishedAt || item.startedAt) : item.updatedAt;
 }
@@ -326,7 +301,19 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   const recent = transfers.filter(item => !isActiveTransferStatus(item.status));
   const workers = activity?.active ?? [];
   const activeCount = active.length + workers.length;
-  const history = [...recent, ...(activity?.recent ?? [])].sort((a, b) => resultTime(b) - resultTime(a));
+  const { recentJobs, dismissJob, clearJobs } = useWorkerHistory(activity?.recent ?? []);
+  const history = [...recent, ...recentJobs].sort((a, b) => resultTime(b) - resultTime(a));
+  // The retry endpoint requeues the space. Offer it once, on its newest failed thumbnail batch.
+  const retryable = new Map<number, string>();
+  for (const job of recentJobs) {
+    if (job.kind === 'thumbnail' && (job.status === 'failed' || job.status === 'partial') && !retryable.has(job.spaceId)) {
+      retryable.set(job.spaceId, job.id);
+    }
+  }
+  const clearFinished = () => {
+    clearCompletedTransfers();
+    clearJobs();
+  };
   const close = React.useCallback(() => {
     setOpen(false);
     trigger.current?.focus();
@@ -348,12 +335,13 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     style={{ padding: 14, borderRadius: isMobile ? 0 : 10, border: isMobile ? undefined : `1px solid ${token.colorBorderSecondary}`,
       background: token.colorBgElevated, color: token.colorText, fontFamily: token.fontFamily,
       fontSize: isMobile ? token.fontSize : token.fontSizeSM, lineHeight: token.lineHeight,
+      '--worker-progress-track': token.colorFillSecondary, '--worker-progress-fill': token.colorTextSecondary,
       '--ant-color-text-secondary': token.colorTextSecondary, '--ant-color-border-secondary': token.colorBorderSecondary,
       boxShadow: isMobile ? undefined : token.boxShadowTertiary } as React.CSSProperties}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
       <strong style={{ flex: 1 }}>{t('fileOperations.transferPanelTitle')}</strong>
-      {recent.some(item => isClearableTransferStatus(item.status)) && <Button size="small" type="text"
-        data-testid="transfer-center-clear-completed" onClick={clearCompletedTransfers}>{t('fileOperations.transferClearCompleted')}</Button>}
+      {(recentJobs.length > 0 || recent.some(item => isClearableTransferStatus(item.status))) && <Button size="small" type="text"
+        data-testid="transfer-center-clear-completed" onClick={clearFinished}>{t('fileOperations.transferClearCompleted')}</Button>}
       <Button size="small" type="text" aria-label={t('fileOperations.closeTasks')} icon={<CloseOutlined />} onClick={close} />
     </div>
     <div data-testid="transfer-center-list" style={{ overflowY: 'auto', overscrollBehavior: 'contain', maxHeight: isMobile ? '480px' : '420px' }}>
@@ -361,7 +349,8 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       {active.map(row)}
       {workers.map(job => <LibraryJobRow key={job.id} job={job} />)}
       {history.length > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobRecent')}</h3>}
-      {history.map(item => 'scope' in item ? <LibraryJobRow key={`worker-${item.id}`} job={item} /> : row(item))}
+      {history.map(item => 'scope' in item ? <LibraryJobRow key={`worker-${item.id}`} job={item}
+        offerRetry={retryable.get(item.spaceId) === item.id} onDismiss={() => dismissJob(item.id)} /> : row(item))}
       {activityUnavailable && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobUnavailable')}</p>}
       {activityLoading && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobLoading')}</p>}
       {!activeCount && !history.length && !activityLoading && !activityUnavailable &&
@@ -380,11 +369,27 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   } else if (activeCount) {
     summary = t('fileOperations.jobCount', { count: activeCount });
   }
-  const progressing = active.length > 0 || workers.some(job => job.status === 'running');
-  const icon = progressing ? <LoadingOutlined /> : <UnorderedListOutlined />;
+  let state: 'busy' | 'waiting' | 'failure' | 'success' | 'idle' = 'idle';
+  if (activeCount) {
+    state = !active.length && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
+    if (state === 'waiting') summary = t('fileOperations.workerStatus.paused');
+  } else if (history.some(job => ['failed', 'partial', 'expired'].includes(job.status))) {
+    state = 'failure';
+    summary = t('fileOperations.recentTasksFailed');
+  } else if (history.length && ['completed', 'handed_off', 'ready'].includes(history[0].status)) {
+    state = 'success';
+    const latest = history[0];
+    summary = 'scope' in latest ? t('fileOperations.recentTaskCompleted') : getTransferStatusText(latest, t);
+  }
+  const title = t('fileOperations.transferPanelTitle');
+  const accessibleSummary = summary.startsWith(title) ? summary : `${title} · ${summary}`;
+  let icon = <UnorderedListOutlined />;
+  if (state === 'busy') icon = <LoadingOutlined />;
+  if (state === 'failure' || state === 'success') icon = <span className="explorer-job-dot" aria-hidden
+    style={{ backgroundColor: state === 'failure' ? token.colorError : token.colorSuccess }} />;
   return <div className="explorer-jobs">
-    <Button ref={trigger} data-testid="transfer-center-trigger" className="explorer-job-trigger" type="text"
-      aria-label={t('fileOperations.transferPanelTitle')} title={summary} aria-expanded={isOpen} aria-controls={instance}
+    <Button ref={trigger} data-testid="transfer-center-trigger" data-state={state} className="explorer-job-trigger" type="text"
+      aria-label={accessibleSummary} title={accessibleSummary} aria-expanded={isOpen} aria-controls={instance}
       icon={icon} onClick={toggleOpen}>{summary}</Button>
     {isMobile
       ? <BottomSheet open={isOpen} onClose={close} snapPoints={[0.76, 0.92]} initialSnapIndex={1}>{panel}</BottomSheet>

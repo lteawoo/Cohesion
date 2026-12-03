@@ -35,6 +35,6 @@ The H.264/AAC MKV also switched from 540p to 480p and back to source resolution 
 
 ### Server requirements
 
-The media probe uses `ffprobe`. Source-resolution HLS requires `ffmpeg` with the input demuxer and MPEG-TS output. Audio conversion uses the AAC encoder. Compatible video conversion requires an H.264 encoder (`libx264` or `libopenh264`) and a decoder for the input. Both tools must be available to the server process. The basic MP4 player can still open supported MP4 files without either tool.
+The media probe uses `ffprobe`. Source-resolution HLS requires `ffmpeg` with the input demuxer and MPEG-TS output. Audio conversion uses the AAC encoder. Compatible video conversion requires an H.264 encoder (`libx264` or `libopenh264`) and a decoder for the input. On Windows the server checks the active configuration directory’s `media-tools` folder first. Both tools can also be installed on the server process’s PATH. The basic MP4 player can still open supported MP4 files without either tool.
 
 The server reads the file through its authorized descriptor. It selects the first video stream excluding cover art and the first audio stream. It checks keyframe timestamps before offering source-resolution HLS. Reordered H.264 frames, long keyframe gaps or a probe that exceeds its time or output budget lead to compatible video conversion. Corrupt, encrypted or undecodable media can still fail to open.

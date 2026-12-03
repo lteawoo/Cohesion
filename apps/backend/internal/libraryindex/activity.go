@@ -21,20 +21,21 @@ type ActivitySpace struct {
 }
 
 type ActivityItem struct {
-	FailurePaths []string   `json:"failurePaths"`
-	ID           string     `json:"id"`
-	SpaceID      int64      `json:"spaceId"`
-	SpaceName    string     `json:"spaceName"`
-	Kind         string     `json:"kind"`
-	Status       string     `json:"status"`
-	Scope        string     `json:"scope"`
-	CurrentPath  string     `json:"currentPath"`
-	Discovered   int        `json:"discovered"`
-	Total        int        `json:"total"`
-	Completed    int        `json:"completed"`
-	Failed       int        `json:"failed"`
-	StartedAt    time.Time  `json:"startedAt"`
-	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+	FailureReasons map[string]ThumbnailFailure `json:"failureReasons,omitempty"`
+	FailurePaths   []string                    `json:"failurePaths"`
+	ID             string                      `json:"id"`
+	SpaceID        int64                       `json:"spaceId"`
+	SpaceName      string                      `json:"spaceName"`
+	Kind           string                      `json:"kind"`
+	Status         string                      `json:"status"`
+	Scope          string                      `json:"scope"`
+	CurrentPath    string                      `json:"currentPath"`
+	Discovered     int                         `json:"discovered"`
+	Total          int                         `json:"total"`
+	Completed      int                         `json:"completed"`
+	Failed         int                         `json:"failed"`
+	StartedAt      time.Time                   `json:"startedAt"`
+	FinishedAt     *time.Time                  `json:"finishedAt,omitempty"`
 }
 
 type ActivityReport struct {
@@ -120,7 +121,7 @@ func activityRows(ctx context.Context, tx *sql.Tx, allowed string, spaces map[in
 		filter = " AND a.finished IS NULL ORDER BY a.started,a.id"
 		current = `COALESCE((SELECT path FROM library_thumbnails t WHERE t.space_id=a.space_id AND t.folder=a.scope AND t.state='running' LIMIT 1),'')`
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.space_id,a.kind,a.scope,a.token,a.started,a.finished,a.total,a.completed,a.failed,a.discovered,`+current+`, (SELECT json_group_array(path) FROM library_activity_failures f WHERE f.activity_id=a.id)
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.space_id,a.kind,a.scope,a.token,a.started,a.finished,a.total,a.completed,a.failed,a.discovered,`+current+`, (SELECT json_group_object(path,reason) FROM library_activity_failures f WHERE f.activity_id=a.id)
  FROM library_activity a WHERE a.space_id IN (SELECT value FROM json_each(?))`+filter, allowed)
 	if err != nil {
 		return nil, err
@@ -135,9 +136,19 @@ func activityRows(ctx context.Context, tx *sql.Tx, allowed string, spaces map[in
 		if err = rows.Scan(&id, &v.SpaceID, &v.Kind, &v.Scope, &v.ID, &started, &finished, &v.Total, &v.Completed, &v.Failed, &v.Discovered, &v.CurrentPath, &failures); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(failures), &v.FailurePaths); err != nil {
+		if err = json.Unmarshal([]byte(failures), &v.FailureReasons); err != nil {
 			return nil, err
 		}
+		v.FailurePaths = make([]string, 0, len(v.FailureReasons))
+		for p, reason := range v.FailureReasons {
+			if !visiblePath(p) {
+				delete(v.FailureReasons, p)
+				continue
+			}
+			v.FailurePaths = append(v.FailurePaths, p)
+			v.FailureReasons[p] = reason.safe()
+		}
+		sort.Strings(v.FailurePaths)
 		if v.ID == "" {
 			v.ID = "thumbnail-" + strconv.FormatInt(id, 10)
 		}

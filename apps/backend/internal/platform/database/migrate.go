@@ -104,6 +104,24 @@ func installLibraryActivity(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
+	// A v0.20 installation can already have both tables and retained history.
+	// Keep those rows and mark their unavailable diagnostics as unknown.
+	var addJobReason, addHistoryReason bool
+	err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='failure_reason'),
+ EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures')) AND NOT EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures') WHERE name='reason')`).Scan(&addJobReason, &addHistoryReason)
+	if err != nil {
+		return err
+	}
+	if addJobReason {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_thumbnails ADD COLUMN failure_reason TEXT NOT NULL DEFAULT 'unknown'"); err != nil {
+			return err
+		}
+	}
+	if addHistoryReason {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_activity_failures ADD COLUMN reason TEXT NOT NULL DEFAULT 'unknown'"); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, libraryActivityDDL); err != nil {
 		return err
 	}

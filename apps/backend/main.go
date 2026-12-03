@@ -484,7 +484,14 @@ func main() {
 	// configures protected storage paths and join it before closing SQLite.
 	indexCtx, stopIndex := context.WithCancel(context.Background())
 	var workers sync.WaitGroup
-	startIndex := sync.OnceFunc(func() { workers.Go(func() { library.Run(indexCtx) }) })
+	startIndex := sync.OnceFunc(func() {
+		workers.Go(func() {
+			if err := library.RefreshThumbnailTools(indexCtx, spaceHandler.ThumbnailToolSignature()); err != nil && indexCtx.Err() == nil {
+				log.Warn().Err(err).Msg("could not recover thumbnails after media tool change")
+			}
+			library.Run(indexCtx)
+		})
+	})
 	defer func() { stopIndex(); workers.Wait() }()
 
 	// OS 시그널 핸들링 (Ctrl+C)

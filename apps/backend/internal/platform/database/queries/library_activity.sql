@@ -20,6 +20,7 @@ CREATE INDEX IF NOT EXISTS library_activity_expiry ON library_activity(finished,
 CREATE TABLE IF NOT EXISTS library_activity_failures (
     activity_id INTEGER NOT NULL REFERENCES library_activity(id) ON DELETE CASCADE,
     path TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT 'unknown',
     PRIMARY KEY(activity_id,path)
 );
 CREATE TRIGGER IF NOT EXISTS library_activity_remove_failures AFTER DELETE ON library_activity BEGIN
@@ -46,12 +47,15 @@ WHEN NEW.state='queued' AND OLD.state IN ('ready','failed') BEGIN
     INSERT INTO library_activity(space_id,kind,scope,started,total) VALUES(NEW.space_id,'thumbnail',NEW.folder,NEW.updated,1)
     ON CONFLICT(space_id,scope) WHERE kind='thumbnail' AND finished IS NULL DO UPDATE SET total=total+1;
 END;
-CREATE TRIGGER IF NOT EXISTS library_activity_rendered AFTER UPDATE OF state ON library_thumbnails
+DROP TRIGGER IF EXISTS library_activity_rendered;
+CREATE TRIGGER library_activity_rendered AFTER UPDATE OF state ON library_thumbnails
 WHEN OLD.state='running' AND NEW.state IN ('ready','failed') BEGIN
-    INSERT OR IGNORE INTO library_activity_failures(activity_id,path)
-    SELECT id,NEW.path FROM library_activity a WHERE a.space_id=NEW.space_id AND a.scope=NEW.folder AND a.kind='thumbnail'
+    INSERT INTO library_activity_failures(activity_id,path,reason)
+    SELECT id,NEW.path,NEW.failure_reason FROM library_activity a WHERE a.space_id=NEW.space_id AND a.scope=NEW.folder AND a.kind='thumbnail'
         AND a.finished IS NULL AND NEW.state='failed'
-        AND (SELECT COUNT(*) FROM library_activity_failures f WHERE f.activity_id=a.id)<5;
+        AND ((SELECT COUNT(*) FROM library_activity_failures f WHERE f.activity_id=a.id)<5
+             OR EXISTS (SELECT 1 FROM library_activity_failures f WHERE f.activity_id=a.id AND f.path=NEW.path))
+    ON CONFLICT(activity_id,path) DO UPDATE SET reason=excluded.reason;
     UPDATE library_activity SET completed=completed+(NEW.state='ready'),failed=failed+(NEW.state='failed')
     WHERE space_id=NEW.space_id AND scope=NEW.folder AND kind='thumbnail' AND finished IS NULL;
     INSERT INTO library_preview_revision(space_id,revision) SELECT NEW.space_id,1 WHERE NEW.state='ready'

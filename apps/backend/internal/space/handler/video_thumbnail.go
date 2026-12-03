@@ -5,10 +5,8 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
-	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -46,34 +44,34 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	tool, err := thumbnailFFmpeg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	input := tool.input(info.Size())
 	for _, offset := range []string{"1", "0"} {
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return nil, err
-		}
-		args := []string{"-v", "error", "-nostdin", "-threads", "1", "-filter_threads", "1", "-max_pixels", "40000000", "-ss", offset}
-		args = append(args, inputArgs()...)
-		args = append(args, "-map", "0:V:0", "-an", "-sn", "-dn", "-frames:v", "1",
-			"-vf", "scale=w=256:h=256:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-			"-c:v", "mjpeg", "-threads", "1", "-q:v", "4", "-f", "image2pipe", "pipe:1")
-		data, err := mediaCommand(ctx, "ffmpeg", file, 256<<10, args...)
+		data, err := tool.frame(ctx, file, info.Size(), input, offset)
 		if err != nil {
-			// Matroska may report an error when the seek is beyond its last frame.
-			var exit *exec.ExitError
-			if offset == "1" && ctx.Err() == nil && errors.As(err, &exit) {
+			if offset == "1" && errors.Is(err, libraryindex.FailureDecodeFailed) {
 				continue
 			}
 			return nil, err
 		}
 		if len(data) == 0 {
-			// A clip shorter than the seek point can exit successfully with no frame.
+			// Short clips may end before the one-second seek point.
 			continue
 		}
 		if _, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil {
-			return nil, err
+			return nil, libraryindex.FailureDecodeFailed
 		}
 		return data, nil
 	}
-	return nil, errors.New("video contains no decodable frame")
+	return nil, libraryindex.FailureDecodeFailed
 }
 
 func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, spaceID int64, path string, info os.FileInfo) *web.Error {
