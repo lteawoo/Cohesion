@@ -821,8 +821,8 @@ export const koTranslations = {
     retrySpaceRequested: "재시도를 요청했습니다.",
     retrySpaceError: "재시도를 요청하지 못했습니다.",
     thumbnailFailure: {
-      toolMissing: "서버에 필요한 변환 도구가 없습니다.",
-      toolIncompatible: "서버의 변환 도구가 필요한 기능을 지원하지 않습니다.",
+      toolMissing: "서버에서 FFmpeg를 찾을 수 없습니다.",
+      toolIncompatible: "서버의 FFmpeg가 필요한 입력 또는 디코딩 기능을 지원하지 않습니다.",
       unsupported: "지원하지 않는 파일 형식입니다.",
       tooLarge: "섬네일 처리 크기 제한을 초과했습니다.",
       readDenied: "서버가 파일을 읽을 권한이 없습니다.",
@@ -1773,8 +1773,8 @@ export const enTranslations = {
     retrySpaceRequested: "Retry requested.",
     retrySpaceError: "Could not request a retry.",
     thumbnailFailure: {
-      toolMissing: "A required conversion tool is missing on the server.",
-      toolIncompatible: "The server’s conversion tool lacks a required feature.",
+      toolMissing: "The server could not find FFmpeg.",
+      toolIncompatible: "The server’s FFmpeg build lacks a required media feature.",
       unsupported: "Unsupported file format.",
       tooLarge: "The file exceeds the thumbnail size limit.",
       readDenied: "The server cannot read this file.",

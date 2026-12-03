@@ -28,6 +28,17 @@ Cohesion indexes files and prepares image and video thumbnails on the server, in
 
 Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Each row shows the current file or folder. When a batch finishes, its result stays in recent activity for up to one hour. Open a partial or failed result to see up to five affected paths. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab. On a phone, the panel opens from the bottom. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
 
+For a thumbnail batch, the progress bar shows how many files have finished out of the total. While indexing, the worker shows an animated bar and the number of entries found. When processing ends, a red dot indicates a failure in your visible recent results. A green dot indicates a recent success. The icon returns to neutral when the history is empty. Dismiss one finished result or clear the finished entries for your account in this browser. Other members retain their view.
+
+### Video thumbnails on a Windows ZIP installation
+
+The Windows ZIP includes Cohesion. Video thumbnails also require FFmpeg. JPEG, PNG, GIF and WebP thumbnails use the built-in image decoder.
+
+1. Download a static Windows build listed on the [FFmpeg download page](https://ffmpeg.org/download.html#build-windows).
+2. Find the folder containing the server’s active `config.prod.yaml`. The default is `%USERPROFILE%\.cohesion\config` for the account that runs Cohesion. Create `media-tools` inside that folder and copy `ffmpeg.exe` and `ffprobe.exe` from the build’s `bin` folder into it.
+3. Restart Cohesion. It checks the protected tool folder first and then the server process’s PATH. Installing or replacing FFmpeg schedules a new attempt for files that failed because of the tool.
+4. Open **Tasks**, expand a failed result, and read the reason beside the file. Members with write access can also retry the space’s failed thumbnails after correcting a problem.
+
 ## Open a file
 
 Open a file from a space or search result. Use the back arrow to return to your place in the list. Images have zoom and fit controls. PDFs have page navigation, zoom, fit, and rotation. Text files have word wrap and type size controls. For large text files, use the section arrows to read more.
