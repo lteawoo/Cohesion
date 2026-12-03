@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"taeu.kr/cohesion/internal/platform/web"
@@ -45,7 +46,11 @@ type cachedPart struct {
 	key    string
 	data   []byte
 }
+
+var mediaToolGeneration atomic.Uint64
+
 type playbackService struct {
+	generation   uint64
 	init         sync.Once
 	slot         chan struct{}
 	encoder      string
@@ -90,7 +95,12 @@ func mediaCommand(ctx context.Context, name string, file *os.File, limit int, ar
 }
 
 func (s *playbackService) initialize() {
-	s.slot = make(chan struct{}, 1)
+	s.encoder = ""
+	s.ffmpeg = false
+	s.audioEncoder = false
+	s.profiles = nil
+	s.parts = nil
+	s.cachedBytes = 0
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	encoders, err := mediaCommand(ctx, "ffmpeg", nil, 256<<10, "-hide_banner", "-encoders")
@@ -290,7 +300,7 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os.File, info os.FileInfo, mode string) *web.Error {
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	s.init.Do(s.initialize)
+	s.init.Do(func() { s.slot = make(chan struct{}, 1); s.generation = mediaToolGeneration.Load(); s.initialize() })
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	foregroundMedia.Add(1)
@@ -310,6 +320,10 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 		}
 	}
 	defer unlock()
+	if gen := mediaToolGeneration.Load(); s.generation != gen {
+		s.initialize()
+		s.generation = gen
+	}
 	p, err := s.inspect(ctx, file, info)
 	if err != nil {
 		if _, lookup := resolveMediaTool("ffprobe"); lookup != nil {

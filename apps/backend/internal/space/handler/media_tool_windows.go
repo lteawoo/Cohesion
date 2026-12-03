@@ -16,6 +16,13 @@ func resolveMediaTool(name string) (string, error) {
 	if dir := config.ConfigDir(); filepath.IsAbs(dir) {
 		tools = filepath.Join(dir, "media-tools")
 	}
+	if tools != "" {
+		if dir := activeBundle(tools); dir != "" {
+			if path, err := findWindowsMediaTool(name, dir, "", ""); err == nil {
+				return path, nil
+			}
+		}
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
