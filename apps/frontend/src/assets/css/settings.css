@@ -457,4 +457,5 @@
 .external-tool small { display: block; font-weight: normal; opacity: .75; }
 .external-tool-detail { padding-bottom: 16px; overflow-wrap: anywhere; }
 .external-tool-detail dl > div { display: flex; justify-content: space-between; gap: 16px; margin: 8px 0; }
+.external-tool-detail dt { flex: 0 0 auto; }
 .external-tool-detail dd { margin: 0; text-align: end; min-width: 0; }
