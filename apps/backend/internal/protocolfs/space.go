@@ -37,11 +37,11 @@ type Entry struct {
 	audit    Audit
 }
 
-func (e *Entry) Changed() {
+func (e *Entry) changed(paths ...string) {
 	if e.writes != nil && e.writes.quota != nil {
 		e.writes.quota.Invalidate(e.Space.ID)
 	}
-	Changed(e.index, e.Space.ID)
+	changed(e.index, e.Space.ID, paths...)
 }
 func (e *Entry) Close() { e.Dir.Close() }
 
@@ -114,7 +114,7 @@ func (e *Entry) Mkdir(perm os.FileMode) (result error) {
 	if err := e.Dir.Mkdir(e.Name, perm); err != nil {
 		return err
 	}
-	e.Changed()
+	e.changed(e.relative)
 	return nil
 }
 func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) (result error) {
@@ -135,7 +135,7 @@ func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) (result e
 	}
 	item, err := e.trash.MoveToTrash(ctx, e.Space, e.Dir, e.relative, e.username, mode)
 	if item != nil {
-		e.Changed()
+		e.changed(e.relative)
 	}
 	switch {
 	case err == nil:
@@ -168,7 +168,7 @@ func (e *Entry) RemoveAll() (result error) {
 	if err := e.Dir.RemoveAll(e.Name); err != nil {
 		return err
 	}
-	e.Changed()
+	e.changed(e.relative)
 	return nil
 }
 
@@ -227,7 +227,7 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 		}
 	}
 	if err == nil {
-		src.Changed()
+		src.changed(src.relative, dst.relative)
 	}
 	return err
 }

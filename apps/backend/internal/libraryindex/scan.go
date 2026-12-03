@@ -1,0 +1,361 @@
+package libraryindex
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"taeu.kr/cohesion/internal/protocolfs"
+)
+
+func (s *Service) reconcile(ctx context.Context, requested []int64) (resultErr error) {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	s.mu.Lock()
+	all := s.pending[0] != nil
+	pending := s.pending
+	s.pending = make(map[int64]map[string]bool)
+	s.mu.Unlock()
+	if len(pending) == 0 {
+		return nil
+	}
+	defer func() {
+		if resultErr == nil {
+			return
+		}
+		for id, paths := range pending {
+			for p := range paths {
+				s.NotifyPath(id, p)
+			}
+		}
+	}()
+
+	rows, err := s.db.QueryContext(ctx, "SELECT id,space_path FROM space")
+	if err != nil {
+		return err
+	}
+	roots := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var dir string
+		if err = rows.Scan(&id, &dir); err != nil {
+			break
+		}
+		roots[id] = filepath.Clean(dir)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.roots = roots
+	w := s.watcher
+	s.mu.Unlock()
+	delete(pending, 0)
+	if all {
+		for id := range roots {
+			pending[id] = map[string]bool{".": true}
+		}
+		if w != nil {
+			for _, watched := range w.WatchList() {
+				keep := false
+				for _, dir := range roots {
+					rel, err := filepath.Rel(dir, watched)
+					if watched == filepath.Dir(dir) || err == nil && filepath.IsLocal(rel) {
+						keep = true
+						break
+					}
+				}
+				if !keep {
+					_ = w.Remove(watched)
+				}
+			}
+		}
+	}
+	for id, paths := range pending {
+		dir, exists := roots[id]
+		if !exists {
+			delete(pending, id)
+			continue
+		}
+		if requested != nil && !slices.Contains(requested, id) {
+			for p := range paths {
+				s.NotifyPath(id, p)
+			}
+			delete(pending, id)
+			continue
+		}
+		if err = s.scanSpace(ctx, id, dir, paths); err != nil {
+			if ctx.Err() != nil {
+				s.Notify(id)
+				return ctx.Err()
+			}
+			if recordErr := s.search.RecordIndexFailure(ctx, id, "Space unavailable"); recordErr != nil {
+				s.Notify(id)
+				return recordErr
+			}
+			slog.Warn("could not reconcile space", "space", id, "error", err)
+			// A partial or failed walk cannot establish any deletions. Jobs and
+			// catalog remain intact, and periodic reconciliation will retry.
+			if _, err = s.db.ExecContext(ctx, `INSERT INTO library_space_state(space_id,offline) SELECT id,1 FROM space WHERE id=?
+        ON CONFLICT(space_id) DO UPDATE SET offline=1`, id); err != nil {
+				s.Notify(id)
+				return err
+			}
+		}
+		delete(pending, id)
+	}
+	return nil
+}
+
+type entry struct {
+	dir      bool
+	size     int64
+	modified time.Time
+	version  string
+}
+
+func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) error {
+	s.mu.Lock()
+	s.progress[id] = 0
+	watch := s.watcher
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.progress, id); s.mu.Unlock() }()
+	if watch != nil {
+		_ = watch.Add(filepath.Dir(dir))
+	}
+	root, err := s.openRoot(ctx, id, dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// Restoring a space always needs a full pass: files may have changed while it was away.
+	if !paths["."] {
+		var offline bool
+		if err = s.db.QueryRowContext(ctx, "SELECT offline FROM library_space_state WHERE space_id=?", id).Scan(&offline); err != nil {
+			return err
+		}
+		if offline {
+			paths = map[string]bool{".": true}
+		}
+	}
+	old := map[string]entry{}
+	fresh := map[string]entry{}
+	scopes := make([]string, 0, len(paths))
+	for p := range paths {
+		scopes = append(scopes, p)
+	}
+	sort.Strings(scopes)
+	completedScopes := map[string]bool{}
+	for _, rel := range scopes {
+		covered := false
+		for parent := path.Dir(rel); ; parent = path.Dir(parent) {
+			if completedScopes[parent] {
+				covered = true
+				break
+			}
+			if parent == "." {
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		if err = s.readEntries(ctx, id, rel, old); err != nil {
+			return err
+		}
+		scope, err := protocolfs.Resolve(dir, rel)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+				continue
+			}
+			return err
+		}
+		err = s.walk(ctx, scope.Dir, scope.Name, rel, dir, watch, func(p string, info os.FileInfo) {
+			e := entry{dir: info.IsDir(), size: info.Size(), modified: info.ModTime()}
+			if !e.dir && IsVideo(p) {
+				e.version = fileVersion(info)
+			}
+			fresh[p] = e
+			if len(fresh)%128 == 0 {
+				s.mu.Lock()
+				s.progress[id] = len(fresh)
+				s.mu.Unlock()
+			}
+		})
+		scope.Dir.Close()
+		if err != nil {
+			return err
+		}
+
+		completedScopes[rel] = true
+	}
+	// Recheck the configured pathname immediately before publishing this walk.
+	check, err := s.openRoot(ctx, id, dir)
+	if err != nil {
+		return err
+	}
+	check.Close()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Take a write reservation before any transactional reads.
+	if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET offline=0 WHERE space_id=? AND offline=1", id); err != nil {
+		return err
+	}
+	changed := false
+	now := time.Now()
+	for p, v := range fresh {
+		prev, exists := old[p]
+		delete(old, p)
+		if exists && v.dir == prev.dir && v.size == prev.size && v.modified.Equal(prev.modified) && v.version == prev.version {
+			continue
+		}
+		changed = true
+		parent := path.Dir(p)
+		if parent == "." {
+			parent = ""
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO file_search_index(space_id,path,name,folded_name,parent_path,is_dir,size,mod_time)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(space_id,path) DO UPDATE SET
+    name=excluded.name,folded_name=excluded.folded_name,parent_path=excluded.parent_path,is_dir=excluded.is_dir,size=excluded.size,mod_time=excluded.mod_time`, id, p, path.Base(p), strings.ToLower(path.Base(p)), parent, v.dir, v.size, v.modified)
+		if err != nil {
+			return err
+		}
+		if v.version != "" {
+			err = queue(ctx, tx, id, p, v.version, 0)
+		} else if prev.version != "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=?", id, p)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for p := range old {
+		changed = true
+		if _, err = tx.ExecContext(ctx, "DELETE FROM file_search_index WHERE space_id=? AND path=?", id, p); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=?", id, p); err != nil {
+			return err
+		}
+	}
+	if changed {
+		if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET revision=revision+1 WHERE space_id=?", id); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO file_search_index_state(space_id,dirty,last_indexed_at,updated_at) VALUES(?,0,?,?)
+   ON CONFLICT(space_id) DO UPDATE SET dirty=0,last_indexed_at=excluded.last_indexed_at,last_error=NULL,updated_at=excluded.updated_at`, id, now, now); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
+		signal(s.work)
+	}
+	return err
+}
+
+func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries map[string]entry) error {
+	query := `SELECT f.path,f.is_dir,f.size,f.mod_time,COALESCE(t.version,'') FROM file_search_index f
+ LEFT JOIN library_thumbnails t ON t.space_id=f.space_id AND t.path=f.path WHERE f.space_id=?`
+	args := []any{id}
+	if rel != "." {
+		query += " AND (f.path=? OR (f.path>=? AND f.path<?))"
+		args = append(args, rel, rel+"/", rel+"0")
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		var e entry
+		if err = rows.Scan(&p, &e.dir, &e.size, &e.modified, &e.version); err != nil {
+			return err
+		}
+		entries[p] = e
+	}
+	return rows.Err()
+}
+
+// Walk through pinned directories so a rename or symlink substitution cannot
+// redirect a subtree scan. ReadDir's bounded batches also cap directory buffers.
+func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *fsnotify.Watcher, visit func(string, os.FileInfo)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := parent.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return nil
+	}
+	if rel != "." {
+		visit(rel, info)
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	child, err := parent.OpenRoot(name)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer child.Close()
+	current, err := child.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return nil
+	}
+	if watch != nil {
+		_ = watch.Add(filepath.Join(base, filepath.FromSlash(rel)))
+	}
+	fd, err := child.Open(".")
+	if errors.Is(err, os.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer fd.Close()
+	for {
+		names, err := fd.Readdirnames(256)
+		for _, n := range names {
+			if strings.HasPrefix(n, ".") {
+				continue
+			}
+			if err := s.walk(ctx, child, n, path.Join(rel, n), base, watch, visit); err != nil {
+				return err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}

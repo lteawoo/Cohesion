@@ -89,6 +89,7 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 		}
 		return storageOperationWebError(err, "Failed to rename")
 	}
+	h.notifyFileChange(spaceData, absPath, newAbsPath)
 	h.recordSpaceAudit(r, audit.Event{
 		Action: "file.rename",
 		Result: audit.ResultSuccess,
@@ -438,6 +439,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 					})
 					continue
 				}
+				h.notifyFileChange(spaceData, finalDestAbsPath)
 				if deleteErr := h.trashService.DeleteTrashItem(r.Context(), item.ID); deleteErr != nil {
 					logging.Event(log.Warn(), logging.ComponentStorage, "warn.trash.metadata_cleanup_failed").
 						Int64("trash_id", item.ID).
@@ -478,6 +480,7 @@ func (h *Handler) handleTrashRestore(w http.ResponseWriter, r *http.Request, spa
 			})
 			continue
 		}
+		h.notifyFileChange(spaceData, finalDestAbsPath)
 		if deleteErr := h.trashService.DeleteTrashItem(r.Context(), item.ID); deleteErr != nil {
 			logging.Event(log.Warn(), logging.ComponentStorage, "warn.trash.metadata_cleanup_failed").
 				Int64("trash_id", item.ID).
@@ -694,6 +697,7 @@ func (h *Handler) handleFileCreateFolder(w http.ResponseWriter, r *http.Request,
 	if err := spaceTree(spaceData.SpacePath).mkdir(folderPath); err != nil {
 		return storageOperationWebError(err, "Failed to create folder")
 	}
+	h.notifyFileChange(spaceData, folderPath)
 	h.invalidateQuotaForSpaces(spaceID)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -895,6 +899,8 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					reportMoveError(relSrc, "Failed to overwrite destination", overwriteErr)
 					continue
 				}
+				h.notifyFileChange(srcSpace, absSrc)
+				h.notifyFileChange(dstSpace, destPath)
 				succeeded = append(succeeded, relSrc)
 				continue
 			case uploadConflictPolicyRename:
@@ -925,9 +931,12 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 		if err := h.moveBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false); err != nil {
 			reportMoveError(relSrc, "Failed to move", err)
 			if errors.Is(err, errMoveSourceRetained) {
+				h.notifyFileChange(dstSpace, destPath)
 				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 			}
 		} else {
+			h.notifyFileChange(srcSpace, absSrc)
+			h.notifyFileChange(dstSpace, destPath)
 			succeeded = append(succeeded, relSrc)
 			h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 		}
@@ -1122,6 +1131,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 					failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to overwrite destination", overwriteErr)})
 					continue
 				}
+				h.notifyFileChange(dstSpace, destPath)
 				succeeded = append(succeeded, relSrc)
 				continue
 			case uploadConflictPolicyRename:
@@ -1154,6 +1164,7 @@ func (h *Handler) handleFileCopy(w http.ResponseWriter, r *http.Request, spaceID
 		if copyErr != nil {
 			failed = append(failed, copyResult{Path: relSrc, Reason: safeFilesystemReason("Failed to copy", copyErr)})
 		} else {
+			h.notifyFileChange(dstSpace, destPath)
 			succeeded = append(succeeded, relSrc)
 		}
 	}

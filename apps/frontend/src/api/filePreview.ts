@@ -1,4 +1,5 @@
 import { getPlaybackInfo, PlaybackRequestError, type PlaybackInfo } from './playback';
+import { getFileCategory, getFileExtension } from '@/features/browse/utils/fileTypeUtils';
 import { apiFetch } from './client';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -78,7 +79,8 @@ export async function fetchFilePreview(spaceId: number, path: string, signal: Ab
   const url = `/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`;
   const metadata = await requestPreview(url, 'HEAD', signal);
   if (!metadata.ok) {
-    if ([413, 415].includes(metadata.status) && /\.(mp4|mov|m4v|mkv|webm|avi|ts|flac|m4a|aac|ogg|opus|wav|mp3)$/i.test(path)) {
+    const category = getFileCategory(path);
+    if ([413, 415].includes(metadata.status) && (category === 'audio' || category === 'video' || getFileExtension(path) === 'ts')) {
       try {
         const profile = await getPlaybackInfo(url, signal);
         return { kind: profile.kind, url, profile };

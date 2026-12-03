@@ -149,12 +149,6 @@ vi.mock('../hooks/useFileSelection', () => ({
   }),
 }));
 
-vi.mock('../hooks/useBreadcrumb', () => ({
-  useBreadcrumb: () => ({
-    breadcrumbItems: [{ key: 'root', title: 'root' }],
-  }),
-}));
-
 vi.mock('../hooks/useFileOperations', () => ({
   useFileOperations: () => ({
     handleRename: vi.fn(),

@@ -13,7 +13,11 @@ import { apiFetch } from '@/api/client';
 import { NativeMediaPreview, type MediaPreviewStatus, type PlayablePreview } from './MediaPreview';
 import './AudioPlayer.css';
 
-type Quality = 'original' | number;
+type Quality = 'original' | 'source' | number;
+
+function fallbackQuality(info: NonNullable<PlayablePreview['profile']>) {
+  return info.qualities.find(q => q <= 1080) ?? info.qualities[0];
+}
 type Position = { seconds: number; playing: boolean };
 
 function StreamPlayer({
@@ -124,27 +128,31 @@ export default function QualityPlayer(props: PlayablePreview & {
 
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
+  const pendingInfo = useRef<Promise<typeof info> | undefined>(undefined);
   useEffect(() => {
     latestInfo.current = info;
   }, [info]);
   const [quality, setQuality] = useState<Quality>(() => {
     if (!profile || (profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)))
       return 'original';
-    return profile.qualities.find((q) => q <= 1080) ?? profile.qualities[0] ?? 'original';
+    return profile.compatible ? 'source' : fallbackQuality(profile) ?? 'original';
   });
   const visible = useVideoOverlay(container, video, menuOpen, quality);
   useSubtitleClearance(container, video && visible, subtitles.trackKey, quality);
   const [originalFailed, setOriginalFailed] = useState(false);
+  const [sourceFailed, setSourceFailed] = useState(false);
   const [start, setStart] = useState<Position>({ seconds: 0, playing: false });
   useEffect(() => {
     if (profile || kind !== 'video') return;
     const abort = new AbortController();
-    void getPlaybackInfo(url, abort.signal)
+    pendingInfo.current = getPlaybackInfo(url, abort.signal)
       .then((value) => {
-        if (!abort.signal.aborted) setInfo(value);
+        if (abort.signal.aborted) return undefined;
+        setInfo(value);
+        return value;
       })
-      .catch(() => {});
-    return () => abort.abort();
+      .catch(() => undefined);
+    return () => { abort.abort(); pendingInfo.current = undefined; };
   }, [url, profile, kind]);
   const choose = (value: Quality) => {
     const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
@@ -153,20 +161,45 @@ export default function QualityPlayer(props: PlayablePreview & {
   };
   const onNativeStatus = useCallback(
     (status: MediaPreviewStatus) => {
-      const current = latestInfo.current;
-      if (typeof status !== 'string' && status.kind === 'mediaError' && current?.qualities.length) {
-        const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
-        setStart({ seconds: el?.currentTime || 0, playing: false });
+      if (typeof status === 'string' || status.kind !== 'mediaError') {
+        onStatus(status);
+        return;
+      }
+      const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
+      const position = { seconds: el?.currentTime || 0, playing: !!el && !el.paused && !el.ended };
+      // A native decoder can fail before the parallel codec probe completes.
+      const recover = (current: typeof info) => {
+        if (!el || !container.current?.contains(el)) return;
+        if (!current || (!current.compatible && !current.qualities.length)) {
+          onStatus(status);
+          return;
+        }
+        setStart(position);
         setOriginalFailed(true);
-        setQuality(current.qualities.find((q) => q <= 1080) ?? current.qualities[0]);
+        setQuality(current.compatible ? 'source' : fallbackQuality(current));
         onStatus('ready');
-      } else onStatus(status);
+      };
+      if (!latestInfo.current && pendingInfo.current) void pendingInfo.current.then(recover);
+      else recover(latestInfo.current);
     },
     [onStatus],
   );
+  const onStreamStatus = useCallback((status: MediaPreviewStatus) => {
+    const current = latestInfo.current;
+    if (typeof status !== 'string' && status.kind === 'mediaError' && quality === 'source' && current?.qualities.length) {
+      const el = container.current?.querySelector('video');
+      setStart({ seconds: el?.currentTime || start.seconds, playing: !!el && !el.paused && !el.ended });
+      setSourceFailed(true);
+      setQuality(fallbackQuality(current));
+      return;
+    }
+    onStatus(status);
+  }, [onStatus, quality, start.seconds]);
   const original =
     !originalFailed &&
     (!profile || !!(profile.originalMime && document.createElement(kind).canPlayType(profile.originalMime)));
+  const sourceAvailable = !!info?.compatible && !sourceFailed;
+  const resolutions = info?.qualities.filter(q => (!original && !sourceAvailable) || q < info.edge) ?? [];
   const audioIntro = !video && (
     <div className="audio-intro">
       <MdMusicNote aria-hidden="true" />
@@ -209,7 +242,7 @@ export default function QualityPlayer(props: PlayablePreview & {
               kind={kind}
               start={start}
               url={playbackUrl(url, info, quality)}
-              onStatus={onStatus}
+              onStatus={onStreamStatus}
             >{subtitles.track}</StreamPlayer>
           </div>
         )
@@ -218,21 +251,20 @@ export default function QualityPlayer(props: PlayablePreview & {
         <MediaControls player={container} source={quality} />
         {subtitles.controls}
         <PlayerSettings player={container} open={menuOpen} setOpen={setSettingsOpen} allowFullscreen={video}>
-          {video && info && (original ? info.qualities.some(q => q < info.edge) : info.qualities.length > 1) && (
+          {video && info && Number(original) + Number(sourceAvailable) + resolutions.length > 1 && (
             <label>
               {t('filePreview.quality')}{' '}
               <select
                 value={quality}
                 onChange={(event) =>
-                  choose(event.target.value === 'original' ? 'original' : Number(event.target.value))
+                  choose(event.target.value === 'original' || event.target.value === 'source' ? event.target.value : Number(event.target.value))
                 }
               >
                 {original && <option value="original">
                   {t('filePreview.original')} ({info.edge}p)
                 </option>}
-                {info.qualities
-                  .filter((q) => !original || q < info.edge)
-                  .map((q) => (
+                {sourceAvailable && <option value="source">{t('filePreview.sourceResolution')} ({info.edge}p)</option>}
+                {resolutions.map((q) => (
                     <option key={q} value={q}>
                       {q}p{q === info.edge && ' · ' + t('filePreview.compatible')}
                     </option>

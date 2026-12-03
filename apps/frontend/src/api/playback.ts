@@ -5,6 +5,7 @@ export interface PlaybackInfo {
   duration: number;
   originalMime: string;
   edge: number;
+  compatible?: 'remux' | 'audio';
   qualities: number[];
   revision: string;
 }
@@ -23,11 +24,11 @@ export async function getPlaybackInfo(url: string, signal: AbortSignal): Promise
   return response.json();
 }
 
-export function playbackUrl(url: string, info: PlaybackInfo, quality: 'original' | number) {
+export function playbackUrl(url: string, info: PlaybackInfo, quality: 'original' | 'source' | number) {
   const params = new URLSearchParams({
     revision: info.revision,
     stream: quality === 'original' ? 'original' : 'playlist',
   });
-  if (typeof quality === 'number') params.set('quality', String(quality));
+  if (quality !== 'original') params.set('quality', String(quality));
   return url + '&' + params;
 }

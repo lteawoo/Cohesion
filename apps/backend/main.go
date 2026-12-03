@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	browseHandler "taeu.kr/cohesion/internal/browse/handler"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/ftp"
+	"taeu.kr/cohesion/internal/libraryindex"
 	"taeu.kr/cohesion/internal/platform/atomicfile"
 	"taeu.kr/cohesion/internal/platform/database"
 	"taeu.kr/cohesion/internal/platform/logging"
@@ -258,7 +260,7 @@ func resolveTransferRootDir() (string, error) {
 }
 
 // createServer는 설정을 기반으로 HTTP 서버를 생성합니다
-func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownChan chan struct{}, statusStore *system.StatusStore, spaceService *space.Service, transfers *spaceHandler.TransferRuntime) (*http.Server, *ftp.Service, *sftpserver.Service, *audit.Service, error) {
+func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownChan chan struct{}, statusStore *system.StatusStore, spaceService *space.Service, transfers *spaceHandler.TransferRuntime, library *libraryindex.Service) (*http.Server, *ftp.Service, *sftpserver.Service, *audit.Service, error) {
 	// 의존성 주입
 	accountRepo := accountStore.NewStore(db)
 	accountService := account.NewService(accountRepo)
@@ -282,10 +284,8 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	})
 	authHandler := auth.NewHandler(authService)
 
-	searchIndexRepo := spaceStore.NewSearchIndexStore(db)
 	trashRepo := spaceStore.NewTrashStore(db)
 	auditRepo := auditStore.NewStore(db)
-	searchIndexManager := space.NewSearchIndexManager(spaceService, searchIndexRepo)
 	trashService := space.NewTrashService(trashRepo)
 	auditService := audit.NewService(auditRepo, audit.Config{BufferSize: 512})
 	browseService := browse.NewService()
@@ -293,7 +293,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	spaceHandler.SetTransferRuntime(transfers)
 	spaceHandler.SetFileRequestAccess(authService.CanReceiveFiles)
 	spaceHandler.SetDownloadLinkAccess(authService.CanShareFiles)
-	spaceHandler.SetSearchIndexer(searchIndexManager)
+	spaceHandler.SetLibraryIndex(library)
 	browseHandler := browseHandler.NewHandler(browseService, spaceService)
 	auditHandler := audit.NewHandler(auditService)
 	auditHandler.SetRetentionDaysProvider(func() int {
@@ -306,7 +306,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 		return ""
 	})
 	webDavService := webdav.NewService(spaceService, accountService)
-	webDavService.SetIndex(searchIndexManager)
+	webDavService.SetIndex(library)
 	protocolWrites := transfers.ProtocolWrites()
 	webDavService.SetWrites(protocolWrites)
 	webDavService.SetTrash(trashService)
@@ -315,8 +315,8 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	serverConfig := config.Snapshot().Server
 	ftpService := ftp.NewService(spaceService, accountService, serverConfig.FtpEnabled, serverConfig.FtpPort)
 	sftpService := sftpserver.NewService(spaceService, accountService, serverConfig.SftpEnabled, serverConfig.SftpPort)
-	ftpService.Index = searchIndexManager
-	sftpService.Index = searchIndexManager
+	ftpService.Index = library
+	sftpService.Index = library
 	ftpService.Writes = protocolWrites
 	sftpService.Writes = protocolWrites
 	ftpService.Trash = trashService
@@ -337,10 +337,6 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	spaceHandler.SetAuditRecorder(auditService)
 	configHandler.SetAuditRecorder(auditService)
 	systemHandler.SetAuditRecorder(auditService)
-
-	if err := searchIndexManager.Bootstrap(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("search index bootstrap failed; search will retry lazily")
-	}
 
 	// 라우터 생성
 	mux := http.NewServeMux()
@@ -480,6 +476,17 @@ func main() {
 		log.Fatal().Err(err).Msg("failed to recover transfer state")
 	}
 
+	library, err := libraryindex.New(db, spaceHandler.RenderVideoThumbnail, spaceService.OverlapsDownloadStorage)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to open library index")
+	}
+	// Keep one queue owner across listener restarts. Start after createServer
+	// configures protected storage paths and join it before closing SQLite.
+	indexCtx, stopIndex := context.WithCancel(context.Background())
+	var workers sync.WaitGroup
+	startIndex := sync.OnceFunc(func() { workers.Go(func() { library.Run(indexCtx) }) })
+	defer func() { stopIndex(); workers.Wait() }()
+
 	// OS 시그널 핸들링 (Ctrl+C)
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
@@ -490,7 +497,7 @@ func main() {
 	// 서버 시작/재시작 루프
 	for {
 		// 서버 생성
-		server, ftpService, sftpService, auditService, err := createServer(db, restartChan, shutdownChan, statusStore, spaceService, transfers)
+		server, ftpService, sftpService, auditService, err := createServer(db, restartChan, shutdownChan, statusStore, spaceService, transfers, library)
 		if err != nil {
 			if pendingRestartRequest != nil {
 				if _, statusErr := statusStore.MarkRestartFailed(err); statusErr != nil {
@@ -510,6 +517,7 @@ func main() {
 				Err(err).
 				Msg("failed to create server")
 		}
+		startIndex()
 		if err := ftpService.Start(); err != nil {
 			if pendingRestartRequest != nil {
 				if _, statusErr := statusStore.MarkRestartFailed(err); statusErr != nil {

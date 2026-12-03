@@ -218,7 +218,6 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
         set((state) => {
           const nextTransfers = state.transfers.filter((transfer) => transfer.id !== transferId);
           return {
-            isOpen: nextTransfers.length === 0 ? false : state.isOpen,
             transfers: nextTransfers,
           };
         });
@@ -228,7 +227,6 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
         set((state) => {
           const nextTransfers = state.transfers.filter((transfer) => !isClearableStatus(transfer.status));
           return {
-            isOpen: nextTransfers.length === 0 ? false : state.isOpen,
             transfers: nextTransfers,
           };
         });

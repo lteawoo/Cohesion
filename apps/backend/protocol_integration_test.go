@@ -90,7 +90,8 @@ func TestProtocolClients(t *testing.T) {
 	config.Conf.Server = config.Server{Port: "3000", WebdavEnabled: true, FtpEnabled: true, FtpPort: ftpPort, SftpEnabled: true, SftpPort: sftpPort}
 	transfers, err := spacehandler.NewTransferRuntime(ctx, db, spaces, filepath.Join(dir, "transfers"))
 	check(err)
-	srv, f, s, audit, err := createServer(db, nil, nil, nil, spaces, transfers)
+	library := testLibraryIndex(t, db, spaces)
+	srv, f, s, audit, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 	check(err)
 	defer srv.Shutdown(ctx)
 	defer audit.Close(ctx)
@@ -432,7 +433,7 @@ func TestProtocolClients(t *testing.T) {
 	}
 	t.Run("trash", func(t *testing.T) {
 		testProtocolTrash(t, db, visible, password, ftpDial, sshDial, req, h.URL, browser, func() *httptest.Server {
-			fresh, _, _, freshAudit, err := createServer(db, nil, nil, nil, spaces, transfers)
+			fresh, _, _, freshAudit, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -470,7 +471,7 @@ func TestProtocolClients(t *testing.T) {
 	t.Run("configured_disabled", func(t *testing.T) {
 		ftpOff, sftpOff := port(), port()
 		config.Conf.Server = config.Server{Port: "3000", FtpPort: ftpOff, SftpPort: sftpOff}
-		off, fo, so, audit, err := createServer(db, nil, nil, nil, spaces, transfers)
+		off, fo, so, audit, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 		if err != nil {
 			t.Fatal(err)
 		}

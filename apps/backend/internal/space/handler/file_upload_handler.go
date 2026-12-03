@@ -232,6 +232,7 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		}
 		return storageOperationWebError(err, "Failed to finalize uploaded file")
 	}
+	h.notifyFileChange(spaceData, filepath.Join(spaceData.SpacePath, plan.targetRelPath, plan.resultFileName))
 	h.discardUploadStage(stagePath)
 	stagePath = ""
 	uploadReservationID = ""

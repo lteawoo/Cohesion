@@ -1,0 +1,239 @@
+// Package libraryindex maintains the searchable space catalog and its derived thumbnails.
+package libraryindex
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"taeu.kr/cohesion/internal/platform/fsops"
+	"taeu.kr/cohesion/internal/space"
+	spacestore "taeu.kr/cohesion/internal/space/store"
+)
+
+const reconcileInterval = 5 * time.Minute
+
+type Renderer func(context.Context, *os.File) ([]byte, error)
+type Service struct {
+	db       *sql.DB
+	search   *spacestore.SearchIndexStore
+	render   Renderer
+	excludes func(string) (bool, error)
+	// scanMu serializes background walks and read-after-write searches.
+	scanMu   sync.Mutex
+	mu       sync.Mutex
+	pending  map[int64]map[string]bool
+	progress map[int64]int
+	roots    map[int64]string
+	watcher  *fsnotify.Watcher
+	changed  chan struct{}
+	work     chan struct{}
+}
+
+func New(db *sql.DB, render Renderer, exclude ...func(string) (bool, error)) (*Service, error) {
+	s := &Service{
+		db: db, search: spacestore.NewSearchIndexStore(db), render: render,
+		pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
+		changed: make(chan struct{}, 1), work: make(chan struct{}, 1),
+	}
+	if len(exclude) > 0 {
+		s.excludes = exclude[0]
+	}
+	// A persisted running row belongs to the interrupted process.
+	_, err := db.Exec("UPDATE library_thumbnails SET state='queued' WHERE state='running'")
+	s.Notify(0)
+	return s, err
+}
+func signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// Notify requests reconciliation of one space. Zero requests all configured spaces.
+func (s *Service) Notify(id int64) { s.NotifyPath(id, ".") }
+func (s *Service) NotifyPath(id int64, rel string) {
+	if rel == "" {
+		rel = "."
+	}
+	if rel != "." && !visiblePath(rel) {
+		return
+	}
+	s.mu.Lock()
+	paths := s.pending[id]
+	if paths == nil {
+		paths = map[string]bool{}
+		s.pending[id] = paths
+	}
+	if !paths["."] {
+		if rel == "." || len(paths) >= 2048 {
+			s.pending[id] = map[string]bool{".": true}
+		} else {
+			paths[rel] = true
+		}
+	}
+	s.mu.Unlock()
+	signal(s.changed)
+}
+func (s *Service) MarkSpaceDirty(_ context.Context, id int64) error {
+	s.Notify(id)
+	return nil
+}
+func (s *Service) MarkAllDirty(context.Context) error {
+	s.Notify(0)
+	return nil
+}
+func (s *Service) Bootstrap(ctx context.Context) error { return s.MarkAllDirty(ctx) }
+func visiblePath(rel string) bool {
+	native, err := filepath.Localize(rel)
+	if err != nil || !filepath.IsLocal(native) {
+		return false
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return true
+}
+func IsVideo(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg", ".vob", ".wmv", ".asf", ".flv", ".f4v", ".ogv", ".3gp", ".3g2", ".m2v", ".mxf":
+		return true
+	}
+	return false
+}
+func (s *Service) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	watcher, err := fsnotify.NewWatcher()
+	if err == nil {
+		s.mu.Lock()
+		s.watcher = watcher
+		s.mu.Unlock()
+		wg.Add(1)
+		go func() { defer wg.Done(); s.watch(ctx, watcher) }()
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); s.worker(ctx) }()
+	defer func() {
+		s.mu.Lock()
+		s.watcher = nil
+		s.mu.Unlock()
+		if watcher != nil {
+			watcher.Close()
+		}
+		wg.Wait()
+	}()
+	s.Notify(0)
+	tick := time.NewTicker(reconcileInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.Notify(0)
+		case <-s.changed:
+			// Coalesce the create/write/rename burst from publishing one file.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			if err := s.reconcile(ctx, nil); err != nil && ctx.Err() == nil {
+				slog.Warn("library reconciliation", "error", err)
+			}
+		}
+	}
+}
+
+func (s *Service) watch(ctx context.Context, w *fsnotify.Watcher) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case err, ok := <-w.Errors:
+			if !ok {
+				return
+			}
+			if err != nil {
+				s.Notify(0)
+			}
+		case event, ok := <-w.Events:
+			if !ok {
+				return
+			}
+			if !event.Has(fsnotify.Create) && !event.Has(fsnotify.Remove) && !event.Has(fsnotify.Rename) && !event.Has(fsnotify.Write) && !event.Has(fsnotify.Chmod) {
+				continue
+			}
+			s.mu.Lock()
+			roots := make(map[int64]string, len(s.roots))
+			for id, root := range s.roots {
+				roots[id] = root
+			}
+			s.mu.Unlock()
+			for id, root := range roots {
+				rel, err := filepath.Rel(root, event.Name)
+				if err == nil && filepath.IsLocal(rel) {
+					s.NotifyPath(id, filepath.ToSlash(rel))
+				}
+			}
+		}
+	}
+}
+
+func (s *Service) Search(ctx context.Context, ids []int64, query string, limit int) ([]space.SearchIndexResult, error) {
+	if len(ids) == 0 || strings.TrimSpace(query) == "" {
+		return []space.SearchIndexResult{}, nil
+	}
+	if err := s.reconcile(ctx, ids); err != nil {
+		return nil, err
+	}
+	return s.search.SearchEntries(ctx, ids, query, limit)
+}
+
+// A changed identity at an existing mount path (e.g. an empty mount point)
+// must never be reconciled as deletion of the original volume's contents.
+func (s *Service) openRoot(ctx context.Context, id int64, rootPath string) (*os.Root, error) {
+	if s.excludes != nil {
+		block, err := s.excludes(rootPath)
+		if err != nil {
+			return nil, err
+		}
+		if block {
+			return nil, os.ErrPermission
+		}
+	}
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := fsops.DirectoryID(root)
+	if err == nil {
+		var bound string
+		err = s.db.QueryRowContext(ctx, "SELECT root_id FROM library_space_state WHERE space_id=?", id).Scan(&bound)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && bound == "" {
+			_, err = s.db.ExecContext(ctx, `INSERT INTO library_space_state(space_id,root_id) SELECT id,? FROM space WHERE id=?
+       ON CONFLICT(space_id) DO UPDATE SET root_id=excluded.root_id WHERE root_id=''`, identity, id)
+			if err == nil {
+				err = s.db.QueryRowContext(ctx, "SELECT root_id FROM library_space_state WHERE space_id=?", id).Scan(&bound)
+			}
+		}
+		if err == nil && bound != identity {
+			err = os.ErrNotExist
+		}
+	}
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	return root, nil
+}

@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
-import { Empty, App, Grid, Button, Menu, theme, Breadcrumb, Spin, Alert } from 'antd';
+import { Empty, App, Grid, Button, Menu, theme, Spin, Alert } from 'antd';
 import { FolderOpenOutlined, DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { MdDriveFileMove } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, ViewMode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
-import { useBreadcrumb } from '../hooks/useBreadcrumb';
+import { useSpaceJobs } from '../hooks/useSpaceJobs';
+import ExplorerStatusBar from './FolderContent/ExplorerStatusBar';
 import { useFileOperations } from '../hooks/useFileOperations';
 import { useDragAndDrop } from '../hooks/useDragAndDrop';
 import { useContextMenu } from '../hooks/useContextMenu';
@@ -39,9 +41,6 @@ const TOUCH_PAN_THRESHOLD_PX = 8;
 const DESKTOP_TOUCH_DOUBLE_TAP_WINDOW_MS = 320;
 const DESKTOP_TOUCH_DOUBLE_CLICK_GUARD_MS = 480;
 const DESKTOP_TOUCH_EVENT_WINDOW_MS = 700;
-const PATH_BAR_HEIGHT = 36;
-const EXPLORER_SIDE_PADDING = 16;
-const PATH_BAR_CONTENT_OVERLAY_HEIGHT = PATH_BAR_HEIGHT - EXPLORER_SIDE_PADDING;
 type BrowseLocationState = { fromSearchQuery?: string };
 const EMPTY_SELECTION = new Set<string>();
 
@@ -81,8 +80,6 @@ const FolderContent: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootContainerRef = useRef<HTMLDivElement>(null);
   const selectionContainerRef = useRef<HTMLDivElement>(null);
-  const pathBarViewportRef = useRef<HTMLDivElement>(null);
-  const pathBarMeasureRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<Map<string, HTMLElement>>(new Map());
 
   // Local state
@@ -93,7 +90,6 @@ const FolderContent: React.FC = () => {
   });
   const [isMobileSelectionMode, setIsMobileSelectionMode] = useState(false);
   const [isMobileActionsOpen, setIsMobileActionsOpen] = useState(false);
-  const [isPathOverflow, setIsPathOverflow] = useState(false);
   const [overlayOffset, setOverlayOffset] = useState({ x: 0, y: 0 });
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLongPressRef = useRef<{ path: string; expiresAt: number } | null>(null);
@@ -191,41 +187,6 @@ const FolderContent: React.FC = () => {
   const handleNavigate = useCallback((path: string, space = selectedSpace) => {
     setPath(path, space);
   }, [selectedSpace, setPath]);
-
-  const { breadcrumbItems: browseBreadcrumbItems } = useBreadcrumb({
-    selectedPath,
-    selectedSpace,
-    onNavigate: handleNavigate,
-  });
-  const breadcrumbItems = useMemo(() => {
-    if (!isSearchMode) {
-      return browseBreadcrumbItems;
-    }
-
-    const queryText = searchSource.query.trim();
-    if (!queryText) {
-      return [{ key: 'search-root', title: <span>{t('folderContent.searchBreadcrumb')}</span> }];
-    }
-
-    return [
-      { key: 'search-root', title: <span>{t('folderContent.searchBreadcrumb')}</span> },
-      { key: `search-query:${queryText}`, title: <span>"{queryText}"</span> },
-    ];
-  }, [browseBreadcrumbItems, isSearchMode, searchSource.query, t]);
-
-  const compactBreadcrumbItems = useMemo(() => {
-    if (!isPathOverflow || breadcrumbItems.length <= 3) {
-      return breadcrumbItems;
-    }
-
-    const first = breadcrumbItems[0];
-    const tail = breadcrumbItems.slice(-2);
-    return [
-      first,
-      { key: 'collapsed-ellipsis', title: <span style={{ opacity: 0.72 }}>...</span> },
-      ...tail,
-    ];
-  }, [breadcrumbItems, isPathOverflow]);
 
   // 정렬된 콘텐츠 (폴더 우선 + sortConfig)
   const sortedContent = useSortedContent(sourceContent, sortConfig);
@@ -336,6 +297,22 @@ const FolderContent: React.FC = () => {
     await fetchSpaceContents(selectedSpace.id, selectedPath);
   }, [fetchSpaceContents, isSearchMode, selectedPath, selectedSpace]);
 
+  const spaceJobs = useSpaceJobs(isSearchMode ? undefined : selectedSpace?.id, async () => {
+    if (!selectedSpace) return;
+    await fetchSpaceContents(selectedSpace.id, selectedPath, true);
+    const listing = useBrowseStore.getState();
+    if (listing.error || listing.isLoading) return false;
+    if (listing.selectedSpace?.id !== selectedSpace.id || listing.selectedPath !== selectedPath) return;
+    const current = selectedItemsRef.current;
+    if (!current.size) return;
+    const paths = new Set(listing.content.map(file => file.path));
+    const remaining = new Set([...current].filter(path => paths.has(path)));
+    if (remaining.size !== current.size) {
+      if (remaining.size) setSelection(remaining);
+      else handleClearSelection();
+    }
+  });
+
   const {
     isTrashModalOpen,
     trashItems,
@@ -397,32 +374,7 @@ const FolderContent: React.FC = () => {
     };
   }, [clearDesktopTouchTapState, clearLongPressTimer]);
 
-  useLayoutEffect(() => {
-    const viewport = pathBarViewportRef.current;
-    const measure = pathBarMeasureRef.current;
-    if (!viewport || !measure) {
-      return;
-    }
 
-    const checkOverflow = () => {
-      const hasOverflow = measure.scrollWidth > viewport.clientWidth;
-      setIsPathOverflow(prev => (prev === hasOverflow ? prev : hasOverflow));
-    };
-
-    checkOverflow();
-
-    const ro = new ResizeObserver(() => {
-      checkOverflow();
-    });
-    ro.observe(viewport);
-    ro.observe(measure);
-    window.addEventListener('resize', checkOverflow);
-
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', checkOverflow);
-    };
-  }, [breadcrumbItems]);
 
   useLayoutEffect(() => {
     const rootElement = rootContainerRef.current;
@@ -501,17 +453,7 @@ const FolderContent: React.FC = () => {
   const topRowHeight = isMobileLayout ? 44 : 52;
   const topRowOffset = 8;
   const topRowSlotHeight = topRowHeight + topRowOffset;
-  const moveActionIcon = (
-    <span
-      className="material-symbols-rounded move-action-icon"
-      style={{
-        fontVariationSettings: '"FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20',
-      }}
-      aria-hidden="true"
-    >
-      drive_file_move
-    </span>
-  );
+  const moveActionIcon = <MdDriveFileMove aria-hidden size={18} />;
 
   const hasContent = sortedContent.length > 0;
   const shouldShowCenteredLoading = activeLoading && !hasContent;
@@ -856,15 +798,17 @@ const FolderContent: React.FC = () => {
   };
 
   const transferPanel = (
-    <TransferPanel isMobile={isMobileLayout} onCancelUpload={cancelUpload} onRetryTransfer={retryTransfer} />
+    <TransferPanel isMobile={isMobileLayout} onCancelUpload={cancelUpload} onRetryTransfer={retryTransfer}
+      spaceName={isSearchMode ? undefined : selectedSpace?.space_name} jobs={spaceJobs.jobs}
+      jobsUnavailable={spaceJobs.unavailable} onRetryJobs={canWriteFiles ? spaceJobs.retry : undefined} />
   );
 
   // Browse 모드에서만 Space 선택 필수
   if (!selectedSpace && !isSearchMode) {
     return (
-      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Empty description={t('folderContent.selectFolderFromTree')} />
-        {transferPanel}
+      <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}><Empty description={t('folderContent.selectFolderFromTree')} /></div>
+        <ExplorerStatusBar path="" selection={[]} onNavigate={handleNavigate}>{transferPanel}</ExplorerStatusBar>
       </div>
     );
   }
@@ -886,7 +830,6 @@ const FolderContent: React.FC = () => {
         }
       }}
     >
-      {transferPanel}
       {canManageLinks && downloadLinks && downloadLinks.spaceId === selectedSpace?.id && (
         <DownloadLinkManager key={JSON.stringify(downloadLinks)} {...downloadLinks} onClose={() => setDownloadLinks(null)} />
       )}
@@ -1118,7 +1061,7 @@ const FolderContent: React.FC = () => {
             overflowX: 'hidden',
             touchAction: isTouchInteraction ? 'pan-y' : undefined,
             WebkitOverflowScrolling: 'touch',
-            paddingBottom: PATH_BAR_CONTENT_OVERLAY_HEIGHT + 6,
+            paddingBottom: 4,
           }}
         >
           {shouldShowCenteredLoading ? (
@@ -1238,6 +1181,7 @@ const FolderContent: React.FC = () => {
                   renderName={isSearchMode ? renderSearchName : undefined}
                   renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
                   emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+                  resolveThumbnail={isSearchMode ? resolveSearchResult : undefined}
                   spaceId={isSearchMode ? undefined : selectedSpace?.id}
                 />
               )}
@@ -1293,52 +1237,14 @@ const FolderContent: React.FC = () => {
         offsetY={overlayOffset.y}
       />
 
-      <div
-        data-path-bar="true"
-        data-selection-exclude="true"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        style={{
-          position: 'absolute',
-          left: -EXPLORER_SIDE_PADDING,
-          right: -EXPLORER_SIDE_PADDING,
-          bottom: -EXPLORER_SIDE_PADDING,
-          zIndex: 4,
-          height: PATH_BAR_HEIGHT,
-          display: previewFile ? 'none' : 'flex',
-          alignItems: 'center',
-          padding: '0 16px',
-          borderTop: `1px solid ${token.colorBorder}`,
-          background: token.colorBgContainer,
-          color: token.colorText,
-          fontSize: 12,
-          lineHeight: 1,
-          overflowX: 'auto',
-          overflowY: 'hidden',
-        }}
-      >
-        <div ref={pathBarViewportRef} style={{ minWidth: 0, width: '100%', color: token.colorText, overflow: 'hidden' }}>
-          <Breadcrumb items={compactBreadcrumbItems} />
-        </div>
-        <div
-          ref={pathBarMeasureRef}
-          style={{
-            position: 'absolute',
-            visibility: 'hidden',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-            height: 0,
-            overflow: 'hidden',
-          }}
-          aria-hidden="true"
-        >
-          <Breadcrumb items={breadcrumbItems} />
-        </div>
-      </div>
+      {!previewFile && (
+        <ExplorerStatusBar spaceName={selectedSpace?.space_name} path={selectedPath}
+          search={isSearchMode ? searchSource.query.trim() : undefined}
+          selection={isSearchMode ? [] : Array.from(selectedItems).flatMap(path => contentByPath.get(path) ?? [])}
+          onNavigate={handleNavigate}>
+          {transferPanel}
+        </ExplorerStatusBar>
+      )}
 
       <RenameModal
         visible={canWriteFiles && modals.rename.visible}

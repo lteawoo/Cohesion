@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"taeu.kr/cohesion/internal/platform/fsops"
 	store "taeu.kr/cohesion/internal/space/store"
 )
 
@@ -31,7 +32,7 @@ func (rt *TransferRuntime) checkRequestFolder(ctx context.Context, request *stor
 		return false, nil
 	}
 	defer dir.Close()
-	id, err := requestDirectoryID(dir)
+	id, err := fsops.DirectoryID(dir)
 	if err != nil {
 		return false, nil
 	}

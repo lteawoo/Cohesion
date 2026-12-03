@@ -86,7 +86,8 @@ func TestProtocolClientsQuota(t *testing.T) {
 	oldConfig := config.Conf
 	t.Cleanup(func() { config.Conf = oldConfig })
 	config.Conf.Server = config.Server{Port: "3000", WebdavEnabled: true, FtpEnabled: true, FtpPort: ftpPort, SftpEnabled: true, SftpPort: sftpPort}
-	server, ftpService, sftpService, audit, err := createServer(db, nil, nil, nil, spaces, transfers)
+	library := testLibraryIndex(t, db, spaces)
+	server, ftpService, sftpService, audit, err := createServer(db, nil, nil, nil, spaces, transfers, library)
 	must(t, err)
 	t.Cleanup(func() { server.Shutdown(ctx); audit.Close(ctx) })
 	must(t, ftpService.Start())

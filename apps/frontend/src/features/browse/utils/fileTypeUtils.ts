@@ -14,8 +14,11 @@ const OFFICE_WORD_EXTENSIONS = ['doc', 'docx', 'odt', 'rtf'];
 const OFFICE_EXCEL_EXTENSIONS = ['xls', 'xlsx', 'ods', 'csv'];
 const OFFICE_PPT_EXTENSIONS = ['ppt', 'pptx', 'odp'];
 const ARCHIVE_EXTENSIONS = ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'tgz'];
-const AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'];
-const VIDEO_EXTENSIONS = ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'];
+const AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'opus'];
+const VIDEO_EXTENSIONS = [
+  'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mts', 'm2ts', 'mpg', 'mpeg', 'vob',
+  'wmv', 'asf', 'flv', 'f4v', 'ogv', '3gp', '3g2', 'm2v', 'mxf',
+];
 const CODE_EXTENSIONS = [
   'js', 'jsx', 'ts', 'tsx', 'json', 'xml', 'html', 'css', 'scss', 'sass',
   'go', 'py', 'java', 'c', 'cpp', 'h', 'hpp', 'rs', 'sh', 'bash', 'zsh',
@@ -40,6 +43,8 @@ export const getFileExtension = (filename: string): string => {
   const ext = filename.split('.').pop()?.toLowerCase();
   return ext ?? '';
 };
+
+export const isVideoFile = (filename: string) => VIDEO_EXTENSIONS.includes(getFileExtension(filename));
 
 // 이미지 파일 여부 확인
 export const isImageFile = (filename: string): boolean => {

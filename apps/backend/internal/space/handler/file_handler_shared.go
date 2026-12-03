@@ -315,10 +315,11 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
 	}
 	if item != nil {
+		h.notifyFileChange(spaceData, absPath)
 		h.invalidateQuotaForSpaces(spaceData.ID)
 	}
 	if err != nil {
-		if item != nil {
+		if item != nil && h.libraryIndex == nil {
 			h.markSearchIndexDirty(r.Context(), spaceData.ID, "delete")
 		}
 		if errors.Is(err, os.ErrNotExist) {
@@ -332,6 +333,19 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 	}
 
 	return item, nil
+}
+
+// notifyFileChange receives the actual destination selected after conflict handling.
+func (h *Handler) notifyFileChange(sp *space.Space, paths ...string) {
+	if h.libraryIndex == nil {
+		return
+	}
+	for _, name := range paths {
+		rel, err := filepath.Rel(sp.SpacePath, name)
+		if err == nil {
+			h.libraryIndex.NotifyPath(sp.ID, filepath.ToSlash(rel))
+		}
+	}
 }
 
 func (h *Handler) markSearchIndexDirty(ctx context.Context, spaceID int64, action string) {

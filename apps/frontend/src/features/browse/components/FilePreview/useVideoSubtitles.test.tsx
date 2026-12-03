@@ -120,3 +120,45 @@ it('aborts subtitle reads on video change and ignores late results from the prev
   await act(async () => { finish(srt()); });
   expect(view.container.querySelector('track')?.srclang).toBe('ko');
 });
+
+it.each([' (한글)', '_자막', '[한국어 자막]'])('matches a Korean sidecar suffix %s, including Unicode-equivalent titles', async (suffix: string) => {
+  const title = '영화';
+  const matching = title.normalize('NFD') + suffix + '.SMI';
+  fetchPreview.mockResolvedValueOnce(listing('영화2.smi', matching)).mockResolvedValueOnce(
+    new Response('<sync start=0><p class=KRCC>한국어'),
+  );
+  const view = render(<Player name={title} />);
+  await vi.waitFor(() => expect(view.container.querySelector('track')?.srclang).toBe('ko'));
+  const select = view.getByRole('combobox') as HTMLSelectElement;
+  expect(select.value).toBe(JSON.stringify(['/movies/' + matching, 0]));
+  expect(fetchPreview.mock.calls.map(([url]: Parameters<typeof apiFetch>) => url)).toEqual([
+    '/api/spaces/1/browse?path=%2Fmovies',
+    '/api/spaces/1/preview?' + new URLSearchParams({ path: '/movies/' + matching, format: 'subtitle' }),
+  ]);
+});
+
+it('offers other subtitles without reading them until selected, reveals SAMI languages, and turns them off', async () => {
+  const filename = '다른 이름.smi';
+  fetchPreview.mockResolvedValueOnce(listing(filename)).mockResolvedValueOnce(new Response(
+    '<sync start=0><p class=KRCC>안녕<p class=ENCC>Hello',
+  ));
+  const view = render(<Player name="movie" />);
+  const select = await view.findByRole('combobox') as HTMLSelectElement;
+  expect(select.value).toBe('');
+  expect(view.getByRole('group', { name: 'filePreview.otherFolderSubtitles' }).textContent).toContain(filename);
+  expect(fetchPreview).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole('status')).toBeNull();
+  const choose = async (value: string) => {
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  await choose(JSON.stringify(['/movies/' + filename, 0]));
+  await vi.waitFor(() => expect(view.container.querySelector('track')?.srclang).toBe('ko'));
+  await choose(JSON.stringify(['/movies/' + filename, 1]));
+  await vi.waitFor(() => expect(view.container.querySelector('track')?.srclang).toBe('en'));
+  await choose('');
+  expect(view.container.querySelector('track')).toBeNull();
+  expect(fetchPreview).toHaveBeenCalledTimes(2);
+});

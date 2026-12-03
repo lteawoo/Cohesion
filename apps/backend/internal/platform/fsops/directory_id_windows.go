@@ -1,4 +1,4 @@
-package handler
+package fsops
 
 import (
 	"encoding/hex"
@@ -9,7 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func requestDirectoryID(dir *os.Root) (string, error) {
+// DirectoryID returns a filesystem identity for a pinned directory.
+func DirectoryID(dir *os.Root) (string, error) {
 	f, err := dir.Open(".")
 	if err != nil {
 		return "", err

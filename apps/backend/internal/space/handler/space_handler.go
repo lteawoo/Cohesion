@@ -16,6 +16,7 @@ import (
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
+	"taeu.kr/cohesion/internal/libraryindex"
 	"taeu.kr/cohesion/internal/platform/apiroute"
 	"taeu.kr/cohesion/internal/platform/web"
 	"taeu.kr/cohesion/internal/space"
@@ -43,6 +44,7 @@ type SearchIndexService interface {
 }
 
 type Handler struct {
+	libraryIndex      *libraryindex.Service
 	playback          playbackService
 	canShareFiles     func(context.Context, int64, int64) (bool, error)
 	canReceiveFiles   func(context.Context, int64, int64) (bool, error)
@@ -112,6 +114,11 @@ func (h *Handler) SetAuditRecorder(recorder audit.Recorder) {
 
 func (h *Handler) SetSearchIndexer(indexer SearchIndexService) {
 	h.searchIndexer = indexer
+}
+
+func (h *Handler) SetLibraryIndex(index *libraryindex.Service) {
+	h.libraryIndex = index
+	h.SetSearchIndexer(index)
 }
 
 func newSpaceResponse(item *space.Space) spaceResponse {
@@ -361,6 +368,8 @@ func (h *Handler) handleSpaceByID(w http.ResponseWriter, r *http.Request) *web.E
 			return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
 		}
 		return h.handleSpaceBrowse(w, r, id)
+	case "jobs", "jobs/retry":
+		return h.handleLibraryJobs(w, r, id, route.Resource == "jobs/retry")
 	case "preview":
 		return h.handleFilePreview(w, r, id)
 	case "quota":

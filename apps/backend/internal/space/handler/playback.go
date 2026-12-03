@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -17,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"net/url"
 	"taeu.kr/cohesion/internal/platform/web"
 )
 
@@ -32,7 +32,9 @@ type playbackInfo struct {
 	Edge          int     `json:"edge"`
 	Qualities     []int   `json:"qualities"`
 	Revision      string  `json:"revision"`
-	Width, Height int     `json:"-"`
+	Compatible    string  `json:"compatible,omitempty"`
+	cuts          []float64
+	Width, Height int `json:"-"`
 	source        os.FileInfo
 }
 
@@ -46,6 +48,7 @@ type playbackService struct {
 	slot         chan struct{}
 	encoder      string
 	audioEncoder bool
+	ffmpeg       bool
 	profiles     []playbackInfo
 	parts        []cachedPart
 	cachedBytes  int
@@ -83,6 +86,7 @@ func (s *playbackService) initialize() {
 	defer cancel()
 	encoders, err := mediaCommand(ctx, "ffmpeg", nil, 256<<10, "-hide_banner", "-encoders")
 	if err == nil {
+		s.ffmpeg = true
 		s.audioEncoder = strings.Contains(string(encoders), " aac ")
 		for _, encoder := range []string{"libx264", "libopenh264"} {
 			if strings.Contains(string(encoders), " "+encoder+" ") {
@@ -94,7 +98,7 @@ func (s *playbackService) initialize() {
 }
 
 func inputArgs() []string {
-	return []string{"-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg", "-i", "fd:"}
+	return []string{"-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpegts,mpeg,mpegvideo,asf,flv,mxf", "-i", "fd:"}
 }
 
 // The revision must survive metadata cache eviction during a long viewing session.
@@ -113,7 +117,7 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 			return p, nil
 		}
 	}
-	args := []string{"-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic", "-of", "json"}
+	args := []string{"-v", "error", "-show_entries", "format=format_name,duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,has_b_frames,channels,profile:stream_disposition=attached_pic", "-of", "json"}
 	probeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	raw, err := mediaCommand(probeCtx, "ffprobe", file, 128<<10, append(args, inputArgs()...)...)
@@ -123,12 +127,17 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 	var probe struct {
 		Format struct {
 			Duration string
+			Start    string `json:"start_time"`
 			Name     string `json:"format_name"`
 		}
 		Streams []struct {
 			Type          string `json:"codec_type"`
 			Codec         string `json:"codec_name"`
 			Width, Height int
+			Pixel         string `json:"pix_fmt"`
+			ReorderDepth  int    `json:"has_b_frames"`
+			Channels      int
+			Profile       string
 			Disposition   struct {
 				Cover int `json:"attached_pic"`
 			}
@@ -142,13 +151,18 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 		return playbackInfo{}, fmt.Errorf("invalid duration")
 	}
 	p := playbackInfo{Duration: duration, Revision: mediaRevision(file, info), source: info, Qualities: []int{}}
-	audio, video := "", ""
+	audio, video, pixel := "", "", ""
+	copyAudio := true
+	reorderDepth := 0
 	for _, track := range probe.Streams {
 		if track.Type == "audio" && audio == "" {
 			audio = track.Codec
+			copyAudio = audio == "aac" && track.Profile == "LC" && track.Channels > 0 && track.Channels <= 2
 		}
 		if track.Type == "video" && track.Disposition.Cover == 0 && video == "" {
 			video = track.Codec
+			pixel = track.Pixel
+			reorderDepth = track.ReorderDepth
 			p.Width = track.Width
 			p.Height = track.Height
 		}
@@ -166,6 +180,29 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 				p.OriginalMIME = "video/mp4"
 			case "hevc":
 				p.OriginalMIME = "video/mp4; codecs=\"hvc1\""
+			}
+		}
+		if format == "matroska" && (video == "vp8" || video == "vp9" || video == "av1") && (audio == "" || audio == "opus" || audio == "vorbis") && strings.HasSuffix(strings.ToLower(info.Name()), ".webm") {
+			p.OriginalMIME = "video/webm"
+			// AV1's MIME codec parameter needs profile, level and bit depth.
+			if video != "av1" {
+				codecs := video
+				if audio != "" {
+					codecs += "," + audio
+				}
+				p.OriginalMIME = fmt.Sprintf("video/webm; codecs=\"%s\"", codecs)
+			}
+		}
+		// A copy rendition must start each segment at a real source keyframe.
+		// Reordered frames require decoding across these per-request boundaries.
+		if s.ffmpeg && video == "h264" && pixel == "yuv420p" && reorderDepth == 0 && p.OriginalMIME == "" && (copyAudio || s.audioEncoder) {
+			start, _ := strconv.ParseFloat(probe.Format.Start, 64)
+			if cuts := sourceSegmentCuts(ctx, file, start, duration); len(cuts) > 1 {
+				p.cuts = cuts
+				p.Compatible = "remux"
+				if !copyAudio {
+					p.Compatible = "audio"
+				}
 			}
 		}
 		if s.encoder != "" && (audio == "" || s.audioEncoder) {
@@ -192,7 +229,7 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 	return p, nil
 }
 
-func (s *playbackService) segment(ctx context.Context, file *os.File, p playbackInfo, quality, index int) ([]byte, error) {
+func (s *playbackService) segment(ctx context.Context, file *os.File, p playbackInfo, quality, index int, start, duration float64) ([]byte, error) {
 	key := fmt.Sprintf("%s/%d/%d", p.Revision, quality, index)
 	for _, part := range s.parts {
 		if part.key == key && os.SameFile(part.source, p.source) {
@@ -202,19 +239,29 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	start := index * segmentSeconds
-	args := []string{"-v", "error", "-nostdin", "-threads", "2", "-ss", strconv.Itoa(start)}
+	args := []string{"-v", "error", "-nostdin", "-threads", "2", "-ss", mediaTime(start)}
 	args = append(args, inputArgs()...)
-	args = append(args, "-t", fmt.Sprintf("%.6f", min(float64(segmentSeconds), p.Duration-float64(start))), "-sn", "-dn")
+	args = append(args, "-t", mediaTime(duration), "-sn", "-dn")
+	copySource := quality == sourceQuality
 	if p.Kind == "video" {
-		// Use the short edge as the quality label for portrait and landscape alike.
-		scale := fmt.Sprintf("scale=w='if(lt(iw,ih),%d,-2)':h='if(lt(iw,ih),-2,%d)',setsar=1", quality-quality%2, quality-quality%2)
-		bitrate := min(12000, max(750, quality*quality/270))
-		args = append(args, "-map", "0:V:0", "-map", "0:a:0?", "-vf", scale, "-c:v", s.encoder, "-pix_fmt", "yuv420p", "-threads", "2", "-b:v", fmt.Sprintf("%dk", bitrate), "-maxrate", fmt.Sprintf("%dk", bitrate), "-bufsize", fmt.Sprintf("%dk", 2*bitrate))
+		args = append(args, "-map", "0:V:0", "-map", "0:a:0?")
+		if copySource {
+			args = append(args, "-c:v", "copy")
+		} else {
+			// Use the short edge as the quality label for portrait and landscape alike.
+			scale := fmt.Sprintf("scale=w='if(lt(iw,ih),%d,-2)':h='if(lt(iw,ih),-2,%d)',setsar=1", quality-quality%2, quality-quality%2)
+			bitrate := min(12000, max(750, quality*quality/270))
+			args = append(args, "-vf", scale, "-c:v", s.encoder, "-pix_fmt", "yuv420p", "-threads", "2", "-b:v", fmt.Sprintf("%dk", bitrate), "-maxrate", fmt.Sprintf("%dk", bitrate), "-bufsize", fmt.Sprintf("%dk", 2*bitrate))
+		}
 	} else {
 		args = append(args, "-map", "0:a:0", "-vn")
 	}
-	args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k", "-output_ts_offset", strconv.Itoa(start), "-muxdelay", "0", "-f", "mpegts", "pipe:1")
+	if copySource && p.Compatible == "remux" {
+		args = append(args, "-c:a", "copy")
+	} else {
+		args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k")
+	}
+	args = append(args, "-output_ts_offset", mediaTime(start), "-muxdelay", "0", "-f", "mpegts", "pipe:1")
 	data, err := mediaCommand(ctx, "ffmpeg", file, segmentLimit, args...)
 	if err != nil || len(data) == 0 {
 		return nil, fmt.Errorf("could not encode segment")
@@ -235,9 +282,11 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 	s.init.Do(s.initialize)
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	foregroundMedia.Add(1)
 	select {
 	case s.slot <- struct{}{}:
 	case <-ctx.Done():
+		foregroundMedia.Add(-1)
 		return &web.Error{Code: 503, Message: "Media worker busy"}
 	}
 	// Release before serving bytes, so a slow client never occupies the worker.
@@ -245,6 +294,7 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 	unlock := func() {
 		if locked {
 			<-s.slot
+			foregroundMedia.Add(-1)
 			locked = false
 		}
 	}
@@ -273,25 +323,43 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 		http.ServeContent(w, r, info.Name(), time.Time{}, file)
 		return nil
 	}
-	quality, err := strconv.Atoi(q.Get("quality"))
-	if err != nil || !slices.Contains(p.Qualities, quality) {
+	qualityName := q.Get("quality")
+	quality, err := strconv.Atoi(qualityName)
+	if qualityName == "source" && p.Compatible != "" {
+		quality = sourceQuality
+	} else if err != nil || !slices.Contains(p.Qualities, quality) {
 		return &web.Error{Code: 400, Message: "Unavailable quality"}
 	}
 	count := int(math.Ceil(p.Duration / segmentSeconds))
+	target := segmentSeconds
+	if quality == sourceQuality {
+		count = len(p.cuts) - 1
+		for i := 0; i < count; i++ {
+			target = max(target, int(math.Ceil(p.cuts[i+1]-p.cuts[i])))
+		}
+	}
+	segmentBounds := func(index int) (float64, float64) {
+		if quality == sourceQuality {
+			return p.cuts[index], p.cuts[index+1] - p.cuts[index]
+		}
+		start := float64(index * segmentSeconds)
+		return start, min(float64(segmentSeconds), p.Duration-start)
+	}
 	if mode == "playlist" {
 		unlock()
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		if r.Method == "HEAD" {
 			return nil
 		}
-		fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n", segmentSeconds)
+		fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n", target)
 		if start, err := strconv.ParseFloat(q.Get("start"), 64); err == nil && start > 0 && start < p.Duration {
 			fmt.Fprintf(w, "#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=YES\n", start)
 		}
-		q = url.Values{"path": {q.Get("path")}, "stream": {"segment"}, "quality": {strconv.Itoa(quality)}, "revision": {p.Revision}}
+		q = url.Values{"path": {q.Get("path")}, "stream": {"segment"}, "quality": {qualityName}, "revision": {p.Revision}}
 		for i := 0; i < count; i++ {
 			q.Set("part", strconv.Itoa(i))
-			fmt.Fprintf(w, "#EXTINF:%.6f,\n?%s\n", min(float64(segmentSeconds), p.Duration-float64(i*segmentSeconds)), q.Encode())
+			_, duration := segmentBounds(i)
+			fmt.Fprintf(w, "#EXTINF:%.6f,\n?%s\n", duration, q.Encode())
 		}
 		io.WriteString(w, "#EXT-X-ENDLIST\n")
 		return nil
@@ -300,7 +368,8 @@ func (s *playbackService) serve(w http.ResponseWriter, r *http.Request, file *os
 	if mode != "segment" || err != nil || index < 0 || index >= count {
 		return &web.Error{Code: 400, Message: "Invalid segment"}
 	}
-	data, err := s.segment(ctx, file, p, quality, index)
+	start, duration := segmentBounds(index)
+	data, err := s.segment(ctx, file, p, quality, index, start, duration)
 	if err != nil {
 		return &web.Error{Code: 503, Message: "Media conversion failed"}
 	}
