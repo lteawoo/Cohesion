@@ -71,7 +71,11 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 	}
 
 	if absPath != newAbsPath {
+		finishMove := h.prepareFavoriteMove(r.Context(), spaceData, absPath, spaceData, newAbsPath)
 		err = renameBetween(spaceTree(spaceData.SpacePath), absPath, spaceTree(spaceData.SpacePath), newAbsPath, false)
+		if err == nil {
+			finishMove(true)
+		}
 	}
 	if err != nil {
 		h.recordSpaceAudit(r, audit.Event{
@@ -787,10 +791,12 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 	failed := []moveResult{}
 	unlock := h.lockTransferSpaces(spaceID, dstSpaceID)
 	published := false
-	reportMoveError := func(path, message string, err error) {
+	reportMoveError := func(path, destination, message string, err error) {
 		failure := moveResult{Path: path, Reason: safeFilesystemReason(message, err)}
 		if errors.Is(err, errMoveSourceRetained) {
 			published = true
+			h.notifyFileChange(dstSpace, destination)
+			h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 			failure.Reason = errMoveSourceRetained.Error()
 			log.Warn().Err(err).Msg("cross-filesystem move source cleanup failed")
 		} else if errors.Is(err, os.ErrExist) {
@@ -893,10 +899,10 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 					})
 					continue
 				}
-				overwriteErr := h.moveBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, true)
+				overwriteErr := h.moveSpaceEntry(r.Context(), srcSpace, absSrc, dstSpace, destPath, true)
 				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
 				if overwriteErr != nil {
-					reportMoveError(relSrc, "Failed to overwrite destination", overwriteErr)
+					reportMoveError(relSrc, destPath, "Failed to overwrite destination", overwriteErr)
 					continue
 				}
 				h.notifyFileChange(srcSpace, absSrc)
@@ -928,12 +934,8 @@ func (h *Handler) handleFileMove(w http.ResponseWriter, r *http.Request, spaceID
 			continue
 		}
 
-		if err := h.moveBetween(r.Context(), spaceTree(srcSpace.SpacePath), absSrc, spaceTree(dstSpace.SpacePath), destPath, false); err != nil {
-			reportMoveError(relSrc, "Failed to move", err)
-			if errors.Is(err, errMoveSourceRetained) {
-				h.notifyFileChange(dstSpace, destPath)
-				h.invalidateQuotaForSpaces(spaceID, dstSpaceID)
-			}
+		if err := h.moveSpaceEntry(r.Context(), srcSpace, absSrc, dstSpace, destPath, false); err != nil {
+			reportMoveError(relSrc, destPath, "Failed to move", err)
 		} else {
 			h.notifyFileChange(srcSpace, absSrc)
 			h.notifyFileChange(dstSpace, destPath)

@@ -29,6 +29,7 @@ export default function App() {
             path="/trash"
             element={<TrashExplorer />}
           />
+          <Route path="/favorites" element={<FileExplorer favorites />} />
           <Route path="/my-shares" element={<MyShares />} />
         </Route>
         <Route path="/settings/external-tools" element={<RequireAuth><Settings /></RequireAuth>} />

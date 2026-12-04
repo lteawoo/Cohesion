@@ -176,6 +176,19 @@ func TestProtocolClients(t *testing.T) {
 			t.Errorf("%s size=%d indexed matches=%d", name, info.Size(), count)
 		}
 	}
+	pinForReader := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := db.Exec("INSERT INTO library_favorites(user_id,space_id,path,is_dir,pinned_at) SELECT id,?,?,0,1 FROM users WHERE username='reader'", visible.ID, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkReaderPin := func(t *testing.T, path string, want bool) {
+		t.Helper()
+		var present bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM library_favorites f JOIN users u ON u.id=f.user_id WHERE u.username='reader' AND f.space_id=? AND f.path=?)", visible.ID, path).Scan(&present); err != nil || present != want {
+			t.Fatalf("favorite %q: got %t, want %t (error %v)", path, present, want, err)
+		}
+	}
 	for _, name := range []string{"reader", "writer", "outsider", "restricted"} {
 		read, write := name != "outsider", name == "writer"
 		t.Run("FTP/"+name, func(t *testing.T) {
@@ -219,11 +232,14 @@ func TestProtocolClients(t *testing.T) {
 					t.Fatal("MKD reported success for a file")
 				}
 				expect(t, c.MakeDir("/Visible/ftpdir"), true)
+				pinForReader(t, "ftp.txt")
 				expect(t, c.Rename("/Visible/ftp.txt", "/Visible/ftpdir/moved.txt"), true)
+				checkReaderPin(t, "ftpdir/moved.txt", true)
 				expect(t, c.Delete("/Visible/ftpdir"), false)
 				expect(t, c.RemoveDir("/Visible/ftpdir"), false)
 				expect(t, c.RemoveDir("/Visible/ftpdir/moved.txt"), false)
 				expect(t, c.Delete("/Visible/ftpdir/moved.txt"), true)
+				checkReaderPin(t, "ftpdir/moved.txt", false)
 				expect(t, c.RemoveDir("/Visible/ftpdir"), true)
 			}
 		})
@@ -301,11 +317,14 @@ func TestProtocolClients(t *testing.T) {
 					t.Fatalf("after truncate: %q %v", content, err)
 				}
 				expect(t, c.Mkdir("/Visible/sftpdir"), true)
+				pinForReader(t, "sftp.txt")
 				expect(t, c.Rename("/Visible/sftp.txt", "/Visible/sftpdir/moved.txt"), true)
+				checkReaderPin(t, "sftpdir/moved.txt", true)
 				expect(t, c.Remove("/Visible/sftpdir"), false)
 				expect(t, c.RemoveDirectory("/Visible/sftpdir"), false)
 				expect(t, c.RemoveDirectory("/Visible/sftpdir/moved.txt"), false)
 				expect(t, c.Remove("/Visible/sftpdir/moved.txt"), true)
+				checkReaderPin(t, "sftpdir/moved.txt", false)
 				expect(t, c.RemoveDirectory("/Visible/sftpdir"), true)
 				if _, err = c.Stat("/Visible/seed.txt"); err != nil {
 					t.Fatal(err)
@@ -361,6 +380,7 @@ func TestProtocolClients(t *testing.T) {
 				t.Fatalf("PUT %s: %d", name, code)
 			}
 		}
+		pinForReader(t, "move-src")
 		headers := map[string]string{"Destination": h.URL + "/dav/Visible/move-dst", "Overwrite": "T"}
 		code, _, _ := req(t, "MOVE", "/dav/Visible/move-src", "writer", password, "", headers)
 		if code != 204 {
@@ -370,6 +390,8 @@ func TestProtocolClients(t *testing.T) {
 		if code < 400 {
 			t.Fatalf("retry status %d", code)
 		}
+		checkReaderPin(t, "move-dst", true)
+		checkReaderPin(t, "move-src", false)
 		code, body, _ := req(t, "GET", "/dav/Visible/move-dst", "writer", password, "", nil)
 		if code != 200 || body != "new" {
 			t.Fatalf("destination after retry: %d %q", code, body)
@@ -379,11 +401,18 @@ func TestProtocolClients(t *testing.T) {
 		if code, _, _ := req(t, "PUT", "/dav/Visible/Report", "writer", password, "file bytes", nil); code != 201 {
 			t.Fatalf("PUT returned %d", code)
 		}
+		pinForReader(t, "Report")
+		source := "Report"
+		if _, err := os.Stat(filepath.Join(visible.SpacePath, "REPORT")); err == nil {
+			source = "REPORT"
+		}
 		hdr := map[string]string{"Destination": h.URL + "/dav/Visible/report", "Overwrite": "T"}
-		code, _, _ := req(t, "MOVE", "/dav/Visible/Report", "writer", password, "", hdr)
+		code, _, _ := req(t, "MOVE", "/dav/Visible/"+source, "writer", password, "", hdr)
 		if code != 201 && code != 204 {
 			t.Fatalf("case-only MOVE status %d", code)
 		}
+		checkReaderPin(t, "report", true)
+		checkReaderPin(t, "Report", false)
 		code, body, _ := req(t, "GET", "/dav/Visible/report", "writer", password, "", nil)
 		if code != 200 || body != "file bytes" {
 			t.Fatalf("case-only destination %d %q", code, body)

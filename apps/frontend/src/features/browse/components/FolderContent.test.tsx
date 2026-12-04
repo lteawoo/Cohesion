@@ -71,6 +71,8 @@ const h = vi.hoisted(() => {
 
   return {
     selectedItems: new Set<string>(),
+    setFavorite: vi.fn().mockResolvedValue(undefined),
+    isFavorite: vi.fn().mockReturnValue(false),
     mockSetPath,
     mockFetchSpaceContents,
     mockHandleBulkDownload,
@@ -128,6 +130,10 @@ vi.mock('antd', async () => {
 
 vi.mock('@/stores/browseStore', () => ({
   useBrowseStore: h.useBrowseStoreMock,
+}));
+
+vi.mock('@/features/favorites/useFavorites', () => ({
+  useFavorites: () => ({ ready: true, isFavorite: h.isFavorite, setFavorite: h.setFavorite }),
 }));
 
 vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn() }));
@@ -442,6 +448,19 @@ describe('FolderContent activation behavior', () => {
 
     expect(h.mockSetPath).toHaveBeenCalledWith('/docs', h.selectedSpace);
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalledWith(['/docs']);
+  });
+
+  it('allows a read-only member to pin and unpin a selected folder', async () => {
+    h.selectedItems.add('/docs');
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    await user.click(view.getByRole('button', { name: 'favorites.add' }));
+    expect(h.setFavorite).toHaveBeenCalledWith(1, 'docs', true);
+    h.isFavorite.mockReturnValue(true);
+    view.rerender(<FolderContent />);
+    await user.click(view.getByRole('button', { name: 'favorites.remove' }));
+    expect(h.setFavorite).toHaveBeenCalledWith(1, 'docs', false);
+    h.isFavorite.mockReturnValue(false);
   });
 
   it.each([false, true])('opens one selection from the toolbar (mobile=%s)', async (mobile: boolean) => {

@@ -15,6 +15,7 @@ import (
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/protocolfs"
 	"taeu.kr/cohesion/internal/space"
 )
 
@@ -309,12 +310,14 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, errActiveWrite
 	}
 	parent, _, err := spaceTree(spaceData.SpacePath).parent(absPath)
+	original := protocolfs.FavoritePath(spaceData.SpacePath, normalizedPath)
 	var item *space.TrashItem
 	if err == nil {
 		defer parent.Close()
 		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
 	}
 	if item != nil {
+		protocolfs.FavoritesRemoved(r.Context(), h.searchIndexer, spaceData.ID, original)
 		h.notifyFileChange(spaceData, absPath)
 		h.invalidateQuotaForSpaces(spaceData.ID)
 	}
@@ -333,6 +336,24 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 	}
 
 	return item, nil
+}
+
+func (h *Handler) prepareFavoriteMove(ctx context.Context, from *space.Space, source string, to *space.Space, destination string) func(bool) {
+	sourceRel, srcErr := filepath.Rel(from.SpacePath, source)
+	destRel, dstErr := filepath.Rel(to.SpacePath, destination)
+	if srcErr != nil || dstErr != nil {
+		return func(bool) {}
+	}
+	return protocolfs.PrepareFavoriteMove(ctx, h.searchIndexer, from, filepath.ToSlash(sourceRel), to, filepath.ToSlash(destRel))
+}
+
+func (h *Handler) moveSpaceEntry(ctx context.Context, from *space.Space, source string, to *space.Space, destination string, overwrite bool) error {
+	finishMove := h.prepareFavoriteMove(ctx, from, source, to, destination)
+	err := h.moveBetween(ctx, spaceTree(from.SpacePath), source, spaceTree(to.SpacePath), destination, overwrite)
+	if err == nil || errors.Is(err, errMoveSourceRetained) {
+		finishMove(err == nil)
+	}
+	return err
 }
 
 // notifyFileChange receives the actual destination selected after conflict handling.

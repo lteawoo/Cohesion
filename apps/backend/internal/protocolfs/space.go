@@ -133,8 +133,10 @@ func (e *Entry) MoveToTrash(ctx context.Context, mode space.TrashMode) (result e
 	if e.trash == nil {
 		return errors.New("trash service is unavailable")
 	}
+	original := FavoritePath(e.Space.SpacePath, e.relative)
 	item, err := e.trash.MoveToTrash(ctx, e.Space, e.Dir, e.relative, e.username, mode)
 	if item != nil {
+		FavoritesRemoved(ctx, e.index, e.Space.ID, original)
 		e.changed(e.relative)
 	}
 	switch {
@@ -165,9 +167,11 @@ func (e *Entry) RemoveAll() (result error) {
 	if _, err := e.Path.Stat(); err != nil {
 		return err
 	}
+	original := FavoritePath(e.Space.SpacePath, e.relative)
 	if err := e.Dir.RemoveAll(e.Name); err != nil {
 		return err
 	}
+	FavoritesRemoved(context.Background(), e.index, e.Space.ID, original)
 	e.changed(e.relative)
 	return nil
 }
@@ -214,6 +218,7 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 	if src.HasActiveWrite() || dst.HasActiveWrite() {
 		return os.ErrExist
 	}
+	finishMove := PrepareFavoriteMove(ctx, s.Index, src.Space, src.relative, dst.Space, dst.relative)
 	err = src.Path.rename(dst.Path, policy != KeepDestination)
 	if err != nil && policy == ReplaceCollection {
 		if destInfo, statErr := dst.Path.Stat(); statErr == nil && (srcInfo.IsDir() || destInfo.IsDir()) && !os.SameFile(srcInfo, destInfo) {
@@ -227,6 +232,7 @@ func (s Spaces) Rename(ctx context.Context, user, from, to string, policy Rename
 		}
 	}
 	if err == nil {
+		finishMove(true)
 		src.changed(src.relative, dst.relative)
 	}
 	return err
