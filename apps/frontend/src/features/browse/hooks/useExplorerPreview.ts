@@ -27,11 +27,13 @@ export function useExplorerPreview(
   const target: PreviewTarget | undefined = location.state?.viewer;
   const address = location.pathname + location.search + location.hash;
   const restore = useRef<ReturnPosition | null>(null);
+  const openingPath = useRef<string | null>(null);
   const index = target?.scope === scope ? files.findIndex((item) => item.path === target.path) : -1;
   const file = files[index];
   const isOpen = index >= 0;
 
   useLayoutEffect(() => {
+    openingPath.current = null;
     if (isOpen && target) {
       restore.current = target.origin;
       return;
@@ -57,6 +59,9 @@ export function useExplorerPreview(
 
   const open = useCallback((path: string) => {
     if (scope === null || !files.some((item) => item.path === path)) return;
+    // Repeated taps can arrive before the first viewer history entry mounts.
+    if (openingPath.current === path || (isOpen && target?.path === path)) return;
+    openingPath.current = path;
 
     const viewport = viewportRef.current;
     const origin = isOpen && target ? target.origin : {

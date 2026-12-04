@@ -117,10 +117,13 @@ export default function ImageViewer({ url, fileName, navigation, status, onSwipe
             <Button type="text" icon={<ZoomInOutlined aria-hidden />} aria-label={zoomInLabel}
               disabled={!image || zoom === MAX_ZOOM} onClick={() => changeZoom(zoom + ZOOM_STEP)} />
           </Tooltip>
-          <Button type="text" icon={<CompressOutlined aria-hidden />} disabled={!image}
-            aria-pressed={zoom === FIT_ZOOM} onClick={() => changeZoom(FIT_ZOOM)}>
-            {t('filePreview.imageFit')}
-          </Button>
+          <Tooltip title={t('filePreview.imageFit')} trigger={['hover', 'focus']} getPopupContainer={node => node.parentElement!}>
+            <Button type="text" icon={<CompressOutlined aria-hidden />} disabled={!image}
+              className="image-viewer-fit" aria-label={t('filePreview.imageFit')}
+              aria-pressed={zoom === FIT_ZOOM} onClick={() => changeZoom(FIT_ZOOM)}>
+              <span className="image-viewer-fit-label">{t('filePreview.imageFit')}</span>
+            </Button>
+          </Tooltip>
         </div>
       )}
       <div ref={stageRef} className="image-viewer-stage"

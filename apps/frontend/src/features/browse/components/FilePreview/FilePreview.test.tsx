@@ -105,6 +105,30 @@ it('turns comic pages by keyboard and swipe without opening neighboring files', 
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:last');
 });
 
+it('keeps focus in the comic when fitted page controls are disabled during the next request', async () => {
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:page', revokeObjectURL: vi.fn() }));
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'comic', pageCount: 3, url: 'book' });
+  const image = { kind: 'image' as const, blob: new Blob(['page'], { type: 'image/png' }) };
+  vi.mocked(fetchComicPage).mockResolvedValueOnce(image)
+    .mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(image);
+  const file = { ...props.file, name: 'comic.cbz', path: 'comic.cbz' };
+  const view = render(<FilePreview {...props} file={file} />);
+  const first = await view.findByRole('img', { name: 'filePreview.comicPageLabel' });
+  act(() => { first.dispatchEvent(new Event('load')); });
+  const user = userEvent.setup();
+  await user.click(view.getByRole('button', { name: 'filePreview.imageZoomIn' }));
+  const fit = view.getByRole('button', { name: 'filePreview.imageFit' });
+  await user.click(fit);
+  expect(document.activeElement).toBe(fit);
+  await user.keyboard('{ArrowRight}');
+  expect(view.getByText('2 / 3')).toBeTruthy();
+  expect(document.activeElement).toBe(view.getByRole('group', { name: file.name }));
+  await user.keyboard('{ArrowRight}');
+  expect(view.getByText('3 / 3')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
+
 it('explains an empty comic without requesting an image', async () => {
   vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'comic', pageCount: 0, url: 'comic?revision=r' });
   const view = render(<FilePreview {...props} file={{ ...props.file, name: 'empty.cbz' }} />);

@@ -111,6 +111,8 @@
 
 @media (max-width: 560px) {
   .image-viewer-tools--comic button { min-width: 40px; }
+  .image-viewer-tools--comic .image-viewer-fit { width: 40px; padding-inline: 0; }
+  .image-viewer-tools--comic .image-viewer-fit-label { display: none; }
   .image-viewer-tools--comic .image-viewer-zoom { min-width: 4ch; }
   .comic-reader-navigation { margin-inline-end: 0; padding-inline-end: 4px; }
 }
