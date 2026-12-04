@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useFavorites } from '@/features/favorites/useFavorites';
 import type { FavoriteAction } from '../constants';
 import { useBrowseStore } from '@/stores/browseStore';
-import type { FileNode, ViewMode, SortConfig } from '../types';
+import type { FileNode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
 import { useLibraryActivity } from '../hooks/useLibraryActivity';
 import ExplorerStatusBar from './FolderContent/ExplorerStatusBar';
@@ -15,6 +15,7 @@ import { useDragAndDrop } from '../hooks/useDragAndDrop';
 import { useContextMenu } from '../hooks/useContextMenu';
 import { useBoxSelection } from '../hooks/useBoxSelection';
 import { useModalManager } from '../hooks/useModalManager';
+import { useExplorerViewMode } from '../hooks/useExplorerViewMode';
 import { useSortedContent } from '../hooks/useSortedContent';
 import { useBrowseHistoryNavigation } from '../hooks/useBrowseHistoryNavigation';
 import RecentFilesHome from './Home/RecentFilesHome';
@@ -86,7 +87,7 @@ const FolderContent: React.FC = () => {
   const itemsRef = useRef<Map<string, HTMLElement>>(new Map());
 
   // Local state
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewMode] = useExplorerViewMode();
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     sortBy: 'name',
     sortOrder: 'ascend',
@@ -162,6 +163,7 @@ const FolderContent: React.FC = () => {
     handleCopy,
     handleBulkDownload,
     handleFileDownload,
+    handleCollectionDownload,
     handleFileUpload,
     cancelUpload,
     retryTransfer,
@@ -214,11 +216,10 @@ const FolderContent: React.FC = () => {
     else openPreview(record.path);
   }, [handleNavigate, openPreview]);
   const selectedItem = selectedItems.size === 1 ? contentByPath.get(Array.from(selectedItems)[0]) : undefined;
-  const { ready: favoritesReady, isFavorite, setFavorite } = useFavorites(isSearchMode || !!selectedSpace);
+  const { ready: favoritesReady, isFavorite, setFavorite } = useFavorites();
   const showContextMenu = useContextMenuStore(state => state.openContextMenu);
-  const favoriteAction = useCallback((record: FileNode): FavoriteAction | undefined => {
-    const target = isSearchMode ? resolveSearchResult(record.path) : { spaceId: selectedSpace?.id, path: record.path };
-    if (!favoritesReady || !target?.spaceId) return;
+  const favoriteForTarget = useCallback((target: { spaceId: number; path: string }): FavoriteAction | undefined => {
+    if (!favoritesReady) return;
     const spaceId = target.spaceId;
     const path = normalizeRelativePath(target.path);
     const pinned = isFavorite(spaceId, path);
@@ -227,7 +228,14 @@ const FolderContent: React.FC = () => {
       label: t(pinned ? 'favorites.remove' : 'favorites.add'),
       onClick: () => { void setFavorite(spaceId, path, !pinned).catch(() => message.error(t('favorites.updateFailed'))); },
     };
-  }, [favoritesReady, isSearchMode, resolveSearchResult, selectedSpace?.id, isFavorite, setFavorite, message, t]);
+  }, [favoritesReady, isFavorite, setFavorite, message, t]);
+  const favoriteAction = useCallback((record: FileNode) => {
+    if (isSearchMode) {
+      const target = resolveSearchResult(record.path);
+      return target ? favoriteForTarget(target) : undefined;
+    }
+    return selectedSpace ? favoriteForTarget({ spaceId: selectedSpace.id, path: record.path }) : undefined;
+  }, [favoriteForTarget, isSearchMode, resolveSearchResult, selectedSpace]);
   const selectedFavorite = selectedItem && favoriteAction(selectedItem);
   const selectedFiles = Array.from(selectedItems, path => contentByPath.get(path))
     .filter((item): item is FileNode => !!item && !item.isDir);
@@ -240,7 +248,6 @@ const FolderContent: React.FC = () => {
       const files = selectedFiles.map(file => ({ path: normalizeRelativePath(file.path), size: file.size }));
       setDownloadLinks({ spaceId: selectedSpace.id, files });
     } : undefined;
-  const effectiveViewMode: ViewMode = viewMode;
 
   const { handleContextMenu, handleEmptyAreaContextMenu } = useContextMenu({
     selectedItems,
@@ -832,9 +839,8 @@ const FolderContent: React.FC = () => {
   if (!selectedSpace && !isSearchMode) {
     return (
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <RecentFilesHome onDownload={handleFileDownload}
+        <RecentFilesHome onDownload={handleFileDownload} onDownloadSelection={handleCollectionDownload} tasks={transferPanel} favoriteAction={favoriteForTarget}
           revisions={JSON.stringify(libraryActivity.report?.spaces.map(space => [space.spaceId, space.revision, space.offline])) ?? ''} />
-        <ExplorerStatusBar path="" selection={[]} onNavigate={handleNavigate}>{transferPanel}</ExplorerStatusBar>
       </div>
     );
   }
@@ -1051,7 +1057,7 @@ const FolderContent: React.FC = () => {
         ) : (
           <div style={{ height: topRowHeight }}>
               <FolderContentToolbar
-                viewMode={effectiveViewMode}
+                viewMode={viewMode}
                 sortConfig={sortConfig}
                 canUpload={canWriteFiles}
                 canGoBack={canGoBack}
@@ -1154,7 +1160,7 @@ const FolderContent: React.FC = () => {
                   )}
                 </div>
               )}
-              {effectiveViewMode === 'table' ? (
+              {viewMode === 'table' ? (
                 <FolderContentTable
                   dataSource={sortedContent}
                   loading={false}

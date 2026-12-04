@@ -41,6 +41,9 @@ import { useUploadTransfers } from './useUploadTransfers';
 import { readFileOperationError } from '../fileOperationError';
 import { findUpload } from './resumableUpload';
 
+type DownloadItem = Pick<FileNode, 'name' | 'path'> & { isDir?: boolean };
+type CollectionDownloadItem = DownloadItem & { spaceId: number };
+
 interface UseFileOperationsReturn {
   handleRename: (oldPath: string, newName: string) => Promise<void>;
   handleCreateFolder: (parentPath: string, folderName: string) => Promise<void>;
@@ -53,7 +56,8 @@ interface UseFileOperationsReturn {
   handleMove: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleCopy: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleBulkDownload: (paths: string[]) => Promise<void>;
-  handleFileDownload: (spaceId: number, file: Pick<FileNode, 'name' | 'path'>) => Promise<void>;
+  handleFileDownload: (spaceId: number, file: DownloadItem) => Promise<void>;
+  handleCollectionDownload: (files: CollectionDownloadItem[]) => Promise<void>;
   handleFileUpload: (files: UploadSource, targetPath: string) => Promise<void>;
   transfers: BrowserTransferItem[];
   cancelUpload: (transferId: string) => void;
@@ -240,7 +244,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     retryArchiveTransfer,
     resumeArchiveTransfer,
   } = useArchiveTransfers({
-    selectedSpace,
     t,
     message,
     readErrorMessage: readFileOperationError,
@@ -283,49 +286,48 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     await handleQueuedUpload(files, targetPath);
   }, [handleQueuedUpload]);
 
-  const handleBulkDownload = useCallback(
-    async (paths: string[]) => {
-      if (paths.length === 0) {
-        return;
-      }
-      if (!selectedSpace) {
-        message.error(t('fileOperations.selectedSpaceRequired'));
-        return;
-      }
-
-      try {
-        const relativePaths = paths.map((path) => normalizeRelativePath(path));
-        const singleItem = relativePaths.length === 1
-          ? content.find((item) => normalizeRelativePath(item.path) === relativePaths[0])
-          : undefined;
-        const useArchiveDownload = relativePaths.length > 1 || Boolean(singleItem?.isDir);
-
-        if (!useArchiveDownload) {
-          const downloadName = singleItem?.name
-            ?? relativePaths[0].split('/').pop()
-            ?? t('fileOperations.archiveFallbackName');
-          await startDirectDownload(selectedSpace.id, relativePaths[0], downloadName);
-          return;
-        }
-
-        const fallbackArchiveName = singleItem?.isDir
-          ? `${singleItem.name}.zip`
-          : t('fileOperations.archiveFallbackName');
-        await enqueueArchiveDownload(relativePaths, fallbackArchiveName);
-      } catch (error) {
-        message.error(error instanceof Error ? error.message : t('fileOperations.downloadFailed'));
-      }
-    },
-    [content, enqueueArchiveDownload, message, selectedSpace, startDirectDownload, t]
-  );
-
-  const handleFileDownload = useCallback(async (spaceId: number, file: Pick<FileNode, 'name' | 'path'>) => {
+  const downloadFromSpace = useCallback(async (spaceId: number, items: DownloadItem[]) => {
+    if (!items.length) return;
     try {
-      await startDirectDownload(spaceId, file.path, file.name);
+      const [first] = items;
+      const paths = items.map(item => normalizeRelativePath(item.path));
+      if (items.length === 1 && !first.isDir) {
+        await startDirectDownload(spaceId, paths[0], first.name);
+      } else {
+        const name = items.length === 1 ? first.name + '.zip' : t('fileOperations.archiveFallbackName');
+        await enqueueArchiveDownload(spaceId, paths, name);
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('fileOperations.downloadFailed'));
     }
-  }, [message, startDirectDownload, t]);
+  }, [enqueueArchiveDownload, message, startDirectDownload, t]);
+
+  const handleBulkDownload = useCallback(async (paths: string[]) => {
+    if (!paths.length) return;
+    if (!selectedSpace) {
+      message.error(t('fileOperations.selectedSpaceRequired'));
+      return;
+    }
+    const items = paths.map(path => {
+      const relativePath = normalizeRelativePath(path);
+      const entry = paths.length === 1 ? content.find(item => normalizeRelativePath(item.path) === relativePath) : undefined;
+      return entry ?? { path: relativePath, name: relativePath.split('/').pop() || t('fileOperations.archiveFallbackName') };
+    });
+    await downloadFromSpace(selectedSpace.id, items);
+  }, [content, downloadFromSpace, message, selectedSpace, t]);
+
+  const handleFileDownload = useCallback((spaceId: number, file: DownloadItem) =>
+    downloadFromSpace(spaceId, [file]), [downloadFromSpace]);
+
+  const handleCollectionDownload = useCallback(async (files: CollectionDownloadItem[]) => {
+    const bySpace = new Map<number, DownloadItem[]>();
+    for (const file of files) {
+      const group = bySpace.get(file.spaceId);
+      if (group) group.push(file);
+      else bySpace.set(file.spaceId, [file]);
+    }
+    await Promise.all(Array.from(bySpace, ([spaceId, items]) => downloadFromSpace(spaceId, items)));
+  }, [downloadFromSpace]);
 
   const performTransferRequest = useCallback(
     async (
@@ -1084,6 +1086,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     handleCopy,
     handleBulkDownload,
     handleFileDownload,
+    handleCollectionDownload,
     handleFileUpload,
     transfers,
     cancelUpload,

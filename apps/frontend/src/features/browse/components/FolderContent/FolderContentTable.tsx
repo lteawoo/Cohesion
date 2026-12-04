@@ -20,11 +20,11 @@ interface FolderContentTableProps {
   onItemTouchEnd?: () => void;
   onItemTouchCancel?: () => void;
   onContextMenu: (e: React.MouseEvent<HTMLElement>, record: FileNode) => void;
-  onItemDragStart: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
-  onItemDragEnd: (e: React.DragEvent<HTMLElement>) => void;
-  onFolderDragOver: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
-  onFolderDragLeave: (e: React.DragEvent<HTMLElement>) => void;
-  onFolderDrop: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onItemDragStart?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onItemDragEnd?: (e: React.DragEvent<HTMLElement>) => void;
+  onFolderDragOver?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onFolderDragLeave?: (e: React.DragEvent<HTMLElement>) => void;
+  onFolderDrop?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
   disableDrag?: boolean;
   canWriteFiles: boolean;
   favoriteAction?: (record: FileNode) => FavoriteAction | undefined;
@@ -36,8 +36,11 @@ interface FolderContentTableProps {
   onItemDelete?: (record: FileNode) => void;
   showActions?: boolean;
   keyboardActivation?: boolean;
+  itemsRef?: React.MutableRefObject<Map<string, HTMLElement>>;
   rowKeyResolver?: (record: FileNode) => string;
   renderName?: (record: FileNode) => React.ReactNode;
+  renderIcon?: (record: FileNode) => React.ReactNode;
+  renderActions?: (record: FileNode) => React.ReactNode;
   renderMeta?: (record: FileNode) => React.ReactNode;
   emptyText?: React.ReactNode;
 }
@@ -70,8 +73,11 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
   showActions = true,
   keyboardActivation = false,
   rowKeyResolver,
+  itemsRef,
   renderName,
   renderMeta,
+  renderActions,
+  renderIcon,
   emptyText,
 }) => {
   const { t } = useTranslation();
@@ -121,11 +127,11 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
         return (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-              {record.isDir ? (
+              {renderIcon?.(record) ?? (record.isDir ? (
                 <FolderFilled style={{ color: 'var(--app-folder-icon-color, #415a77)', fontSize: 18 }} />
               ) : (
                 <FileTypeIcon filename={record.name} size={18} />
-              )}
+              ))}
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div title={record.name} style={{ fontWeight: 500, color: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {renderName ? renderName(record) : record.name}
@@ -137,6 +143,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
                 </div>
               </div>
             </div>
+            {renderActions?.(record)}
             {(showActions || favorite) && (
               <Dropdown
                 trigger={['click']}
@@ -192,6 +199,10 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
         return 'folder-content-row';
       }}
       onRow={(record: FileNode, index?: number) => ({
+        ref: itemsRef ? (element: HTMLTableRowElement | null) => {
+          if (element) itemsRef.current.set(record.path, element);
+          else itemsRef.current.delete(record.path);
+        } : undefined,
         'data-explorer-item': record.path,
         tabIndex: keyboardActivation ? 0 : undefined,
         onKeyDown: keyboardActivation ? (event: React.KeyboardEvent<HTMLTableRowElement>) => {
@@ -203,15 +214,16 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
         onClick: (e: React.MouseEvent<HTMLElement>) => onItemClick(e, record, index ?? 0),
         onDoubleClick: () => onItemDoubleClick(record.path),
         onTouchStart: () => onItemTouchStart?.(record, index ?? 0),
+        onTouchMove: () => onItemTouchCancel?.(),
         onTouchEnd: () => onItemTouchEnd?.(),
         onTouchCancel: () => onItemTouchCancel?.(),
         onContextMenu: (e: React.MouseEvent<HTMLElement>) => onContextMenu(e, record),
         draggable: !disableDrag,
-        onDragStart: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragStart(e, record),
-        onDragEnd: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragEnd(e),
-        onDragOver: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragOver(e, record),
-        onDragLeave: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragLeave(e),
-        onDrop: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDrop(e, record),
+        onDragStart: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragStart?.(e, record),
+        onDragEnd: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragEnd?.(e),
+        onDragOver: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragOver?.(e, record),
+        onDragLeave: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragLeave?.(e),
+        onDrop: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDrop?.(e, record),
       })}
       locale={{ emptyText: resolvedEmptyText }}
     />

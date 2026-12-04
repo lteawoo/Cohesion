@@ -141,6 +141,7 @@ vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn() }));
 vi.mock('@/features/auth/useAuth', () => ({
   useAuth: () => ({
     user: {
+      id: 1,
       permissions: ['file.write'],
     },
   }),

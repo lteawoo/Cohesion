@@ -42,7 +42,8 @@ it('opens matching paths from different spaces, restores focus and scroll, and o
   const [, south] = await view.findAllByRole('button', { name: 'notes.txt' });
   const scroll = south.closest('.recent-home-scroll')!;
   scroll.scrollTop = 180;
-  await user.click(south);
+  south.focus();
+  await user.keyboard('{Enter}');
   expect(view.getByRole('dialog').textContent).toContain('3 folder/notes.txt');
   await user.click(view.getByText('Close'));
   expect(view.queryByRole('dialog')).toBeNull();
@@ -74,7 +75,8 @@ it('retains an open viewer through a transient refresh failure and clears the li
   const user = userEvent.setup();
   vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ items: [file('shared.txt')] }));
   const view = render(home());
-  await user.click(await view.findByRole('button', { name: 'shared.txt' }));
+  (await view.findByRole('button', { name: 'shared.txt' })).focus();
+  await user.keyboard('{Enter}');
   vi.mocked(apiFetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   expect(view.getByRole('dialog').textContent).toContain('shared.txt');
@@ -105,4 +107,31 @@ it('refreshes the selected history on a successful viewer open and rechecks an e
   await act(async () => { window.dispatchEvent(new Event('cohesion:recent-opened')); });
   expect(view.queryByText('old.txt')).toBeNull();
   expect(view.getByText('recentHome.emptyOpened')).toBeTruthy();
+});
+
+it('keeps recent event days and times in album and table views with an independent selection per tab', async () => {
+  const user = userEvent.setup();
+  const today = file('current.txt');
+  const yesterday = new Date(today.eventTime);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const past = { ...file('older.txt'), eventTime: yesterday.toISOString() };
+  vi.mocked(apiFetch).mockImplementation(async (path: RequestInfo | URL) => Response.json({
+    items: String(path).endsWith('opened') ? [past] : [today, past],
+  }));
+  const view = render(home());
+  const card = await view.findByRole('button', { name: today.name });
+  const panel: HTMLElement = view.getByRole('tabpanel');
+  expect(Array.from(panel.querySelectorAll('h2'), node => node.textContent))
+    .toEqual(['recentHome.today', 'recentHome.yesterday']);
+  card.focus();
+  await user.keyboard(' ');
+  expect(view.getByTestId('selection-info').textContent).toContain(today.name);
+  await user.click(view.getByRole('button', { name: 'folderContentToolbar.tableView' }));
+  expect(panel.querySelectorAll('table')).toHaveLength(2);
+  expect(Array.from(panel.querySelectorAll('time'), time => time.dateTime)).toEqual([today.eventTime, past.eventTime]);
+  expect(view.getByTestId('selection-info').textContent).toContain(today.name);
+  await user.click(view.getByRole('tab', { name: 'recentHome.opened' }));
+  await view.findByText(past.name);
+  expect(view.queryByTestId('selection-info')).toBeNull();
+  expect(panel.querySelectorAll('table')).toHaveLength(1);
 });

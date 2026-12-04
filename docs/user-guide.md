@@ -24,15 +24,17 @@ If your existing direct Linux install keeps its config and database under `/var/
 
 Choose **Cohesion** in the header to return home. **Recently added** shows files the server first found after it finished indexing a space for the first time. A photo copied into a space today appears under today even if its modification date is years earlier.
 
-**Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves its existing row to the top. Both tabs show only spaces you can currently read. Choose a file to open it, or its location to go to the containing folder.
+**Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves it to the top of your history. Both tabs show only spaces you can currently read. Choose a file’s location to go to its containing folder.
 
 ## Keep favorite files and folders
 
-In a space, open a file or folder's action menu and choose **Add to favorites**. On a phone, press and hold the item and open **More**. Choose **Favorites** in the sidebar or mobile navigation to open the file or enter the folder. Use the star in Favorites to remove it. Favorites are private to your account and available on your other signed-in devices.
+In a space, open a file or folder's action menu and choose **Add to favorites**. On a phone, press and hold the item and open **More**. Choose **Favorites** in the sidebar or mobile navigation to open the file or enter the folder. Choose **Remove from favorites** in the item menu to unpin it. Favorites start in the order you pinned them, newest first. Use the sort menu to order them by name, size or modification time. Favorites are private to your account and available on your other signed-in devices.
 
 Renaming or moving an item through Cohesion updates its favorite, including entries inside a moved folder. Moving it to trash removes the favorite. The list only shows items in spaces you can read. If you move a file directly on the host, add its new location to Favorites. If an external application replaces a file at the same path between scans, the favorite continues to open that path.
 
 ## Browse a space
+
+Folders, search results, Home and Favorites share the album and list views. Use the view switch to change all four for your account in this browser. On a desktop, click to select a file and double-click to open it. On a phone, tap to open and press and hold to select. When you download a selection from several spaces, each space produces a separate download. Your browser may ask you to allow multiple downloads. From Home or Favorites, follow an item’s location to upload to its folder, rename the item or move it.
 
 The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
 
