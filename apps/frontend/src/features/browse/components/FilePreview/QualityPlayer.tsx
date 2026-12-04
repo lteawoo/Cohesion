@@ -115,6 +115,7 @@ function StreamPlayer({
 export default function QualityPlayer(props: PlayablePreview & {
   heading?: ReactNode;
   audioTitle?: ReactNode;
+  artwork?: ReactNode;
   fileActions?: ReactNode;
 }) {
   const { kind, url, onStatus, profile } = props;
@@ -202,7 +203,7 @@ export default function QualityPlayer(props: PlayablePreview & {
   const resolutions = info?.qualities.filter(q => (!original && !sourceAvailable) || q < info.edge) ?? [];
   const audioIntro = !video && (
     <div className="audio-intro">
-      <MdMusicNote aria-hidden="true" />
+      {props.artwork ?? <MdMusicNote aria-hidden="true" />}
       {props.audioTitle}
     </div>
   );

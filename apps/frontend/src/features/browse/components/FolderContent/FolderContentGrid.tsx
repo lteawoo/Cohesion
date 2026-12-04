@@ -3,13 +3,11 @@ import { Card, Empty, Grid } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
 import { formatSize } from '../../constants';
-import { getFileExtension, isVideoFile } from '../../utils/fileTypeUtils';
+import { getThumbnailKind } from '../../utils/fileTypeUtils';
 import { FileThumbnail } from '../FileThumbnail';
 import { VisibleThumbnails } from '../visibleThumbnails';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { useTranslation } from 'react-i18next';
-
-const thumbnailImageExtensions = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp']);
 
 interface FolderContentGridProps {
   dataSource: FileNode[];
@@ -87,7 +85,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
           {dataSource.map((item, index) => {
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
-            const image = isVideoFile(item.name) ? 'poster' : thumbnailImageExtensions.has(getFileExtension(item.name)) ? 'thumb' : undefined;
+            const image = getThumbnailKind(item.name);
             return (
               <Card
                 key={item.path}
