@@ -85,7 +85,15 @@ export function buildTableColumns(
 }
 
 // Context menu builders
+export interface FavoriteAction {
+  key: 'favorite';
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+}
+
 export interface ContextMenuCallbacks {
+  favoriteAction?: (record: FileNode) => FavoriteAction | undefined;
   onOpen: (record: FileNode) => void;
   onShare?: (path: string) => void;
   onDownload: (path: string) => void;
@@ -106,6 +114,7 @@ export function buildSingleItemMenu(
   options?: { canWriteFiles?: boolean }
 ): MenuProps['items'] {
   const canWriteFiles = options?.canWriteFiles ?? true;
+  const favorite = callbacks.favoriteAction?.(record);
   return [
     {
       key: 'open',
@@ -119,6 +128,7 @@ export function buildSingleItemMenu(
       label: record.isDir ? t('browseMenu.folderDownloadZip') : t('browseMenu.download'),
       onClick: () => callbacks.onDownload(record.path),
     },
+    ...(favorite ? [favorite] : []),
     ...(!record.isDir && callbacks.onShare ? [{
       key: 'share',
       icon: <ShareAltOutlined aria-hidden />,

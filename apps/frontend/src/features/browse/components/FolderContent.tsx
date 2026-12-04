@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Empty, App, Grid, Button, Menu, theme, Spin, Alert } from 'antd';
-import { FolderOpenOutlined, DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { FolderOpenOutlined, DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined, StarOutlined, StarFilled } from '@ant-design/icons';
 import { MdDriveFileMove } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
+import { useFavorites } from '@/features/favorites/useFavorites';
+import type { FavoriteAction } from '../constants';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, ViewMode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
@@ -212,6 +214,21 @@ const FolderContent: React.FC = () => {
     else openPreview(record.path);
   }, [handleNavigate, openPreview]);
   const selectedItem = selectedItems.size === 1 ? contentByPath.get(Array.from(selectedItems)[0]) : undefined;
+  const { ready: favoritesReady, isFavorite, setFavorite } = useFavorites(isSearchMode || !!selectedSpace);
+  const showContextMenu = useContextMenuStore(state => state.openContextMenu);
+  const favoriteAction = useCallback((record: FileNode): FavoriteAction | undefined => {
+    const target = isSearchMode ? resolveSearchResult(record.path) : { spaceId: selectedSpace?.id, path: record.path };
+    if (!favoritesReady || !target?.spaceId) return;
+    const spaceId = target.spaceId;
+    const path = normalizeRelativePath(target.path);
+    const pinned = isFavorite(spaceId, path);
+    return {
+      key: 'favorite', icon: pinned ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />,
+      label: t(pinned ? 'favorites.remove' : 'favorites.add'),
+      onClick: () => { void setFavorite(spaceId, path, !pinned).catch(() => message.error(t('favorites.updateFailed'))); },
+    };
+  }, [favoritesReady, isSearchMode, resolveSearchResult, selectedSpace?.id, isFavorite, setFavorite, message, t]);
+  const selectedFavorite = selectedItem && favoriteAction(selectedItem);
   const selectedFiles = Array.from(selectedItems, path => contentByPath.get(path))
     .filter((item): item is FileNode => !!item && !item.isDir);
   const shareSelected = selectedSpace && openFileLinks && selectedFiles.length > 0 && selectedFiles.length === selectedItems.size
@@ -232,6 +249,7 @@ const FolderContent: React.FC = () => {
     onSetSelection: setSelection,
     callbacks: {
       onOpen: openItem,
+      favoriteAction,
       onShare: openFileLinks,
       onBulkShare: shareSelected,
       onDownload: (path: string) => {
@@ -670,12 +688,19 @@ const FolderContent: React.FC = () => {
   ]);
 
   const handleItemContextMenu = useCallback((e: React.MouseEvent<HTMLElement>, record: FileNode) => {
-    if (isSearchMode || isTouchInteraction || isAnyModalOpen) {
+    if (isSearchMode && !isAnyModalOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      const action = favoriteAction(record);
+      if (action) showContextMenu(e.clientX, e.clientY, [action]);
+      return;
+    }
+    if (isTouchInteraction || isAnyModalOpen) {
       e.preventDefault();
       return;
     }
     handleContextMenu(e, record);
-  }, [isSearchMode, isTouchInteraction, isAnyModalOpen, handleContextMenu]);
+  }, [isSearchMode, isTouchInteraction, isAnyModalOpen, handleContextMenu, favoriteAction, showContextMenu]);
 
   const handleContainerContextMenu = useCallback((e: React.MouseEvent) => {
     if (isSearchMode || isTouchInteraction || isAnyModalOpen) {
@@ -940,7 +965,7 @@ const FolderContent: React.FC = () => {
                 }}
               />
             )}
-            {(canWriteFiles || shareSelected) && (
+            {(canWriteFiles || shareSelected || selectedFavorite) && (
               <Button
                 size="small"
                 aria-label={t('browseMenu.more')}
@@ -986,6 +1011,8 @@ const FolderContent: React.FC = () => {
               {t('folderContent.selectedCount', { count: selectedItems.size })}
             </span>
             {openSelectionButton}
+            {selectedFavorite && <Button size="small" icon={selectedFavorite.icon}
+              aria-label={selectedFavorite.label} title={selectedFavorite.label} onClick={selectedFavorite.onClick} />}
             <Button size="small" icon={<DownloadOutlined />} onClick={() => handleBulkDownload(Array.from(selectedItems))}>
               {t('folderContent.download')}
             </Button>
@@ -1146,6 +1173,7 @@ const FolderContent: React.FC = () => {
                   onFolderDrop={handleFolderDrop}
                   disableDrag
                   canWriteFiles={canWriteFiles}
+                  favoriteAction={favoriteAction}
                   onItemShare={openFileLinks}
                   onItemDownload={isSearchMode ? undefined : (record) => handleBulkDownload([record.path])}
                   onItemCopy={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'copy', sources: [record.path] })}
@@ -1324,6 +1352,11 @@ const FolderContent: React.FC = () => {
                   handleBulkDownload(Array.from(selectedItems));
                 },
               },
+              ...(selectedFavorite ? [{ ...selectedFavorite, onClick: () => {
+                armToolbarInteractionGuard();
+                setIsMobileActionsOpen(false);
+                selectedFavorite.onClick();
+              } }] : []),
               ...(shareSelected ? [{
                 key: 'share',
                 icon: <ShareAltOutlined aria-hidden />,

@@ -21,6 +21,15 @@ export const koTranslations = {
     loadError: "도구 상태를 확인할 수 없습니다.",
     ffmpeg: "FFmpeg",
   },
+  favorites: {
+    title: "즐겨찾기",
+    add: "즐겨찾기에 추가",
+    remove: "즐겨찾기에서 제거",
+    removeItem: "{{name}} 즐겨찾기에서 제거",
+    loadFailed: "즐겨찾기를 불러올 수 없습니다.",
+    updateFailed: "즐겨찾기를 변경할 수 없습니다.",
+    empty: "파일 또는 폴더의 작업 메뉴에서 즐겨찾기에 추가할 수 있습니다.",
+  },
   recentHome: {
     title: "최근 파일",
     added: "최근 추가된 파일",
@@ -1038,6 +1047,15 @@ export const enTranslations = {
     installError: "Installation failed. Check the server connection and write access to the configuration folder.",
     loadError: "Could not check the tools.",
     ffmpeg: "FFmpeg",
+  },
+  favorites: {
+    title: "Favorites",
+    add: "Add to favorites",
+    remove: "Remove from favorites",
+    removeItem: "Remove {{name}} from favorites",
+    loadFailed: "Could not load favorites.",
+    updateFailed: "Could not update favorites.",
+    empty: "Add a file or folder to favorites from its actions menu.",
   },
   recentHome: {
     title: "Recent files",

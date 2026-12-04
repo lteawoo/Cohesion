@@ -1,3 +1,4 @@
+import type { FavoriteAction } from '../../constants';
 import React from 'react';
 import { MdDriveFileMove } from 'react-icons/md';
 import { Table, Dropdown, Button } from 'antd';
@@ -26,6 +27,7 @@ interface FolderContentTableProps {
   onFolderDrop: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
   disableDrag?: boolean;
   canWriteFiles: boolean;
+  favoriteAction?: (record: FileNode) => FavoriteAction | undefined;
   onItemShare?: (path: string) => void;
   onItemDownload?: (record: FileNode) => void;
   onItemCopy?: (record: FileNode) => void;
@@ -58,6 +60,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
   onFolderDrop,
   disableDrag = false,
   canWriteFiles,
+  favoriteAction,
   onItemShare,
   onItemDownload,
   onItemCopy,
@@ -79,6 +82,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
       dataIndex: 'name',
       width: '100%',
       render: (_: string, record: FileNode) => {
+        const favorite = favoriteAction?.(record);
         const menuItems: MenuProps['items'] = [
           {
             key: 'download',
@@ -133,12 +137,12 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
                 </div>
               </div>
             </div>
-            {showActions && (
+            {(showActions || favorite) && (
               <Dropdown
                 trigger={['click']}
                 placement="bottomRight"
                 menu={{
-                  items: menuItems,
+                  items: [...(showActions ? menuItems : []), ...(favorite ? [favorite] : [])],
                   onClick: (info: Parameters<NonNullable<MenuProps['onClick']>>[0]) => {
                     const { key, domEvent } = info;
                     domEvent.stopPropagation();

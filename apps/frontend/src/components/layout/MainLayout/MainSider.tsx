@@ -1,6 +1,6 @@
 import DirectorySetupModal from "@/features/space/components/DirectorySetupModal";
 import SpaceNavigation from "./SpaceNavigation";
-import { PlusOutlined, CloseOutlined, ShareAltOutlined } from "@ant-design/icons";
+import { PlusOutlined, CloseOutlined, ShareAltOutlined, StarOutlined } from "@ant-design/icons";
 import { MdDelete } from "react-icons/md";
 import { Button, Layout, theme, App } from "antd";
 import type { Space } from "@/features/space/types";
@@ -92,6 +92,10 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
             onSelect={(path, space) => onPathSelect?.(path, space)}
             onDelete={canWriteSpaces ? handleDeleteSpace : undefined}
           />
+          {user?.permissions.includes("file.read") && <NavLink className="layout-sider-link" to="/favorites" onClick={onClosePanel}>
+            <StarOutlined aria-hidden="true" />
+            <span>{t("favorites.title")}</span>
+          </NavLink>}
           {canOpenTrash && (
             <NavLink className="layout-sider-link" to="/trash" onClick={onClosePanel}>
               <MdDelete aria-hidden="true" />
