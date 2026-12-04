@@ -22,6 +22,7 @@ const h = vi.hoisted(() => {
     fetchSpaces,
   };
   const browseState = {
+    clearContent: vi.fn(),
     selectedSpace: null as { id: number; name?: string } | null,
     setPath,
     reconcileSelectedSpace,
@@ -207,6 +208,14 @@ describe('MainLayout header search', () => {
 
     expect(view.getByPlaceholderText('mainLayout.searchPlaceholder').hasAttribute('disabled')).toBe(true);
     expect(h.fetchSpaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns to the home feed from a folder on the same route', async () => {
+    h.browseState.selectedSpace = { id: 1, name: 'Alpha' };
+    const view = render(<MainLayout />);
+    await act(async () => view.getByRole('button', { name: 'Cohesion' }).click());
+    expect(h.browseState.clearContent).toHaveBeenCalledOnce();
+    expect(h.navigate).toHaveBeenCalledWith('/');
   });
 
   it('debounces suggestions and renders returned search results', async () => {

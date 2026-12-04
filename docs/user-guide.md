@@ -20,6 +20,12 @@ Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)
 
 If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
+## Find recent files on Home
+
+Choose **Cohesion** in the header to return home. **Recently added** shows files the server first found after it finished indexing a space for the first time. A photo copied into a space today appears under today even if its modification date is years earlier.
+
+**Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves its existing row to the top. Both tabs show only spaces you can currently read. Choose a file to open it, or its location to go to the containing folder.
+
 ## Browse a space
 
 The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.

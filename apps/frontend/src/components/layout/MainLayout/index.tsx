@@ -331,6 +331,7 @@ const PageLayout = () => {
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const spaces = useSpaceStore((state) => state.spaces);
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
+  const clearContent = useBrowseStore((state) => state.clearContent);
   const setPath = useBrowseStore((state) => state.setPath);
   const reconcileSelectedSpace = useBrowseStore((state) => state.reconcileSelectedSpace);
   const isMobileSearchMode = isMobile && isMobileSearchOpen;
@@ -450,7 +451,10 @@ const PageLayout = () => {
                 <HeaderBrand
                   text="Cohesion"
                   color={token.colorText}
-                  onClick={() => navigate("/")}
+                  onClick={() => {
+                    clearContent();
+                    navigate("/");
+                  }}
                   ariaLabel={t("mainLayout.goHome")}
                   title={t("mainLayout.goHome")}
                 />
