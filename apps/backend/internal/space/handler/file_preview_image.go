@@ -79,16 +79,26 @@ func scaleImage(ctx context.Context, source io.Reader, edge int) (image.Image, *
 	return imaging.Fit(img, min(img.Bounds().Dx(), edge), min(img.Bounds().Dy(), edge), imaging.Linear), nil
 }
 
-// RenderThumbnail runs only in the index worker. Both decoders use its pinned file.
+// RenderThumbnail uses the file already pinned by the background worker.
 func RenderThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
-	if !libraryindex.IsPhoto(file.Name()) {
+	switch libraryindex.ThumbnailKindFor(file.Name()) {
+	case libraryindex.PDFThumbnail:
+		return renderPDFCover(ctx, file)
+	case libraryindex.AudioThumbnail:
+		return renderAudioCover(ctx, file)
+	case libraryindex.DocumentThumbnail:
+		return renderDocumentCover(ctx, file)
+	case libraryindex.VideoThumbnail:
 		return RenderVideoThumbnail(ctx, file)
+	case libraryindex.PhotoThumbnail:
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		return renderCoverImage(ctx, io.NewSectionReader(file, 0, info.Size()))
+	default:
+		return nil, libraryindex.ErrNoCover
 	}
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	return renderCoverImage(ctx, io.NewSectionReader(file, 0, info.Size()))
 }
 
 func renderCoverImage(ctx context.Context, source io.ReadSeeker) ([]byte, error) {

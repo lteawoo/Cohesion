@@ -201,7 +201,7 @@ func (s *Service) process(ctx context.Context, j job) error {
 	} else if renderErr != nil || len(jpeg) == 0 {
 		return s.fail(ctx, j, renderErr)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=?,updated=?,attempts=0,next_attempt=0
+	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=NULLIF(?,X''),updated=?,attempts=0,next_attempt=0
  WHERE space_id=? AND path=? AND version=? AND state='running'`, IsVideo(j.name), jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
 	return err
 }
