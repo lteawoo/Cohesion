@@ -2,7 +2,6 @@ import { useCallback } from 'react';
 import { apiFetch } from '@/api/client';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import type { ArchiveTransferItem, BrowserTransferStatus } from '@/stores/transferCenterStore';
-import type { Space } from '@/features/space/types';
 import {
   createTransferId,
   MAX_ACTIVE_ARCHIVE_TASKS,
@@ -15,7 +14,6 @@ import {
 } from './transferOperationsShared';
 
 interface UseArchiveTransfersParams {
-  selectedSpace?: Space;
   t: Translate;
   message: TransferMessageApi;
   readErrorMessage: (response: Response, fallback: string) => Promise<string>;
@@ -40,7 +38,7 @@ interface ResumeArchiveTransferParams {
 }
 
 interface UseArchiveTransfersResult {
-  enqueueArchiveDownload: (relativePaths: string[], fallbackArchiveName: string) => Promise<void>;
+  enqueueArchiveDownload: (spaceId: number, relativePaths: string[], fallbackArchiveName: string) => Promise<void>;
   cancelArchiveTransfer: (transferId: string) => boolean;
   dismissArchiveTransfer: (transferId: string) => void;
   retryArchiveTransfer: (transferId: string) => void;
@@ -48,7 +46,6 @@ interface UseArchiveTransfersResult {
 }
 
 export function useArchiveTransfers({
-  selectedSpace,
   t,
   message,
   readErrorMessage,
@@ -294,11 +291,7 @@ export function useArchiveTransfers({
     });
   }, [runtime, pumpArchiveQueue]);
 
-  const enqueueArchiveDownload = useCallback(async (relativePaths: string[], fallbackArchiveName: string) => {
-    if (!selectedSpace) {
-      throw new Error(t('fileOperations.selectedSpaceRequired'));
-    }
-
+  const enqueueArchiveDownload = useCallback(async (spaceId: number, relativePaths: string[], fallbackArchiveName: string) => {
     const transferId = createTransferId();
     setArchiveTransferStatus(transferId, fallbackArchiveName, {
       status: 'queued',
@@ -307,15 +300,15 @@ export function useArchiveTransfers({
       processedItems: 0,
       totalSourceBytes: 0,
       processedSourceBytes: 0,
-    }, undefined, undefined, selectedSpace.id, relativePaths);
+    }, undefined, undefined, spaceId, relativePaths);
 
     await enqueueArchiveTask({
       transferId,
-      archiveSpaceId: selectedSpace.id,
+      archiveSpaceId: spaceId,
       relativePaths,
       fallbackArchiveName,
     });
-  }, [enqueueArchiveTask, selectedSpace, setArchiveTransferStatus, t]);
+  }, [enqueueArchiveTask, setArchiveTransferStatus]);
 
   const cancelArchiveTransfer = useCallback((transferId: string): boolean => {
     const activeArchiveTransfer = useTransferCenterStore.getState().transfers.find((transfer) => (

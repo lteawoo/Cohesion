@@ -452,6 +452,28 @@ describe('useFileOperations transfer states', () => {
     clickSpy.mockRestore();
   });
 
+  it('routes collection downloads by source, including folder archives without an active space', async () => {
+    h.apiFetch.mockImplementation(async () => jsonResponse({ error: 'Offline' }, 503));
+    const { result } = renderHook(() => useFileOperations(''));
+    await act(async () => {
+      await result.current.handleCollectionDownload([
+        { spaceId: 7, path: 'docs', name: 'docs', isDir: true },
+        { spaceId: 8, path: 'report.pdf', name: 'report.pdf' },
+        { spaceId: 9, path: 'report.pdf', name: 'report.pdf' },
+        { spaceId: 9, path: 'notes.txt', name: 'notes.txt' },
+      ]);
+    });
+    expect(h.apiFetch).toHaveBeenCalledTimes(3);
+    for (const [url, body] of [
+      ['/api/spaces/7/files/archive-downloads', { paths: ['docs'] }],
+      ['/api/spaces/8/files/download-ticket', { path: 'report.pdf' }],
+      ['/api/spaces/9/files/archive-downloads', { paths: ['report.pdf', 'notes.txt'] }],
+    ]) {
+      expect(h.apiFetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }));
+    }
+    expect(result.current.transfers).toHaveLength(3);
+  });
+
   it('uses the file space for the download ticket and records a denial in that space', async () => {
     h.apiFetch.mockResolvedValueOnce(jsonResponse({ error: 'Permission denied' }, 403));
     const { result } = renderHook(() => useFileOperations('/', { id: 1, name: 'Workspace' } as never));

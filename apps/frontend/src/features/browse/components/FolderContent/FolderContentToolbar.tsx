@@ -1,16 +1,15 @@
 import React from 'react';
-import { Space as AntSpace, Button, Select, theme } from 'antd';
+import { Space as AntSpace, Button } from 'antd';
 import {
   UploadOutlined,
   LinkOutlined,
   ShareAltOutlined,
-  UnorderedListOutlined,
-  AppstoreOutlined,
   LeftOutlined,
   RightOutlined,
 } from '@ant-design/icons';
+import { ExplorerViewSwitch } from '../ExplorerViewSwitch';
 import type { ViewMode, SortConfig } from '../../types';
-import { buildSortOptions } from '../../constants';
+import FileSortSelect from './FileSortSelect';
 import { useTranslation } from 'react-i18next';
 
 interface FolderContentToolbarProps {
@@ -45,21 +44,6 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
   onSortChange,
 }) => {
   const { t } = useTranslation();
-  const sortOptions = buildSortOptions((key, options) => String(t(key, options)));
-  const { token } = theme.useToken();
-  const getViewModeStyle = (active: boolean) => (
-    active
-      ? {
-          background: token.colorPrimary,
-          borderColor: token.colorPrimary,
-          color: token.colorTextLightSolid,
-        }
-      : {
-          background: token.colorBgContainer,
-          borderColor: token.colorBorder,
-          color: token.colorText,
-        }
-  );
 
   return (
     <div
@@ -102,37 +86,8 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
           )}
           {canUpload && onFileRequest && <Button icon={<LinkOutlined />} onClick={onFileRequest} title={t('fileRequest.manage')} aria-label={t('fileRequest.manage')} />}
           {onManageLinks && <Button icon={<ShareAltOutlined aria-hidden />} onClick={onManageLinks} title={t('downloadLink.manage')} aria-label={t('downloadLink.manage')} />}
-          <Select
-            popupMatchSelectWidth={false}
-            style={{ width: 'fit-content' }}
-            value={`${sortConfig.sortBy}-${sortConfig.sortOrder}`}
-            onChange={(value: string) => {
-              const [sortBy, sortOrder] = value.split('-') as [
-                'name' | 'modTime' | 'size',
-                'ascend' | 'descend'
-              ];
-              onSortChange({ sortBy, sortOrder });
-            }}
-            options={sortOptions}
-          />
-          <AntSpace.Compact>
-            <Button
-              icon={<UnorderedListOutlined />}
-              onClick={() => onViewModeChange('table')}
-              type="default"
-              style={getViewModeStyle(viewMode === 'table')}
-              aria-label={t('folderContentToolbar.tableView')}
-              title={t('folderContentToolbar.tableView')}
-            />
-            <Button
-              icon={<AppstoreOutlined />}
-              onClick={() => onViewModeChange('grid')}
-              type="default"
-              style={getViewModeStyle(viewMode === 'grid')}
-              aria-label={t('folderContentToolbar.gridView')}
-              title={t('folderContentToolbar.gridView')}
-            />
-          </AntSpace.Compact>
+          <FileSortSelect value={sortConfig} onChange={onSortChange} />
+          <ExplorerViewSwitch viewMode={viewMode} onChange={onViewModeChange} />
         </AntSpace>
       </div>
     </div>

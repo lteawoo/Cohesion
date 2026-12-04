@@ -15,6 +15,7 @@ interface FolderContentGridProps {
   selectedItems: Set<string>;
   dragOverFolder: string | null;
   spaceId?: number;
+  thumbnailRegistry?: VisibleThumbnails;
   resolveThumbnail?: (path: string) => { spaceId: number; path: string } | null;
   onItemClick: (e: React.MouseEvent<HTMLElement>, record: FileNode, index: number) => void;
   onItemDoubleClick: (path: string) => void;
@@ -22,15 +23,16 @@ interface FolderContentGridProps {
   onItemTouchEnd?: () => void;
   onItemTouchCancel?: () => void;
   onContextMenu: (e: React.MouseEvent<HTMLElement>, record: FileNode) => void;
-  onItemDragStart: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
-  onItemDragEnd: (e: React.DragEvent<HTMLElement>) => void;
-  onFolderDragOver: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
-  onFolderDragLeave: (e: React.DragEvent<HTMLElement>) => void;
-  onFolderDrop: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onItemDragStart?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onItemDragEnd?: (e: React.DragEvent<HTMLElement>) => void;
+  onFolderDragOver?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
+  onFolderDragLeave?: (e: React.DragEvent<HTMLElement>) => void;
+  onFolderDrop?: (e: React.DragEvent<HTMLElement>, record: FileNode) => void;
   itemsRef?: React.MutableRefObject<Map<string, HTMLElement>>;
   disableDraggable?: boolean;
   disableDrop?: boolean;
   renderName?: (record: FileNode) => React.ReactNode;
+  renderActions?: (record: FileNode) => React.ReactNode;
   renderMeta?: (record: FileNode) => React.ReactNode;
   emptyText?: React.ReactNode;
 }
@@ -56,12 +58,14 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   disableDrop = false,
   renderName,
   renderMeta,
+  renderActions,
   emptyText,
   spaceId,
   resolveThumbnail,
+  thumbnailRegistry,
 }) => {
   const { t } = useTranslation();
-  const [previews] = React.useState(() => new VisibleThumbnails());
+  const [previews] = React.useState(() => thumbnailRegistry ?? new VisibleThumbnails());
   const resolvedEmptyText = emptyText ?? t('folderContent.folderEmpty');
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
@@ -86,41 +90,42 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
             const image = getThumbnailKind(item.name);
-            return (
+            const activate = (event: React.KeyboardEvent<HTMLElement>) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                onItemDoubleClick(item.path);
+              } else if (event.key === ' ') {
+                event.preventDefault();
+                event.currentTarget.click();
+              }
+            };
+            const card = (
               <Card
                 key={item.path}
                 ref={(el) => {
-                  if (el && itemsRef) {
-                    itemsRef.current.set(item.path, el);
-                  }
+                  if (el) itemsRef?.current.set(item.path, el);
+                  else itemsRef?.current.delete(item.path);
                 }}
-                role="button"
-                tabIndex={0}
-                aria-label={item.name}
-                aria-pressed={isSelected}
-                data-explorer-item={item.path}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    onItemDoubleClick(item.path);
-                  } else if (event.key === ' ') {
-                    event.preventDefault();
-                    event.currentTarget.click();
-                  }
-                }}
+                role={renderActions ? undefined : 'button'}
+                tabIndex={renderActions ? undefined : 0}
+                aria-label={renderActions ? undefined : item.name}
+                aria-pressed={renderActions ? undefined : isSelected}
+                data-explorer-item={renderActions ? undefined : item.path}
+                onKeyDown={renderActions ? undefined : activate}
                 hoverable
                 draggable={!disableDraggable}
                 onClick={(e) => onItemClick(e, item, index)}
                 onDoubleClick={() => onItemDoubleClick(item.path)}
                 onTouchStart={() => onItemTouchStart?.(item, index)}
+                onTouchMove={() => onItemTouchCancel?.()}
                 onTouchEnd={() => onItemTouchEnd?.()}
                 onTouchCancel={() => onItemTouchCancel?.()}
                 onContextMenu={(e) => onContextMenu(e, item)}
-                onDragStart={disableDraggable ? undefined : (e) => onItemDragStart(e, item)}
-                onDragEnd={disableDraggable ? undefined : (e) => onItemDragEnd(e)}
-                onDragOver={disableDrop ? undefined : (e) => item.isDir && onFolderDragOver(e, item)}
-                onDragLeave={disableDrop ? undefined : (e) => item.isDir && onFolderDragLeave(e)}
-                onDrop={disableDrop ? undefined : (e) => item.isDir && onFolderDrop(e, item)}
+                onDragStart={disableDraggable ? undefined : (e) => onItemDragStart?.(e, item)}
+                onDragEnd={disableDraggable ? undefined : (e) => onItemDragEnd?.(e)}
+                onDragOver={disableDrop ? undefined : (e) => item.isDir && onFolderDragOver?.(e, item)}
+                onDragLeave={disableDrop ? undefined : (e) => item.isDir && onFolderDragLeave?.(e)}
+                onDrop={disableDrop ? undefined : (e) => item.isDir && onFolderDrop?.(e, item)}
                 style={{
                   textAlign: 'center',
                   cursor: 'pointer',
@@ -133,6 +138,9 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 }}
                 styles={{ body: { padding: '12px 8px' } }}
               >
+                {renderActions && <button type="button" className="collection-grid-target"
+                  data-explorer-item={item.path} aria-label={item.name} aria-pressed={isSelected}
+                  onKeyDown={activate} />}
                 <div style={{ marginBottom: '6px' }}>
                   {item.isDir ? (
                     <div
@@ -193,6 +201,12 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 )}
               </Card>
             );
+            return renderActions ? (
+              <div key={item.path} className="collection-grid-cell">
+                {card}
+                <div className="collection-grid-actions">{renderActions(item)}</div>
+              </div>
+            ) : card;
           })}
         </div>
       )}

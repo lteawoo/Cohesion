@@ -1,0 +1,21 @@
+.collection-file-view { position: relative; min-width: 0; }
+.collection-file-group { margin-block: 20px; }
+.collection-file-group h2 { margin: 0 0 8px; color: var(--ant-color-text-secondary); font-size: 13px; font-weight: 600; }
+.collection-grid-cell { min-width: 0; position: relative; display: grid; }
+.collection-grid-actions { position: absolute; inset: 16px 12px auto auto; }
+.collection-grid-actions .collection-item-menu { background: var(--ant-color-bg-container); border-radius: 50%; }
+.collection-file-meta { display: grid; min-width: 0; line-height: 1.5; }
+.collection-file-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-file-meta small { font-size: inherit; }
+.collection-file-meta time { font-variant-numeric: tabular-nums; }
+.collection-selection { position: sticky; bottom: 8px; z-index: 2; display: flex; gap: 4px; align-items: center;
+  width: fit-content; max-width: 100%; margin-inline: auto; padding: 2px 6px 2px 12px; border-radius: 8px;
+  font-size: 13px; background: var(--ant-color-bg-elevated, Canvas); color: var(--ant-color-text);
+  box-shadow: var(--ant-box-shadow-secondary, 0 2px 8px #0003); }
+.collection-grid-target { position: absolute; inset: 0; width: 100%; border: 0; border-radius: inherit;
+  background: transparent; cursor: pointer; }
+.collection-file-meta .collection-location { position: relative; justify-self: start; font: inherit; color: inherit;
+  border: 0; padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; background: transparent; cursor: pointer; }
+.collection-grid-cell .collection-location { justify-self: center; }
+.collection-location:hover, .collection-location:focus-visible { text-decoration: underline; }
