@@ -15,6 +15,7 @@ import { useBoxSelection } from '../hooks/useBoxSelection';
 import { useModalManager } from '../hooks/useModalManager';
 import { useSortedContent } from '../hooks/useSortedContent';
 import { useBrowseHistoryNavigation } from '../hooks/useBrowseHistoryNavigation';
+import RecentFilesHome from './Home/RecentFilesHome';
 import { useExplorerPreview } from '../hooks/useExplorerPreview';
 import { formatSearchContext, useSearchModeContent } from '../hooks/useSearchModeContent';
 import { useTrashModalManager } from '../hooks/useTrashModalManager';
@@ -806,7 +807,8 @@ const FolderContent: React.FC = () => {
   if (!selectedSpace && !isSearchMode) {
     return (
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}><Empty description={t('folderContent.selectFolderFromTree')} /></div>
+        <RecentFilesHome onDownload={handleFileDownload}
+          revisions={JSON.stringify(libraryActivity.report?.spaces.map(space => [space.spaceId, space.revision, space.offline])) ?? ''} />
         <ExplorerStatusBar path="" selection={[]} onNavigate={handleNavigate}>{transferPanel}</ExplorerStatusBar>
       </div>
     );

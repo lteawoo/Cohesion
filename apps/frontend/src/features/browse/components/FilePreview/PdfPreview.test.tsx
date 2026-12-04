@@ -86,13 +86,16 @@ describe('PdfPreview', () => {
       }),
     });
 
-    const { findByRole, queryByRole, unmount } = render(<PdfPreview url="/first.pdf" />);
+    const onOpened = vi.fn();
+    const { findByRole, queryByRole, unmount } = render(<PdfPreview url="/first.pdf" onOpened={onOpened} />);
     const next = await findByRole('button', { name: 'filePreview.pdfNextPage' });
     await firstRenderStarted.promise;
+    expect(onOpened).not.toHaveBeenCalled();
     next.focus();
     act(() => next.click());
     const canvas = await findByRole('img', { name: 'filePreview.pdfCanvasLabel 2' }) as HTMLCanvasElement;
 
+    expect(onOpened).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();
     expect(firstPage.cleanup).toHaveBeenCalledOnce();
     expect(canvas.width * canvas.height).toBeLessThanOrEqual(8 * 1024 * 1024);

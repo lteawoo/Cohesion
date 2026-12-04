@@ -178,6 +178,8 @@ func TestRequiredPermissionForRequest_SpaceUsageAndQuota(t *testing.T) {
 		path     string
 		expected string
 	}{
+		{"recent file list", http.MethodGet, "/api/library/recent", PermissionFileRead},
+		{"record opened file", http.MethodPost, "/api/library/recent/opened", PermissionFileRead},
 		{"library activity", http.MethodGet, "/api/library/activity", PermissionFileRead},
 		{"server processing", http.MethodGet, "/api/library/processing", PermissionServerRead},
 		{"server failure details", http.MethodGet, "/api/library/processing/8/failures", PermissionServerRead},

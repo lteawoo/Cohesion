@@ -1,0 +1,155 @@
+import { Button, Dropdown, Spin, theme } from 'antd';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
+import { useAuth } from '@/features/auth/useAuth';
+import type { AuthUser } from '@/api/auth';
+import { useSpaceStore } from '@/stores/spaceStore';
+import { useBrowseStore } from '@/stores/browseStore';
+import DirectorySetupModal from '@/features/space/components/DirectorySetupModal';
+import type { FileNode } from '../../types';
+import { useExplorerPreview } from '../../hooks/useExplorerPreview';
+import { formatSearchContext } from '../../hooks/useSearchModeContent';
+import { getThumbnailKind } from '../../utils/fileTypeUtils';
+import { FileThumbnail } from '../FileThumbnail';
+import { FileTypeIcon } from '../FileTypeIcon';
+import FilePreview from '../FilePreview/FilePreview';
+import { VisibleThumbnails } from '../visibleThumbnails';
+import { useRecentFiles, type RecentFile, type RecentKind } from './useRecentFiles';
+import './recentFilesHome.css';
+
+type Props = {
+  revisions: string;
+  onDownload: (spaceId: number, file: FileNode) => Promise<void>;
+};
+
+const kinds: RecentKind[] = ['added', 'opened'];
+const rowKey = (file: RecentFile) => file.spaceId + '::' + file.path;
+
+export default function RecentFilesHome(props: Props) {
+  const { user } = useAuth();
+  return user ? <AccountHome key={user.id} user={user} {...props} /> : null;
+}
+
+function AccountHome({ user, revisions, onDownload }: Props & { user: AuthUser }) {
+  const { t, i18n } = useTranslation();
+  const { token } = theme.useToken();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const spaces = useSpaceStore(state => state.spaces);
+  const spacesLoading = useSpaceStore(state => state.isLoading);
+  const setPath = useBrowseStore(state => state.setPath);
+  const preference = 'cohesion.home.tab.' + user.id;
+  const [kind, setKind] = useState<RecentKind>(() => {
+    try { return localStorage.getItem(preference) === 'opened' ? 'opened' : 'added'; }
+    catch { return 'added'; }
+  });
+  const [setup, setSetup] = useState(false);
+  const [registry] = useState(() => new VisibleThumbnails());
+  const viewport = useRef<HTMLDivElement>(null);
+  const canRead = user.permissions.includes('file.read');
+  const { result, reload } = useRecentFiles(kind, canRead, revisions);
+  const items = useMemo(() => new Map(result?.files.filter(file => spaces.some(space => space.id === file.spaceId))
+    .map(file => [rowKey(file), file])), [result, spaces]);
+  const targets = useMemo(() => Array.from(items, ([path, file]) => ({ ...file, path })), [items]);
+  const viewer = useExplorerPreview(JSON.stringify(['home', user.id, kind]), targets, viewport);
+  const opened = viewer.file && items.get(viewer.file.path);
+  const openFolder = (id: number, parent: string) => {
+    const space = spaces.find(item => item.id === id);
+    if (!space) return;
+    if (opened) {
+      const state = { ...location.state };
+      delete state.viewer;
+      void navigate('/', { replace: true, state });
+    }
+    setPath(parent, space);
+  };
+  const changeKind = (tab: RecentKind) => {
+    setKind(tab);
+    if (viewport.current) viewport.current.scrollTop = 0;
+    try { localStorage.setItem(preference, tab); } catch { /* Browsing works without storage. */ }
+  };
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const formatters = useMemo(() => ({
+    date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }),
+    time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  }), [locale]);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const groups = new Map<string, RecentFile[]>();
+  for (const item of items.values()) {
+    const date = new Date(item.eventTime);
+    const day = date.toDateString();
+    const title = day === today.toDateString() ? t('recentHome.today') : day === yesterday.toDateString()
+      ? t('recentHome.yesterday') : formatters.date.format(date);
+    const group = groups.get(title);
+    if (group) group.push(item); else groups.set(title, [item]);
+  }
+  const css = { '--recent-ink': token.colorText, '--recent-muted': token.colorTextSecondary,
+    '--recent-rule': token.colorBorderSecondary, '--recent-row-rule': token.colorFillSecondary,
+    '--recent-accent': token.colorText } as CSSProperties;
+
+  return <div className="recent-home" style={css}>
+    <div className="recent-home-scroll" ref={viewport} tabIndex={-1} hidden={!!opened}>
+      <div className="recent-home-inner">
+        <div className="recent-home-tabs" role="tablist" aria-label={t('recentHome.title')}>
+          {kinds.map((tab, index) => <button type="button" role="tab" key={tab} id={'tab-' + tab}
+            tabIndex={kind === tab ? 0 : -1} aria-selected={kind === tab} aria-controls="recent-files-panel"
+            onClick={() => changeKind(tab)} onKeyDown={event => {
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 :
+                ['ArrowLeft', 'ArrowRight'].includes(event.key) ? 1 - index : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              changeKind(kinds[next]);
+              document.getElementById('tab-' + kinds[next])?.focus();
+            }}>{t('recentHome.' + tab)}</button>)}
+        </div>
+        <div role="tabpanel" id="recent-files-panel" aria-labelledby={'tab-' + kind}>
+          {result?.failed && <div className="recent-home-message" role="status">{t('recentHome.failed')}
+            <Button size="small" onClick={reload}>{t('folderContent.retry')}</Button></div>}
+          {canRead && !result ? <div className="recent-home-message" role="status"><Spin size="small" /></div>
+            : !items.size && result?.failed ? null
+            : !items.size ? <div className="recent-home-message">
+              <p>{t(kind === 'opened' ? 'recentHome.emptyOpened' : 'recentHome.emptyAdded')}</p>
+              {kind === 'added' && !spacesLoading && (spaces.length ? (
+                spaces.length === 1 ? <Button onClick={() => openFolder(spaces[0].id, '')}>{t('recentHome.openSpace')}</Button> :
+                  <Dropdown trigger={['click']} menu={{ items: spaces.map(space => ({ key: space.id, label: space.space_name })),
+                    onClick: ({ key }: { key: string }) => openFolder(Number(key), '') }}>
+                    <Button>{t('recentHome.openSpace')}</Button></Dropdown>
+              ) : user.permissions.includes('space.write') && <Button onClick={() => setSetup(true)}>{t('recentHome.addSpace')}</Button>)}
+            </div> : Array.from(groups, ([label, files]) => <section key={label} className="recent-home-group">
+              <h2>{label}</h2>
+              <ul>{files.map(file => {
+                const image = getThumbnailKind(file.name);
+                const context = formatSearchContext(file);
+                const parentParts = file.parentPath.split('/').filter(Boolean);
+                const parent = parentParts.at(-1);
+                return <li key={rowKey(file)}>
+                  <button className="recent-home-open" type="button" data-explorer-item={rowKey(file)}
+                    title={file.name} aria-label={file.name} onClick={() => viewer.open(rowKey(file))}>
+                    <span className="recent-home-art" aria-hidden="true">{image ?
+                      <FileThumbnail compact registry={registry} spaceId={file.spaceId} path={file.path}
+                        name={file.name} modified={file.modTime} size={file.size} image={image} /> :
+                      <FileTypeIcon filename={file.name} size={24} />}</span>
+                    <bdi className="recent-home-name">{file.name}</bdi>
+                  </button>
+                  <button className="recent-home-path" type="button" title={context}
+                    aria-label={t('recentHome.openFolder', { path: context })}
+                    onClick={() => openFolder(file.spaceId, file.parentPath)}>
+                    <bdi>{file.spaceName}</bdi>{parent && <> / {parentParts.length > 1 && '… / '}<bdi>{parent}</bdi></>}
+                  </button>
+                  <time dateTime={file.eventTime} title={new Date(file.eventTime).toLocaleString(locale)}>
+                    {formatters.time.format(new Date(file.eventTime))}</time>
+                </li>;
+              })}</ul>
+            </section>)}
+        </div>
+      </div>
+    </div>
+    {opened && <FilePreview file={opened} spaceId={opened.spaceId} previous={viewer.previous} next={viewer.next}
+      onNavigate={viewer.open} onClose={viewer.close} onDownload={() => void onDownload(opened.spaceId, opened)}
+      location={{ label: formatSearchContext(opened), onOpenFolder: () => openFolder(opened.spaceId, opened.parentPath) }} />}
+    {setup && <DirectorySetupModal isOpen onClose={() => setSetup(false)} />}
+  </div>;
+}

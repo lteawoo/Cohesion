@@ -69,7 +69,7 @@ function PdfControl({ label, icon, disabled, pressed, onClick }: {
   );
 }
 
-function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
+function PdfDocumentView({ pdf, onOpened }: { pdf: PDFDocumentProxy; onOpened?: () => void }) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -126,7 +126,10 @@ function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
         scroller.scrollTop = canvas.offsetTop + relativeY * canvas.offsetHeight - scroller.clientHeight / 2;
         render = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE });
         await render.promise;
-        if (active) setRenderedPage({ request, status: 'rendered' });
+        if (active) {
+          setRenderedPage({ request, status: 'rendered' });
+          onOpened?.();
+        }
       } catch {
         if (active) setRenderedPage({ request, status: 'error' });
       } finally {
@@ -142,7 +145,7 @@ function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
       canvas.width = 0;
       canvas.height = 0;
     };
-  }, [pdf, request]);
+  }, [pdf, request, onOpened]);
 
   const status = renderedPage?.request === request
     ? renderedPage.status
@@ -244,7 +247,7 @@ function PdfDocumentView({ pdf }: { pdf: PDFDocumentProxy }) {
   );
 }
 
-export default function PdfPreview({ url }: { url: string }) {
+export default function PdfPreview({ url, onOpened }: { url: string; onOpened?: () => void }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<DocumentResult>();
 
@@ -322,5 +325,5 @@ export default function PdfPreview({ url }: { url: string }) {
   if ('error' in current) {
     return <p className="file-preview-pdf-status" role="alert">{t(`filePreview.${current.error}`)}</p>;
   }
-  return <PdfDocumentView key={current.pdf.loadingTask.docId} pdf={current.pdf} />;
+  return <PdfDocumentView key={current.pdf.loadingTask.docId} pdf={current.pdf} onOpened={onOpened} />;
 }

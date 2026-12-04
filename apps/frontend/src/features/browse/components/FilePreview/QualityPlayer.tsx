@@ -114,6 +114,7 @@ function StreamPlayer({
 
 export default function QualityPlayer(props: PlayablePreview & {
   heading?: ReactNode;
+  onOpened?: () => void;
   audioTitle?: ReactNode;
   artwork?: ReactNode;
   fileActions?: ReactNode;
@@ -217,6 +218,8 @@ export default function QualityPlayer(props: PlayablePreview & {
         event.preventDefault();
         setSettingsOpen(true);
       }}
+      onLoadedData={props.onOpened}
+      onPlaying={props.onOpened}
       onLoadedMetadata={(event) => {
         const el = event.target as HTMLMediaElement;
         el.playbackRate = speed;

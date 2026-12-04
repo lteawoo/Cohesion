@@ -96,7 +96,10 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	if method == http.MethodGet && (path == "/api/library/processing" || strings.HasPrefix(path, "/api/library/processing/")) {
 		return PermissionServerRead, true
 	}
-	if (path == "/api/search/files" || path == "/api/library/activity") && method == http.MethodGet {
+	if (path == "/api/search/files" || path == "/api/library/activity" || path == "/api/library/recent") && method == http.MethodGet {
+		return PermissionFileRead, true
+	}
+	if path == "/api/library/recent/opened" && method == http.MethodPost {
 		return PermissionFileRead, true
 	}
 	if path == "/api/auth/me" && method == http.MethodPatch {

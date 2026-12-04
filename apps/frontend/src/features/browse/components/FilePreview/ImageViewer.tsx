@@ -25,11 +25,12 @@ interface ImageViewerProps {
   url?: string;
   fileName: string;
   navigation?: ReactNode;
+  onOpened?: () => void;
   status?: string;
   onSwipe?: (step: number) => void;
 }
 
-export default function ImageViewer({ url, fileName, navigation, status, onSwipe }: ImageViewerProps) {
+export default function ImageViewer({ url, fileName, navigation, status, onSwipe, onOpened }: ImageViewerProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -154,7 +155,10 @@ export default function ImageViewer({ url, fileName, navigation, status, onSwipe
             <div className="image-viewer-canvas" style={{ padding: GUTTER }}>
               <img key={url} className={`image-viewer-image${canPan ? ' image-viewer-image--pannable' : ''}`}
                 style={{ width: renderedWidth }} src={url} alt={fileName} draggable={false}
-                onLoad={({ currentTarget }) => setLoaded({ url, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+                onLoad={({ currentTarget }) => {
+                  setLoaded({ url, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight });
+                  onOpened?.();
+                }}
                 onError={() => setFailedUrl(url)} onPointerDown={startDrag} onPointerMove={moveDrag}
                 onLostPointerCapture={() => { drag.current = null; }} />
             </div>
