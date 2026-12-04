@@ -69,12 +69,15 @@ function PdfControl({ label, icon, disabled, pressed, onClick }: {
   );
 }
 
-function PdfDocumentView({ pdf, onOpened }: { pdf: PDFDocumentProxy; onOpened?: () => void }) {
+type ReaderPosition = { initialPage?: number; onPageRead?: (page: number, total: number) => void };
+
+function PdfDocumentView({ pdf, onOpened, initialPage = 1, onPageRead }: ReaderPosition & { pdf: PDFDocumentProxy; onOpened?: () => void }) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<PageSize>({ width: 0, height: 0 });
-  const [pageNumber, setPageNumber] = useState(1);
+  const [pageNumber, setPageNumber] = useState(() => Math.min(Math.max(initialPage, 1), pdf.numPages));
+  const lastPage = useRef(pageNumber);
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const [fit, setFit] = useState<PageFit>('page');
   const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
@@ -129,6 +132,10 @@ function PdfDocumentView({ pdf, onOpened }: { pdf: PDFDocumentProxy; onOpened?: 
         if (active) {
           setRenderedPage({ request, status: 'rendered' });
           onOpened?.();
+          if (request.number !== lastPage.current) {
+            lastPage.current = request.number;
+            onPageRead?.(request.number, pdf.numPages);
+          }
         }
       } catch {
         if (active) setRenderedPage({ request, status: 'error' });
@@ -145,7 +152,7 @@ function PdfDocumentView({ pdf, onOpened }: { pdf: PDFDocumentProxy; onOpened?: 
       canvas.width = 0;
       canvas.height = 0;
     };
-  }, [pdf, request, onOpened]);
+  }, [pdf, request, onOpened, onPageRead]);
 
   const status = renderedPage?.request === request
     ? renderedPage.status
@@ -247,7 +254,7 @@ function PdfDocumentView({ pdf, onOpened }: { pdf: PDFDocumentProxy; onOpened?: 
   );
 }
 
-export default function PdfPreview({ url, onOpened }: { url: string; onOpened?: () => void }) {
+export default function PdfPreview({ url, onOpened, initialPage, onPageRead }: ReaderPosition & { url: string; onOpened?: () => void }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<DocumentResult>();
 
@@ -325,5 +332,5 @@ export default function PdfPreview({ url, onOpened }: { url: string; onOpened?: 
   if ('error' in current) {
     return <p className="file-preview-pdf-status" role="alert">{t(`filePreview.${current.error}`)}</p>;
   }
-  return <PdfDocumentView key={current.pdf.loadingTask.docId} pdf={current.pdf} onOpened={onOpened} />;
+  return <PdfDocumentView key={current.pdf.loadingTask.docId} pdf={current.pdf} onOpened={onOpened} initialPage={initialPage} onPageRead={onPageRead} />;
 }

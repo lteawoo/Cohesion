@@ -4,10 +4,11 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef,
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { useViewerProgress } from '../../hooks/useFileProgress';
 import { recordFileOpen } from '@/api/recordFileOpen';
 import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
-import { getFileCategory, hasAudioArtwork } from '../../utils/fileTypeUtils';
+import { getFileCategory, hasAudioArtwork, supportsFileProgress } from '../../utils/fileTypeUtils';
 import type { FileNode } from '../../types';
 import MediaPreview from './QualityPlayer';
 import AudioArtwork from './AudioArtwork';
@@ -120,7 +121,16 @@ function usePreviewRequest(spaceId: number, path: string, fileKey: string): Load
   return loaded?.fileKey === fileKey ? loaded.preview : { kind: 'loading' };
 }
 
-function FilePreviewContent({ preview, fileName, fileNameId, onOpened }: { onOpened: () => void; preview: Exclude<LoadedPreview, PlayablePreview>; fileName: string; fileNameId: string }) {
+interface FilePreviewContentProps {
+  preview: Exclude<LoadedPreview, PlayablePreview>;
+  fileName: string;
+  fileNameId: string;
+  onOpened: () => void;
+  initialPage: number;
+  onPageRead: (page: number, pages: number) => void;
+}
+
+function FilePreviewContent({ preview, fileName, fileNameId, onOpened, initialPage, onPageRead }: FilePreviewContentProps) {
   const { t } = useTranslation();
   let content;
 
@@ -132,10 +142,10 @@ function FilePreviewContent({ preview, fileName, fileNameId, onOpened }: { onOpe
       content = <ImageViewer key={preview.url} url={preview.url} fileName={fileName} onOpened={onOpened} />;
       break;
     case 'comic':
-      content = <ComicReader preview={preview} fileName={fileName} onOpened={onOpened} />;
+      content = <ComicReader initialPage={initialPage} onPageRead={onPageRead} preview={preview} fileName={fileName} onOpened={onOpened} />;
       break;
     case 'pdf':
-      content = <Suspense fallback={<PreviewLoading />}><PdfPreview url={preview.url} onOpened={onOpened} /></Suspense>;
+      content = <Suspense fallback={<PreviewLoading />}><PdfPreview initialPage={initialPage} onPageRead={onPageRead} url={preview.url} onOpened={onOpened} /></Suspense>;
       break;
     case 'text':
       content = <TextViewer first={preview} />;
@@ -155,6 +165,14 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
+  const resumable = preview.kind === 'video' || preview.kind === 'pdf' || preview.kind === 'comic';
+  const { ready, initial, save } = useViewerProgress(spaceId, file, resumable || (preview.kind === 'loading' && supportsFileProgress(file.name)));
+  const onPageRead = useCallback((page: number, pages: number) => {
+    save('page', page === 1 ? 0 : page, pages);
+  }, [save]);
+  const onVideoProgress = useCallback((seconds: number, duration: number) => {
+    save('video', seconds, duration);
+  }, [save]);
   const recordedOpen = useRef(false);
   useLayoutEffect(() => { recordedOpen.current = false; }, [spaceId, file.path]);
   const onOpened = useCallback(() => {
@@ -178,7 +196,7 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
 
   useLayoutEffect(() => {
     closeButtonRef.current?.focus({ preventScroll: true });
-  }, [isMedia, openingMedia]);
+  }, [isMedia, openingMedia, ready]);
 
   const colors = {
     '--file-preview-bg': token.colorBgContainer,
@@ -216,8 +234,10 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
         onNavigate(neighbor.path);
       }}
     >
-      {isMedia ? (
+      {isMedia && (!resumable || ready) ? (
         <MediaPreview key={fileKey} {...preview} onOpened={onOpened}
+          resumeSeconds={initial?.kind === 'video' ? initial.position : 0}
+          onVideoProgress={preview.kind === 'video' ? onVideoProgress : undefined}
           heading={mediaHeading}
           audioTitle={preview.kind === 'audio' ? mediaTitle : undefined}
           artwork={preview.kind === 'audio' && hasAudioArtwork(file.name)
@@ -229,7 +249,7 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
             {location && <button title={location.label} onClick={location.onOpenFolder}>{t('filePreview.openFolderLocation')}</button>}
           </div>}
         />
-      ) : openingMedia ? <>{mediaHeading}<PreviewLoading /></> : <>
+      ) : openingMedia || preview.kind === 'video' ? <>{mediaHeading}<PreviewLoading /></> : <>
         <header className="file-preview-header">
           <button type="button" ref={closeButtonRef} title={t('filePreview.close')} aria-label={t('filePreview.close')} onClick={onClose}>
             <ArrowLeftOutlined />
@@ -245,7 +265,9 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
         </header>
         <FilePreviewContent
           key={fileKey}
-          preview={preview}
+          preview={resumable && !ready ? { kind: 'loading' } : preview}
+          initialPage={initial?.kind === 'page' ? initial.position : 1}
+          onPageRead={onPageRead}
           fileName={file.name}
           fileNameId={fileNameId}
           onOpened={onOpened}

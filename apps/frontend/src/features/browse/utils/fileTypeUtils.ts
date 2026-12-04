@@ -47,6 +47,11 @@ export const getFileExtension = (filename: string): string => {
 
 export const isVideoFile = (filename: string) => VIDEO_EXTENSIONS.includes(getFileExtension(filename));
 
+export function supportsFileProgress(filename: string) {
+  const extension = getFileExtension(filename);
+  return extension === 'pdf' || extension === 'cbz' || isVideoFile(filename);
+}
+
 const thumbnailPhotos = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff']);
 const thumbnailDocuments = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'ora', 'kra', 'epub', 'cbz']);
 

@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CaretRightOutlined, MutedOutlined, PauseOutlined, SoundOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-
-function clock(seconds: number) {
-  const total = Math.floor(seconds);
-  const minutes = Math.floor(total / 60);
-  const parts = minutes >= 60 ? [Math.floor(minutes / 60), minutes % 60] : [minutes];
-  return [...parts, total % 60].map((part, i) => i ? String(part).padStart(2, '0') : part).join(':');
-}
+import { formatMediaTime } from '../../utils/formatMediaTime';
 
 export default function MediaControls({ player, source }: {
   player: RefObject<HTMLDivElement | null>;
@@ -54,10 +48,10 @@ export default function MediaControls({ player, source }: {
       if (el?.paused) void el.play().catch(() => {});
       else el?.pause();
     }}>{playing ? <PauseOutlined /> : <CaretRightOutlined />}</button>
-    <span className="video-time">{clock(position)}<span> / {clock(duration)}</span></span>
+    <span className="video-time">{formatMediaTime(position)}<span> / {formatMediaTime(duration)}</span></span>
     <input className="video-timeline" type="range" aria-label={t('filePreview.seekVideo')} min={0}
       max={duration} step="any" value={Math.min(position, duration)} disabled={!duration}
-      aria-valuetext={clock(position)} onChange={event => {
+      aria-valuetext={formatMediaTime(position)} onChange={event => {
         const el = media();
         if (el) el.currentTime = Number(event.target.value);
       }} />

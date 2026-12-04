@@ -8,6 +8,7 @@ import type { FavoriteAction } from '../constants';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
+import { useExplorerProgress } from '../hooks/useExplorerProgress';
 import { useLibraryActivity } from '../hooks/useLibraryActivity';
 import ExplorerStatusBar from './FolderContent/ExplorerStatusBar';
 import { useFileOperations } from '../hooks/useFileOperations';
@@ -195,6 +196,12 @@ const FolderContent: React.FC = () => {
 
   // 정렬된 콘텐츠 (폴더 우선 + sortConfig)
   const sortedContent = useSortedContent(sourceContent, sortConfig);
+  const spaceId = selectedSpace?.id;
+  const progressSource = useCallback((path: string) => {
+    if (isSearchMode) return resolveSearchResult(path);
+    return spaceId ? { spaceId, path } : null;
+  }, [isSearchMode, resolveSearchResult, spaceId]);
+  const progressFor = useExplorerProgress(sortedContent, progressSource, itemsRef, viewMode);
   const previewScope = isSearchMode
     ? JSON.stringify(['search', searchSource.query])
     : selectedSpace && !browseError ? JSON.stringify([selectedSpace.id, selectedPath]) : null;
@@ -1162,7 +1169,9 @@ const FolderContent: React.FC = () => {
               )}
               {viewMode === 'table' ? (
                 <FolderContentTable
+                  itemsRef={itemsRef}
                   dataSource={sortedContent}
+                  progressFor={progressFor}
                   loading={false}
                   selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
                   dragOverFolder={isSearchMode ? null : dragOverFolder}
@@ -1196,6 +1205,7 @@ const FolderContent: React.FC = () => {
               ) : (
                 <FolderContentGrid
                   dataSource={sortedContent}
+                  progressFor={progressFor}
                   loading={false}
                   selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
                   dragOverFolder={isSearchMode ? null : dragOverFolder}

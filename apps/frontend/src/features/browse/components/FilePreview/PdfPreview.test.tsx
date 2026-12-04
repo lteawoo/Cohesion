@@ -130,8 +130,10 @@ describe('PdfPreview', () => {
       }),
     });
 
-    const { findByRole, getByRole } = render(<PdfPreview url="/document.pdf" />);
-    await findByRole('img', { name: 'filePreview.pdfCanvasLabel 1' });
+    const onPageRead = vi.fn();
+    const { findByRole, getByRole } = render(<PdfPreview url="/document.pdf" initialPage={7} onPageRead={onPageRead} />);
+    await findByRole('img', { name: 'filePreview.pdfCanvasLabel 7' });
+    expect(onPageRead).not.toHaveBeenCalled();
     const input = getByRole('textbox', { name: 'filePreview.pdfPageInput' }) as HTMLInputElement;
     await user.clear(input);
     await user.type(input, '12{Enter}');
@@ -152,6 +154,7 @@ describe('PdfPreview', () => {
     await user.keyboard('{ArrowLeft}');
     await findByRole('img', { name: 'filePreview.pdfCanvasLabel 11' });
     expect(input.value).toBe('11');
+    expect(onPageRead.mock.calls).toEqual([[12, 12], [11, 12]]);
   });
 
   it('releases a superseded document and reports a password-protected replacement', async () => {

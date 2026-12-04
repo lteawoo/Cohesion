@@ -2,6 +2,8 @@ import React from 'react';
 import { Card, Empty, Grid } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
+import type { FileProgress } from '../../hooks/useFileProgress';
+import { FileProgressIndicator } from './FileProgressIndicator';
 import { formatSize } from '../../constants';
 import { getThumbnailKind } from '../../utils/fileTypeUtils';
 import { FileThumbnail } from '../FileThumbnail';
@@ -11,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 interface FolderContentGridProps {
   dataSource: FileNode[];
+  progressFor?: (row: FileNode) => FileProgress | undefined;
   loading: boolean;
   selectedItems: Set<string>;
   dragOverFolder: string | null;
@@ -39,6 +42,7 @@ interface FolderContentGridProps {
 
 const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   dataSource,
+  progressFor,
   loading,
   selectedItems,
   dragOverFolder,
@@ -65,6 +69,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   thumbnailRegistry,
 }) => {
   const { t } = useTranslation();
+  const id = React.useId();
   const [previews] = React.useState(() => thumbnailRegistry ?? new VisibleThumbnails());
   const resolvedEmptyText = emptyText ?? t('folderContent.folderEmpty');
   const screens = Grid.useBreakpoint();
@@ -89,6 +94,8 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
           {dataSource.map((item, index) => {
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
+            const progress = progressFor?.(item);
+            const progressId = progress ? id + '-' + index : undefined;
             const image = getThumbnailKind(item.name);
             const activate = (event: React.KeyboardEvent<HTMLElement>) => {
               if (event.key === 'Enter') {
@@ -110,6 +117,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 tabIndex={renderActions ? undefined : 0}
                 aria-label={renderActions ? undefined : item.name}
                 aria-pressed={renderActions ? undefined : isSelected}
+                aria-describedby={renderActions ? undefined : progressId}
                 data-explorer-item={renderActions ? undefined : item.path}
                 onKeyDown={renderActions ? undefined : activate}
                 hoverable
@@ -139,9 +147,9 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 styles={{ body: { padding: '12px 8px' } }}
               >
                 {renderActions && <button type="button" className="collection-grid-target"
-                  data-explorer-item={item.path} aria-label={item.name} aria-pressed={isSelected}
+                  data-explorer-item={item.path} aria-label={item.name} aria-pressed={isSelected} aria-describedby={progressId}
                   onKeyDown={activate} />}
-                <div style={{ marginBottom: '6px' }}>
+                <div style={{ marginBottom: '6px', position: 'relative', borderRadius: 6, overflow: 'hidden', pointerEvents: 'none' }}>
                   {item.isDir ? (
                     <div
                       style={{
@@ -172,6 +180,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                       <FileTypeIcon filename={item.name} size={48} />
                     </div>
                   )}
+                  {progress && <FileProgressIndicator album progress={progress} id={progressId} />}
                 </div>
                 <div
                   title={item.name}

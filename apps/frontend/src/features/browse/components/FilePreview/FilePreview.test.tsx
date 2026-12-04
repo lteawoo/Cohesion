@@ -3,8 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkMediaPreview, fetchComicPage, fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult } from '@/api/filePreview';
+import { useViewerProgress, type FileProgress } from '../../hooks/useFileProgress';
 import { recordFileOpen } from '@/api/recordFileOpen';
 import FilePreview from './FilePreview';
+
+const save = vi.hoisted(() => vi.fn());
+vi.mock('../../hooks/useFileProgress', () => ({
+  useViewerProgress: vi.fn(() => ({ ready: true, initial: null, save })),
+}));
 
 vi.mock('@/api/recordFileOpen', () => ({ recordFileOpen: vi.fn(async () => {}) }));
 
@@ -30,6 +36,7 @@ const props = {
 };
 
 afterEach(() => {
+  vi.mocked(useViewerProgress).mockReturnValue({ ready: true, initial: null, save });
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -101,6 +108,7 @@ it('turns comic pages by keyboard and swipe without opening neighboring files', 
   expect(last.getAttribute('src')).toBe('blob:last');
   act(() => { last.dispatchEvent(new Event('load')); });
   expect(recordFileOpen).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledExactlyOnceWith('page', 3, 3);
   expect(view.getByRole<HTMLButtonElement>('button', { name: 'filePreview.comicNextPage' }).disabled).toBe(true);
   press('ArrowRight');
   expect(fetchComicPage).toHaveBeenCalledTimes(3);
@@ -534,4 +542,78 @@ it('retries a rejected source-quality MKV stream at a compatible resolution and 
   expect(converted.src).toContain('quality=1080&start=9');
   act(() => { converted.dispatchEvent(new Event('error')); });
   expect(await view.findByText('filePreview.mediaError')).toBeTruthy();
+});
+
+it.each(['original', 'source'] as const)('restores paused video on %s and clears the finished position', async (quality: 'original' | 'source') => {
+  const initial: FileProgress = { kind: 'video', position: 37, total: 100 };
+  vi.mocked(useViewerProgress).mockReturnValue({ ready: false, initial: null, save });
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({
+    kind: 'video', url: '/preview?path=movie.mp4',
+    profile: { kind: 'video', originalMime: quality === 'original' ? 'video/mp4' : '', duration: 100,
+      edge: 1080, revision: '1', compatible: 'remux', qualities: [720] },
+  });
+  const file = { ...props.file, name: 'movie.mp4', path: 'movie.mp4' };
+  const view = render(<FilePreview {...props} file={file} />);
+  await act(async () => {});
+  expect(view.queryByLabelText('filePreview.videoPlayer')).toBeNull();
+  vi.mocked(useViewerProgress).mockReturnValue({ ready: true, initial, save });
+  view.rerender(<FilePreview {...props} file={file} />);
+  const video = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
+  if (quality === 'source') expect(video.src).toContain('start=37');
+  Object.defineProperties(video, { duration: { value: 100 }, readyState: { value: 4 } });
+  act(() => video.dispatchEvent(new Event('loadedmetadata')));
+  expect(video.currentTime).toBe(37);
+  expect(play).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  act(() => {
+    video.currentTime = 45;
+    video.dispatchEvent(new Event('timeupdate'));
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  expect(save).toHaveBeenLastCalledWith('video', 45, 100);
+  await userEvent.click(view.getByRole('button', { name: 'filePreview.startOver' }));
+  expect(video.currentTime).toBe(0);
+  expect(play).toHaveBeenCalledOnce();
+  act(() => {
+    video.currentTime = 60;
+    video.dispatchEvent(new Event('pause'));
+    video.currentTime = 100;
+    video.dispatchEvent(new Event('ended'));
+  });
+  expect(save).toHaveBeenLastCalledWith('video', 0, 100);
+  view.unmount();
+  expect(save).toHaveBeenLastCalledWith('video', 0, 100);
+});
+
+it('writes a playing position periodically and flushes the latest position when navigating away', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.mocked(fetchFilePreview)
+    .mockResolvedValueOnce({ kind: 'video', url: '/preview?path=movie.mp4' })
+    .mockResolvedValueOnce({ kind: 'text', text: '' });
+  const file = { ...props.file, name: 'movie.mp4', path: 'movie.mp4' };
+  const view = render(<FilePreview {...props} file={file} />);
+  const video = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
+  Object.defineProperties(video, { duration: { value: 200 }, readyState: { value: 4 } });
+  act(() => {
+    video.dispatchEvent(new Event('loadedmetadata'));
+    video.currentTime = 5;
+    video.dispatchEvent(new Event('timeupdate'));
+  });
+  expect(save).not.toHaveBeenCalled();
+  clock.mockReturnValue(110_000);
+  act(() => {
+    video.currentTime = 10;
+    video.dispatchEvent(new Event('timeupdate'));
+    video.currentTime = 12;
+    video.dispatchEvent(new Event('timeupdate'));
+  });
+  expect(save).toHaveBeenCalledExactlyOnceWith('video', 10, 200);
+  view.rerender(<FilePreview {...props} file={{ ...file, name: 'next.txt', path: 'next.txt' }} />);
+  expect(save).toHaveBeenLastCalledWith('video', 12, 200);
 });

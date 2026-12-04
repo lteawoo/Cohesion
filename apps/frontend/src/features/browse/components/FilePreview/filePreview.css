@@ -368,3 +368,16 @@
   width: min(100cqw, calc(100cqh * var(--video-aspect, 1.777778)));
   height: min(100cqh, calc(100cqw / var(--video-aspect, 1.777778)));
 }
+
+.video-start-over {
+  position: absolute;
+  z-index: 2;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  padding: 8px 16px;
+  border: 1px solid #ffffff55;
+  border-radius: 20px;
+  background: #171717d9;
+  color: white;
+  cursor: pointer;
+}

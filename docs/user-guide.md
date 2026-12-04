@@ -83,6 +83,10 @@ The reader supports standard, single-volume ZIP archives with up to 16,384 entri
 
 In the music or video player, use the timeline to seek and open playback settings to change speed. Videos with matching subtitle files in the same folder show captions automatically. For example, place `Film.en.srt` or `Film (한글).smi` beside `Film.mp4`. To use a differently named file, open **CC → Other subtitles in this folder** and choose the subtitle. You can switch languages in a multilingual SAMI file or turn subtitles off for the current video. Manual video resolution selection requires FFmpeg and ffprobe on the server.
 
+When you reopen a video, it starts paused at the position you last watched. Press play to continue or choose the start-over control to return to the beginning. Watching to the end clears the saved position. PDFs and CBZ comics reopen on your last page.
+
+Your place follows your account across devices. In folders, search results, Home and Favorites, album view shows a thin progress line and list view shows the video time or page. Files you have never started have no progress indicator.
+
 ## Connect a file client
 
 Use the same host and HTTP port as the web interface for WebDAV, with `/dav` appended to the URL. For FTP or SFTP, enable the protocol on the server and connect to its configured port. Browser and client writes count toward the same space quota. Files deleted through these protocols can be restored from the web trash.
