@@ -37,6 +37,8 @@ The worker uses the following sources for file covers.
 | EPUB, CBZ | The EPUB's designated raster cover, or the first image page in CBZ sorted by name and number. |
 | JPEG, PNG, GIF, WebP, BMP, TIFF | A scaled image. |
 
+For Korean PDFs without embedded fonts, the server uses Malgun Gothic on Windows, an Apple Korean font on macOS, or a supported Noto CJK or Nanum Gothic installation on Linux. Missing glyphs can occur if the server lacks a suitable font.
+
 Pages and album covers retain their proportions in the grid. Files without a supported cover keep their icon until the file changes. Plain text, source code, general archives and legacy Office documents also use file icons. A grid cover can be available even when the full document format has no dedicated viewer.
 
 Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Each row shows the current file or folder. When a batch finishes, its result stays in recent activity for up to one hour. Open a partial or failed result to see up to five affected paths. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab. On a phone, the panel opens from the bottom. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
