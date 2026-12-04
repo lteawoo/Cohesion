@@ -62,8 +62,8 @@ func renderPDFCover(ctx context.Context, f *os.File) ([]byte, error) {
 	if info.Size() > math.MaxUint32 {
 		return nil, libraryindex.FailureTooLarge
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	pool, err := webassembly.Init(webassembly.Config{
 		Context: ctx, MaxTotal: 1,
 		RuntimeConfig: wazero.NewRuntimeConfig().WithCompilationCache(pdfCompilationCache).WithMemoryLimitPages(2048).WithCloseOnContextDone(true),
@@ -74,6 +74,10 @@ func renderPDFCover(ctx context.Context, f *os.File) ([]byte, error) {
 		return nil, pdfCoverError(ctx, err)
 	}
 	defer pool.Close()
+	// First use compiles the bundled engine. Give every document its full
+	// processing budget once that trusted, one-time compilation has finished.
+	timeout := time.AfterFunc(12*time.Second, func() { cancel(context.DeadlineExceeded) })
+	defer timeout.Stop()
 	instance, err := pool.GetInstanceWithContext(ctx)
 	if err != nil {
 		return nil, pdfCoverError(ctx, err)
@@ -115,12 +119,12 @@ func renderPDFCover(ctx context.Context, f *os.File) ([]byte, error) {
 	if err := jpeg.Encode(&out, canvas, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), ctx.Err()
+	return out.Bytes(), context.Cause(ctx)
 }
 
 func pdfCoverError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
 	}
 	if errors.Is(err, pdferrors.ErrPassword) {
 		return libraryindex.ErrNoCover
