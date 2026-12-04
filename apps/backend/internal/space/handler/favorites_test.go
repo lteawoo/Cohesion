@@ -18,12 +18,15 @@ import (
 )
 
 func TestFavoritesRoutes(t *testing.T) {
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "library.db")+"?_foreign_keys=on")
+	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		t.Fatal(err)
+	}
 	if err = database.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
