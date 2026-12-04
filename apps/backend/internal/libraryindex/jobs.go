@@ -27,13 +27,14 @@ func queue(ctx context.Context, db executor, id int64, p, version string) error 
 	now := time.Now().UnixMilli()
 	_, err := db.ExecContext(ctx, `INSERT INTO library_thumbnails(space_id,path,folder,version,state,updated,next_attempt)
  SELECT id,?,?,?,'queued',?,? FROM space WHERE id=?
- ON CONFLICT(space_id,path) DO UPDATE SET state='queued',jpeg=NULL,retry_reason=CASE WHEN state='failed' THEN failure_reason ELSE retry_reason END,failure_reason='unknown',attempts=0,next_attempt=excluded.next_attempt,
+ ON CONFLICT(space_id,path) DO UPDATE SET state='queued',priority=0,poster_revision=0,jpeg=NULL,retry_reason=CASE WHEN state='failed' THEN failure_reason ELSE retry_reason END,failure_reason='unknown',attempts=0,next_attempt=excluded.next_attempt,
  updated=excluded.updated,version=excluded.version WHERE version!=excluded.version`, p, folder, version, now, now, id)
 	return err
 }
 
 func MatchesFileVersion(info os.FileInfo, version string) bool {
-	return previewToken(fileVersion(info)) == version
+	source := fileVersion(info)
+	return previewToken(source) == version || posterToken(source, 1) == version
 }
 
 func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.FileInfo) ([]byte, string, error) {
@@ -46,6 +47,9 @@ func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.Fil
 	if errors.Is(err, sql.ErrNoRows) {
 		// Discovery runs on adds, filesystem notifications and periodic reconciliation.
 		return nil, "pending", nil
+	}
+	if len(jpeg) > 0 {
+		state = "ready"
 	}
 	return jpeg, state, err
 }
@@ -71,7 +75,7 @@ func (s *Service) next(ctx context.Context) (job, error) {
 	now := time.Now().UnixMilli()
 	err := s.db.QueryRowContext(ctx, `UPDATE library_thumbnails SET state='running',updated=?
  WHERE rowid=(SELECT t.rowid FROM library_thumbnails t JOIN library_space_state s ON s.space_id=t.space_id
- WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' AND t.next_attempt<=? ORDER BY t.next_attempt,t.updated,t.rowid LIMIT 1)
+ WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' AND t.next_attempt<=? ORDER BY t.priority DESC,t.next_attempt,t.updated,t.rowid LIMIT 1)
  RETURNING space_id,path,version,attempts`, now, now).Scan(&j.id, &j.name, &j.version, &j.attempts)
 	return j, err
 }
@@ -190,8 +194,8 @@ func (s *Service) process(ctx context.Context, j job) error {
 	if renderErr != nil || len(jpeg) == 0 {
 		return s.fail(ctx, j, renderErr)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',retry_reason=NULL,failure_reason='unknown',jpeg=?,updated=?,attempts=0,next_attempt=0
- WHERE space_id=? AND path=? AND version=? AND state='running'`, jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
+	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=?,updated=?,attempts=0,next_attempt=0
+ WHERE space_id=? AND path=? AND version=? AND state='running'`, IsVideo(j.name), jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
 	return err
 }
 
@@ -208,7 +212,7 @@ func (s *Service) fail(ctx context.Context, j job, cause error) error {
 		state = "queued"
 		due = now.Add(delays[j.attempts]).UnixMilli()
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,retry_reason=CASE WHEN ?='failed' THEN NULL ELSE retry_reason END,failure_reason=?,attempts=attempts+1,next_attempt=?,updated=?,jpeg=NULL
+	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,retry_reason=CASE WHEN ?='failed' THEN NULL ELSE retry_reason END,failure_reason=?,attempts=attempts+1,next_attempt=?,updated=?
  WHERE space_id=? AND path=? AND version=? AND state='running'`, state, state, string(reason), due, now.UnixMilli(), j.id, j.name, j.version)
 	return err
 }

@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -54,6 +56,16 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	}
 
 	input := tool.input(info.Size())
+	// The cache wrapper seeks by consuming a pipe. Only native fd input can
+	// jump into a large file without reading everything before the target.
+	if input == "fd:" {
+		if duration := posterDuration(ctx, file); duration > 0 {
+			data, err := tool.representativeFrame(ctx, file, info.Size(), duration)
+			if len(data) > 0 || err != nil && !errors.Is(err, libraryindex.FailureDecodeFailed) {
+				return data, err
+			}
+		}
+	}
 	for _, offset := range []string{"1", "0"} {
 		data, err := tool.frame(ctx, file, info.Size(), input, offset)
 		if err != nil {
@@ -63,15 +75,81 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 			return nil, err
 		}
 		if len(data) == 0 {
-			// Short clips may end before the one-second seek point.
 			continue
 		}
 		if _, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil {
-			return nil, libraryindex.FailureDecodeFailed
+			continue
 		}
 		return data, nil
 	}
 	return nil, libraryindex.FailureDecodeFailed
+}
+
+func (t posterTool) representativeFrame(ctx context.Context, file *os.File, size int64, duration float64) ([]byte, error) {
+	frameAt := func(seconds float64) ([]byte, error) {
+		return t.frame(ctx, file, size, "fd:", strconv.FormatFloat(seconds, 'f', 6, 64))
+	}
+	first, err := frameAt(duration / 10)
+	if err != nil || len(first) == 0 {
+		return nil, err
+	}
+	black, err := almostBlack(first)
+	if err != nil {
+		return nil, libraryindex.FailureDecodeFailed
+	}
+	if !black {
+		return first, nil
+	}
+	other, err := frameAt(duration / 3)
+	if ctx.Err() == context.Canceled {
+		return nil, ctx.Err()
+	}
+	if err == nil && len(other) > 0 {
+		if dark, err := almostBlack(other); err == nil && !dark {
+			return other, nil
+		}
+	}
+	return first, nil
+}
+
+func posterDuration(ctx context.Context, file *os.File) float64 {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := file.Seek(0, 0); err != nil {
+		return 0
+	}
+	args := []string{"-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"}
+	out, err := mediaCommand(ctx, "ffprobe", file, 256, append(args, inputArgs()...)...)
+	if err != nil {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
+		return 0
+	}
+	return seconds
+}
+
+// Allow a few compression artifacts while retaining small, visibly lit subjects.
+func almostBlack(data []byte) (bool, error) {
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return false, err
+	}
+	b := img.Bounds()
+	allowed := b.Dx() * b.Dy() / 200
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, blue, _ := img.At(x, y).RGBA()
+			if max(r, g, blue) > 16*257 {
+				allowed--
+				if allowed < 0 {
+					return false, nil
+				}
+			}
+		}
+	}
+	return true, nil
 }
 
 func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, spaceID int64, path string, info os.FileInfo) *web.Error {

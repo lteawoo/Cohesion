@@ -48,6 +48,7 @@ func TestMigrateThumbnailFailureReasonsPreservesPriorHistory(t *testing.T) {
 	_, err = db.Exec(`DROP TRIGGER library_activity_rendered;
  DROP INDEX library_processing_counts;
  DROP INDEX library_processing_failures;
+ ALTER TABLE library_thumbnails DROP COLUMN poster_revision;
  ALTER TABLE library_thumbnails DROP COLUMN retry_reason;
  ALTER TABLE library_thumbnails DROP COLUMN failure_reason;
  ALTER TABLE library_activity_failures DROP COLUMN reason;

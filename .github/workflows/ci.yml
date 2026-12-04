@@ -40,7 +40,8 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP/$name/bin/ffmpeg.exe","$env:RUNNER_TEMP/$name/bin/ffprobe.exe" -Destination $tools
           $env:COHESION_TEST_TOOL_ARCHIVE = $archive
           $env:COHESION_TEST_CONFIGURED_MEDIA = "1"
-          go test -count=1 -v -run '^TestWindows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)$' ./internal/space/handler
+          $env:Path = "$tools;$env:Path"
+          go test -count=1 -v -run '^Test(Windows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)|RepresentativeVideoPosters)$' ./internal/space/handler
           exit $LASTEXITCODE
 
       - name: Test background indexing and thumbnail jobs on Windows

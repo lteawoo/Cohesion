@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -149,5 +150,76 @@ func TestPosterDiagnostics(t *testing.T) {
 		if got := classifyPosterError(text); got != want {
 			t.Errorf("error %q: got %v, want %v", text, got, want)
 		}
+	}
+}
+
+func TestRepresentativeVideoPosters(t *testing.T) {
+	tool, err := thumbnailFFmpeg(t.Context())
+	if err != nil || !tool.fd {
+		t.Skip("requires FFmpeg with seekable fd support")
+	}
+	if _, err := resolveMediaTool("ffprobe"); err != nil {
+		t.Skip("requires ffprobe")
+	}
+	const scene = "drawbox=x=0:y=0:w=iw:h=ih:color=red:t=fill:enable="
+	for _, tc := range []struct {
+		name, seconds, rate, filter string
+		redCenter                   bool
+	}{
+		{"black-intro", "12", "5", scene + "'gte(t,3)'", true},
+		{"dark-concert", "12", "5", "drawbox=x=4:y=4:w=12:h=10:color=white:t=fill," + scene + "'gte(t,3)'", false},
+		{"short", "0.32", "25", scene + "'lt(t,0.12)'", true},
+		{"long-mkv", "3600", "1", scene + "'between(t,358,362)'", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), tc.name+".mkv")
+			cmd := exec.Command(tool.path, "-v", "error", "-f", "lavfi", "-i", "color=black:s=96x64:r="+tc.rate, "-t", tc.seconds, "-vf", tc.filter, "-c:v", "mpeg4", "-threads", "1", "-g", "12", p)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatal(err, string(out))
+			}
+			f, err := os.Open(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			start := time.Now()
+			data, err := RenderVideoThumbnail(t.Context(), f)
+			elapsed := time.Since(start)
+			if err != nil || elapsed > 12*time.Second {
+				t.Fatal(elapsed, err)
+			}
+			img, err := jpeg.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := img.Bounds()
+			r, g, _, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA()
+			if (r > 45000 && g < 10000) != tc.redCenter {
+				t.Fatalf("unexpected selected scene: R=%d G=%d", r, g)
+			}
+			if !tc.redCenter {
+				r, _, _, _ := img.At(b.Dx()/10, b.Dy()/8).RGBA()
+				if r < 45000 {
+					t.Fatal("lost illuminated subject in dark scene")
+				}
+			}
+			if tc.name == "black-intro" && runtime.GOOS != "windows" {
+				// Present the same FFmpeg through PATH without exposing ffprobe.
+				dir := t.TempDir()
+				if err := os.Symlink(tool.path, filepath.Join(dir, "ffmpeg")); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", dir)
+				poster, err := RenderVideoThumbnail(t.Context(), f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				black, err := almostBlack(poster)
+				if err != nil || !black {
+					t.Fatal("missing ffprobe should select the one-second intro", err)
+				}
+			}
+			t.Logf("rendered %v in %v", b, elapsed)
+		})
 	}
 }

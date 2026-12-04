@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"strings"
 )
 
@@ -20,19 +21,27 @@ func (s *Service) ReadyPreviews(ctx context.Context, spaceID int64, paths []stri
 		return ready, nil
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)-1), ",")
-	rows, err := s.db.QueryContext(ctx, "SELECT path,version FROM library_thumbnails WHERE space_id=? AND state='ready' AND path IN ("+placeholders+")", args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT path,version,poster_revision FROM library_thumbnails WHERE space_id=? AND (state='ready' OR jpeg IS NOT NULL) AND path IN ("+placeholders+")", args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var name, version string
-		if err := rows.Scan(&name, &version); err != nil {
+		var revision int
+		if err := rows.Scan(&name, &version, &revision); err != nil {
 			return nil, err
 		}
-		ready[name] = previewToken(version)
+		ready[name] = posterToken(version, revision)
 	}
 	return ready, rows.Err()
+}
+
+func posterToken(source string, revision int) string {
+	if revision == 0 {
+		return previewToken(source)
+	}
+	return previewToken(source + "\x00poster:" + strconv.Itoa(revision))
 }
 
 // The public cache token keeps filesystem device and inode identities private.
