@@ -34,7 +34,7 @@ function useComicPage(url: string | undefined) {
   return loaded?.request === url ? loaded : undefined;
 }
 
-export default function ComicReader({ preview, fileName }: { preview: ComicPreview; fileName: string }) {
+export default function ComicReader({ preview, fileName, onOpened }: { preview: ComicPreview; fileName: string; onOpened: () => void }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const root = useRef<HTMLDivElement>(null);
@@ -79,7 +79,7 @@ export default function ComicReader({ preview, fileName }: { preview: ComicPrevi
   </div>;
 
   return <div className="comic-reader" ref={root} role="group" aria-label={fileName} tabIndex={-1}>
-    <ImageViewer url={loaded?.src} status={t(`filePreview.${loaded?.status || 'loading'}`)}
+    <ImageViewer url={loaded?.src} onOpened={onOpened} status={t(`filePreview.${loaded?.status || 'loading'}`)}
       fileName={t('filePreview.comicPageLabel', { name: fileName, page })}
       navigation={navigation} onSwipe={turn} />
   </div>;

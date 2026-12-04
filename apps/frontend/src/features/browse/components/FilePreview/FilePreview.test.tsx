@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkMediaPreview, fetchComicPage, fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult } from '@/api/filePreview';
+import { recordFileOpen } from '@/api/recordFileOpen';
 import FilePreview from './FilePreview';
+
+vi.mock('@/api/recordFileOpen', () => ({ recordFileOpen: vi.fn(async () => {}) }));
 
 vi.mock('@/api/filePreview', () => ({ fetchFilePreview: vi.fn(), checkMediaPreview: vi.fn(), fetchComicPage: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -73,6 +76,9 @@ it('turns comic pages by keyboard and swipe without opening neighboring files', 
   const view = render(<FilePreview {...props} file={file} previous={props.file} next={props.file} />);
   const first = await view.findByRole('img', { name: 'filePreview.comicPageLabel' });
   expect(first.getAttribute('src')).toBe('blob:first');
+  expect(recordFileOpen).not.toHaveBeenCalled();
+  act(() => { first.dispatchEvent(new Event('load')); });
+  expect(recordFileOpen).toHaveBeenCalledExactlyOnceWith(1, file.path);
   expect(view.getByRole<HTMLButtonElement>('button', { name: 'filePreview.comicPreviousPage' }).disabled).toBe(true);
   const close = view.getByRole('button', { name: 'filePreview.close' });
   const press = (key: string, shiftKey = false) => act(() => {
@@ -91,7 +97,10 @@ it('turns comic pages by keyboard and swipe without opening neighboring files', 
   });
   expect(secondSignal.aborted).toBe(true);
   await act(async () => finishSecond(image));
-  expect((await view.findByRole('img', { name: 'filePreview.comicPageLabel' })).getAttribute('src')).toBe('blob:last');
+  const last = await view.findByRole('img', { name: 'filePreview.comicPageLabel' });
+  expect(last.getAttribute('src')).toBe('blob:last');
+  act(() => { last.dispatchEvent(new Event('load')); });
+  expect(recordFileOpen).toHaveBeenCalledOnce();
   expect(view.getByRole<HTMLButtonElement>('button', { name: 'filePreview.comicNextPage' }).disabled).toBe(true);
   press('ArrowRight');
   expect(fetchComicPage).toHaveBeenCalledTimes(3);
@@ -144,11 +153,16 @@ it('displays markup as selectable text and hides download when access is denied'
 
   const view = render(<FilePreview {...props} />);
   expect((await view.findByText(text)).tagName).toBe('PRE');
+  expect(recordFileOpen).toHaveBeenCalledExactlyOnceWith(1, props.file.path);
   expect(view.getByRole('dialog').querySelector('pre img, pre script')).toBeNull();
   view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'forbidden.txt', name: 'forbidden.txt' }} />);
   expect(await view.findByText('filePreview.forbidden')).toBeTruthy();
-
+  expect(recordFileOpen).toHaveBeenCalledOnce();
   expect(view.queryByRole('button', { name: 'folderContent.download' })).toBeNull();
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({ kind: 'text', text });
+  view.rerender(<FilePreview {...props} />);
+  await view.findByText(text);
+  expect(recordFileOpen).toHaveBeenCalledTimes(2);
   expect(props.onDownload).not.toHaveBeenCalled();
 });
 
@@ -214,6 +228,9 @@ it('shares manual playback controls between video and audio and stops old media 
   expect(video.autoplay).toBe(false);
   expect(video.playsInline).toBe(true);
   expect(video.preload).toBe('metadata');
+  expect(recordFileOpen).not.toHaveBeenCalled();
+  act(() => { video.dispatchEvent(new Event('loadeddata')); });
+  expect(recordFileOpen).toHaveBeenCalledExactlyOnceWith(1, 'portrait.mp4');
 
   view.rerender(<FilePreview {...props} file={{ ...props.file, path: 'recording.mp3', name: 'recording.mp3' }} />);
   const audio = await view.findByLabelText('filePreview.audioPlayer') as HTMLAudioElement;
@@ -223,6 +240,10 @@ it('shares manual playback controls between video and audio and stops old media 
   expect(audio.getAttribute('src')).toBe(audioUrl);
   expect(audio.controls).toBe(false);
   expect(audio.autoplay).toBe(false);
+  act(() => { audio.dispatchEvent(new Event('loadeddata')); });
+  act(() => { audio.dispatchEvent(new Event('playing')); });
+  expect(recordFileOpen).toHaveBeenNthCalledWith(2, 1, 'recording.mp3');
+  expect(recordFileOpen).toHaveBeenCalledTimes(2);
   expect(play).not.toHaveBeenCalled();
   await user.click(view.getByRole('button', { name: 'filePreview.playVideo' }));
   expect(play.mock.contexts).toEqual([audio]);
@@ -288,6 +309,7 @@ it.each(['mediaError', 'forbidden', 'missing'] as const)(
     act(() => { audio.dispatchEvent(new Event('error')); });
     expect((view.getByRole('button', { name: 'folderContent.download' }) as HTMLButtonElement).disabled).toBe(true);
     expect(await view.findByText(`filePreview.${kind}`)).toBeTruthy();
+    expect(recordFileOpen).not.toHaveBeenCalled();
     expect(audio.hasAttribute('src')).toBe(false);
     expect(checkMediaPreview).toHaveBeenCalledExactlyOnceWith(url, expect.any(AbortSignal), expect.any(Function));
 
