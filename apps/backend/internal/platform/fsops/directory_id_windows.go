@@ -17,6 +17,11 @@ func DirectoryID(dir *os.Root) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	return FileID(f)
+}
+
+// FileID identifies an opened file on its volume, including across renames.
+func FileID(f *os.File) (string, error) {
 	// FILE_ID_INFO includes the 128-bit ID needed on ReFS. Older volumes
 	// and providers can still supply the NTFS-style file index below.
 	// Windows requires FILE_ID_INFO to be aligned for its leading ULONGLONG.

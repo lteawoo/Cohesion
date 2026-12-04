@@ -5,12 +5,15 @@ import { Table, Dropdown, Button } from 'antd';
 import type { MenuProps } from 'antd';
 import { FolderFilled, MoreOutlined, EditOutlined, DeleteOutlined, CopyOutlined, DownloadOutlined, ShareAltOutlined } from '@ant-design/icons';
 import type { FileNode } from '../../types';
+import type { FileProgress } from '../../hooks/useFileProgress';
+import { FileProgressIndicator } from './FileProgressIndicator';
 import { formatDate, formatSize } from '../../constants';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { useTranslation } from 'react-i18next';
 
 interface FolderContentTableProps {
   dataSource: FileNode[];
+  progressFor?: (row: FileNode) => FileProgress | undefined;
   loading: boolean;
   selectedItems: Set<string>;
   dragOverFolder: string | null;
@@ -47,6 +50,7 @@ interface FolderContentTableProps {
 
 const FolderContentTable: React.FC<FolderContentTableProps> = ({
   dataSource,
+  progressFor,
   loading,
   selectedItems,
   dragOverFolder,
@@ -88,6 +92,7 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
       dataIndex: 'name',
       width: '100%',
       render: (_: string, record: FileNode) => {
+        const progress = progressFor?.(record);
         const favorite = favoriteAction?.(record);
         const menuItems: MenuProps['items'] = [
           {
@@ -136,10 +141,11 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
                 <div title={record.name} style={{ fontWeight: 500, color: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {renderName ? renderName(record) : record.name}
                 </div>
-                <div style={{ fontSize: 12, opacity: 0.72 }}>
-                  {renderMeta
+                <div style={{ fontSize: 12, opacity: 0.72 }} className={progress ? 'file-progress-metadata' : undefined}>
+                  <div>{renderMeta
                     ? renderMeta(record)
-                    : `${record.isDir ? '-' : formatSize(record.size)} | ${formatDate(record.modTime)}`}
+                    : `${record.isDir ? '-' : formatSize(record.size)} | ${formatDate(record.modTime)}`}</div>
+                  {progress && <FileProgressIndicator progress={progress} />}
                 </div>
               </div>
             </div>

@@ -34,9 +34,18 @@ function useComicPage(url: string | undefined) {
   return loaded?.request === url ? loaded : undefined;
 }
 
-export default function ComicReader({ preview, fileName, onOpened }: { preview: ComicPreview; fileName: string; onOpened: () => void }) {
+interface ComicReaderProps {
+  preview: ComicPreview;
+  fileName: string;
+  onOpened: () => void;
+  initialPage?: number;
+  onPageRead?: (page: number, total: number) => void;
+}
+
+export default function ComicReader({ preview, fileName, onOpened, initialPage = 1, onPageRead }: ComicReaderProps) {
   const { t } = useTranslation();
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => Math.max(1, Math.min(preview.pageCount, initialPage)));
+  const lastPage = useRef(page);
   const root = useRef<HTMLDivElement>(null);
   const { pageCount, url } = preview;
   const loaded = useComicPage(pageCount ? url + '&page=' + page : undefined);
@@ -79,7 +88,13 @@ export default function ComicReader({ preview, fileName, onOpened }: { preview: 
   </div>;
 
   return <div className="comic-reader" ref={root} role="group" aria-label={fileName} tabIndex={-1}>
-    <ImageViewer url={loaded?.src} onOpened={onOpened} status={t(`filePreview.${loaded?.status || 'loading'}`)}
+    <ImageViewer url={loaded?.src} onOpened={() => {
+      onOpened();
+      if (page !== lastPage.current) {
+        lastPage.current = page;
+        onPageRead?.(page, pageCount);
+      }
+    }} status={t(`filePreview.${loaded?.status || 'loading'}`)}
       fileName={t('filePreview.comicPageLabel', { name: fileName, page })}
       navigation={navigation} onSwipe={turn} />
   </div>;

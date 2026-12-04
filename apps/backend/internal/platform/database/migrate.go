@@ -22,6 +22,9 @@ var libraryRecentDDL string
 //go:embed queries/library_favorites.sql
 var libraryFavoritesDDL string
 
+//go:embed queries/library_progress.sql
+var libraryProgressDDL string
+
 //go:embed queries/library_jobs.sql
 var libraryJobsDDL string
 
@@ -63,7 +66,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	// Install the foreign keys after legacy migrations that replace the space table.
-	if _, err := db.ExecContext(ctx, libraryJobsDDL+"\n"+libraryRecentDDL+"\n"+libraryFavoritesDDL+"\n"+fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
+	if _, err := db.ExecContext(ctx, libraryJobsDDL+"\n"+libraryRecentDDL+"\n"+libraryFavoritesDDL+"\n"+libraryProgressDDL+"\n"+fileRequestsDDL+"\n"+downloadLinksDDL); err != nil {
 		return err
 	}
 	if err := migrateThumbnailRetries(ctx, db); err != nil {

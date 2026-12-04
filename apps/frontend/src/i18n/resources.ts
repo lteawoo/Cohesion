@@ -21,6 +21,11 @@ export const koTranslations = {
     loadError: "도구 상태를 확인할 수 없습니다.",
     ffmpeg: "FFmpeg",
   },
+  explorerProgress: {
+    playback: "재생 위치",
+    reading: "읽던 페이지",
+    pages: "{{position}} / {{total}}쪽",
+  },
   favorites: {
     title: "즐겨찾기",
     add: "즐겨찾기에 추가",
@@ -693,6 +698,7 @@ export const koTranslations = {
     error: "파일을 불러오지 못했습니다.",
     renderError: "파일을 표시하지 못했습니다.",
     toolsUnavailable: "이 서버에서는 이 파일을 재생할 수 없습니다.",
+    startOver: "처음부터 재생",
     quality: "화질",
     playerSettings: "재생 설정",
     playVideo: "재생",
@@ -1049,6 +1055,11 @@ export const enTranslations = {
     installError: "Installation failed. Check the server connection and write access to the configuration folder.",
     loadError: "Could not check the tools.",
     ffmpeg: "FFmpeg",
+  },
+  explorerProgress: {
+    playback: "Playback position",
+    reading: "Reading position",
+    pages: "Page {{position}} of {{total}}",
   },
   favorites: {
     title: "Favorites",
@@ -1722,6 +1733,7 @@ export const enTranslations = {
     error: "The file could not be loaded.",
     renderError: "The file could not be displayed.",
     toolsUnavailable: "This server can’t play this file.",
+    startOver: "Play from beginning",
     quality: "Quality",
     playerSettings: "Playback settings",
     playVideo: "Play",

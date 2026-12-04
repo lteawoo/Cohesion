@@ -47,14 +47,14 @@ func TestFavoriteSubtreeMoveAndRemoval(t *testing.T) {
 			t.Fatalf("favorites %v, want %v", got, want)
 		}
 	}
-	if err := f.MoveFavorites(ctx, 1, "봄_%", 2, "shelf", "shelf"); err != nil {
+	if err := f.MoveLibraryPaths(ctx, 1, "봄_%", 2, "shelf", "shelf"); err != nil {
 		t.Fatal(err)
 	}
 	check("1:1:봄_%2/keep", "1:2:shelf", "1:2:shelf/1.pdf", "2:1:봄A9", "2:2:shelf/1.pdf")
-	if err := f.MoveFavorites(ctx, 2, "shelf", 2, "shelf", "shelf"); err != nil {
+	if err := f.MoveLibraryPaths(ctx, 2, "shelf", 2, "shelf", "shelf"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.RemoveFavorites(ctx, 2, "shelf"); err != nil {
+	if err := f.RemoveLibraryPaths(ctx, 2, "shelf"); err != nil {
 		t.Fatal(err)
 	}
 	check("1:1:봄_%2/keep", "2:1:봄A9")

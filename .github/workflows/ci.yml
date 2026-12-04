@@ -50,9 +50,9 @@ jobs:
       - name: Test administrator password recovery on Windows
         working-directory: apps/backend
         run: go test -run '^TestResetAdministratorPassword' .
-      - name: Test file renames and favorites on Windows
+      - name: Test file renames, favorites and viewer progress on Windows
         working-directory: apps/backend
-        run: go test -run '^Test(FileRename|Favorite)' ./internal/space/handler ./internal/protocolfs
+        run: go test -run '^Test(FileRename|Favorite|FileProgress|DocumentProgress)' ./internal/space/handler ./internal/protocolfs
 
       - name: Test space root validation for Windows drives
         working-directory: apps/backend

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MdMusicNote } from 'react-icons/md';
 import type { ReactNode } from 'react';
+import { useVideoProgress } from './useVideoProgress';
 import { useVideoOverlay } from './useVideoOverlay';
 import { useSubtitleClearance } from './useSubtitleClearance';
 import MediaControls from './MediaControls';
@@ -10,7 +11,7 @@ import { useVideoSubtitles } from './useVideoSubtitles';
 import type Hls from 'hls.js';
 import { getPlaybackInfo, playbackUrl } from '@/api/playback';
 import { apiFetch } from '@/api/client';
-import { NativeMediaPreview, type MediaPreviewStatus, type PlayablePreview } from './MediaPreview';
+import { NativeMediaPreview, type MediaPreviewStatus, type PlayablePreview, type PlaybackStart } from './MediaPreview';
 import './AudioPlayer.css';
 
 type Quality = 'original' | 'source' | number;
@@ -18,7 +19,6 @@ type Quality = 'original' | 'source' | number;
 function fallbackQuality(info: NonNullable<PlayablePreview['profile']>) {
   return info.qualities.find(q => q <= 1080) ?? info.qualities[0];
 }
-type Position = { seconds: number; playing: boolean };
 
 function StreamPlayer({
   url,
@@ -29,7 +29,7 @@ function StreamPlayer({
 }: {
   url: string;
   kind: 'audio' | 'video';
-  start: Position;
+  start: PlaybackStart;
   children?: ReactNode;
   onStatus: PlayablePreview['onStatus'];
 }) {
@@ -113,6 +113,8 @@ function StreamPlayer({
 }
 
 export default function QualityPlayer(props: PlayablePreview & {
+  resumeSeconds?: number;
+  onVideoProgress?: (seconds: number, duration: number) => void;
   heading?: ReactNode;
   onOpened?: () => void;
   audioTitle?: ReactNode;
@@ -128,6 +130,9 @@ export default function QualityPlayer(props: PlayablePreview & {
   const subtitles = useVideoSubtitles(video ? url : undefined);
   const container = useRef<HTMLDivElement>(null);
 
+  const initialSeconds = video ? props.resumeSeconds || 0 : 0;
+  const [showRestart, setShowRestart] = useState(initialSeconds > 0);
+  useVideoProgress(container, initialSeconds, props.onVideoProgress);
   const [info, setInfo] = useState(profile);
   const latestInfo = useRef(info);
   const pendingInfo = useRef<Promise<typeof info> | undefined>(undefined);
@@ -143,7 +148,7 @@ export default function QualityPlayer(props: PlayablePreview & {
   useSubtitleClearance(container, video && visible, subtitles.trackKey, quality);
   const [originalFailed, setOriginalFailed] = useState(false);
   const [sourceFailed, setSourceFailed] = useState(false);
-  const [start, setStart] = useState<Position>({ seconds: 0, playing: false });
+  const [start, setStart] = useState<PlaybackStart>({ seconds: initialSeconds, playing: false });
   useEffect(() => {
     if (profile || kind !== 'video') return;
     const abort = new AbortController();
@@ -158,7 +163,7 @@ export default function QualityPlayer(props: PlayablePreview & {
   }, [url, profile, kind]);
   const choose = (value: Quality) => {
     const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
-    setStart({ seconds: el?.currentTime || 0, playing: !!el && !el.paused && !el.ended });
+    setStart({ seconds: el?.currentTime || (el?.readyState ? 0 : start.seconds), playing: !!el && !el.paused && !el.ended });
     setQuality(value);
   };
   const onNativeStatus = useCallback(
@@ -168,7 +173,7 @@ export default function QualityPlayer(props: PlayablePreview & {
         return;
       }
       const el = container.current?.querySelector<HTMLMediaElement>('audio, video');
-      const position = { seconds: el?.currentTime || 0, playing: !!el && !el.paused && !el.ended };
+      const position = { seconds: el?.currentTime || (el?.readyState ? 0 : start.seconds), playing: !!el && !el.paused && !el.ended };
       // A native decoder can fail before the parallel codec probe completes.
       const recover = (current: typeof info) => {
         if (!el || !container.current?.contains(el)) return;
@@ -184,7 +189,7 @@ export default function QualityPlayer(props: PlayablePreview & {
       if (!latestInfo.current && pendingInfo.current) void pendingInfo.current.then(recover);
       else recover(latestInfo.current);
     },
-    [onStatus],
+    [onStatus, start.seconds],
   );
   const onStreamStatus = useCallback((status: MediaPreviewStatus) => {
     const current = latestInfo.current;
@@ -219,23 +224,28 @@ export default function QualityPlayer(props: PlayablePreview & {
         setSettingsOpen(true);
       }}
       onLoadedData={props.onOpened}
-      onPlaying={props.onOpened}
+      onPlaying={() => { setShowRestart(false); props.onOpened?.(); }}
       onLoadedMetadata={(event) => {
         const el = event.target as HTMLMediaElement;
         el.playbackRate = speed;
         if (el instanceof HTMLVideoElement && el.videoHeight)
           container.current?.style.setProperty('--video-aspect', String(el.videoWidth / el.videoHeight));
-        if (quality !== 'original') return;
-        if (start.seconds > 0) el.currentTime = start.seconds;
-        if (start.playing) void el.play().catch(() => {});
       }}
     >
       {props.heading}
+      {showRestart && <button type="button" className="video-start-over" onClick={() => {
+        const el = container.current?.querySelector('video');
+        if (!el || el.readyState < HTMLMediaElement.HAVE_METADATA) return;
+        el.currentTime = 0;
+        setShowRestart(false);
+        void el.play().catch(() => {});
+      }}>{t('filePreview.startOver')}</button>}
       {audioIntro}
       {quality === 'original' ? (
         <NativeMediaPreview
           {...props}
           url={profile ? playbackUrl(url, profile, 'original') : url}
+          start={start}
           onStatus={onNativeStatus}
         >{subtitles.track}</NativeMediaPreview>
       ) : (

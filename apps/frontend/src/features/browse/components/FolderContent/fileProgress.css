@@ -1,0 +1,28 @@
+.file-progress-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  overflow: hidden;
+  background: #d5dee8;
+  color: #415a77;
+  pointer-events: none;
+}
+.app-theme-dark .file-progress-track {
+  background: #34485f;
+  color: #abbcd1;
+}
+.file-progress-track > :first-child {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.file-progress-accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.file-progress-detail { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.file-progress-metadata { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.file-progress-metadata > :first-child { min-width: 0; max-width: 100%; }

@@ -23,7 +23,12 @@ export type PlayablePreview = MediaFilePreview & {
   onStatus: (status: MediaPreviewStatus) => void;
 };
 
-export function NativeMediaPreview({ kind, url, onStatus, children }: PlayablePreview & { children?: ReactNode }) {
+export type PlaybackStart = { seconds: number; playing: boolean };
+
+export function NativeMediaPreview({ kind, url, onStatus, start, children }: PlayablePreview & {
+  start?: PlaybackStart;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const attachMedia = useCallback((media: HTMLMediaElement | null) => {
     if (!media) return;
@@ -34,9 +39,9 @@ export function NativeMediaPreview({ kind, url, onStatus, children }: PlayablePr
     let mediaFailed = false;
     let retrying = false;
     let suspended = false;
-    let wantsPlayback = false;
+    let wantsPlayback = start?.playing ?? false;
     let position = 0;
-    let restorePosition: number | undefined;
+    let restorePosition = start && (start.seconds > 0 || start.playing) ? start.seconds : undefined;
     let waitingAt: number | undefined;
 
     const onReady = () => {
@@ -157,7 +162,7 @@ export function NativeMediaPreview({ kind, url, onStatus, children }: PlayablePr
       media.removeAttribute('src');
       media.load();
     };
-  }, [onStatus, url]);
+  }, [onStatus, start, url]);
 
   const Player = kind === 'audio' ? 'audio' : 'video';
   return (

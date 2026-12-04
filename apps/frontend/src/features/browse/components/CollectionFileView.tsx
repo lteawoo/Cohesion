@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Button, Dropdown, Grid } from 'antd';
 import type { MenuProps } from 'antd';
@@ -8,6 +8,7 @@ import type { SearchFileResult } from '@/features/search/types';
 import { useContextMenuStore } from '@/stores/contextMenuStore';
 import { formatSize, type FavoriteAction } from '../constants';
 import { useBoxSelection } from '../hooks/useBoxSelection';
+import { useExplorerProgress } from '../hooks/useExplorerProgress';
 import { useFileSelection } from '../hooks/useFileSelection';
 import { formatSearchContext } from '../hooks/useSearchModeContent';
 import type { FileNode, ViewMode } from '../types';
@@ -57,6 +58,8 @@ export default function CollectionFileView({
     }));
     return { sections, records, nodes };
   }, [groups]);
+  const progressSource = useCallback((path: string) => records.get(path)?.item ?? null, [records]);
+  const progressFor = useExplorerProgress(nodes, progressSource, itemsRef, viewMode);
   const selected = useMemo(() => [...selectedItems].flatMap(key => {
     const record = records.get(key);
     return record ? [record.item] : [];
@@ -110,7 +113,7 @@ export default function CollectionFileView({
   const selectionActions = selected.length === 1 ? actions(selected[0]) : bulkDownload ? [bulkDownload] : [];
 
   const common = {
-    loading: false, selectedItems, itemsRef, dragOverFolder: null,
+    loading: false, selectedItems, itemsRef, dragOverFolder: null, progressFor,
     onItemClick: (event: MouseEvent<HTMLElement>, node: FileNode) => {
       const { item, index } = records.get(node.path)!;
       if (held.current) { held.current = false; return; }

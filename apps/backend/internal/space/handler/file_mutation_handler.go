@@ -71,7 +71,7 @@ func (h *Handler) handleFileRename(w http.ResponseWriter, r *http.Request, space
 	}
 
 	if absPath != newAbsPath {
-		finishMove := h.prepareFavoriteMove(r.Context(), spaceData, absPath, spaceData, newAbsPath)
+		finishMove := h.prepareLibraryMove(r.Context(), spaceData, absPath, spaceData, newAbsPath)
 		err = renameBetween(spaceTree(spaceData.SpacePath), absPath, spaceTree(spaceData.SpacePath), newAbsPath, false)
 		if err == nil {
 			finishMove(true)
