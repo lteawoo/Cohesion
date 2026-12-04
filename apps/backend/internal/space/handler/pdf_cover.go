@@ -23,12 +23,13 @@ import (
 )
 
 // Only compiled instructions are shared across PDFs. Each document receives a
-// fresh, cancellable guest with bounded linear memory and a single input file.
+// fresh, cancellable guest with bounded linear memory and an isolated source file.
 var pdfCompilationCache = wazero.NewCompilationCache()
 
 type pdfSource struct {
 	file *os.File
 	info fs.FileInfo
+	font *pdfFontFS
 }
 
 func (s pdfSource) Open(name string) (fs.File, error) {
@@ -36,6 +37,9 @@ func (s pdfSource) Open(name string) (fs.File, error) {
 		return (embed.FS{}).Open(".")
 	}
 	if name != "input.pdf" {
+		if s.font != nil {
+			return s.font.Open(name)
+		}
 		return nil, fs.ErrNotExist
 	}
 	return pdfSourceHandle{io.NewSectionReader(s.file, 0, s.info.Size()), s.info}, nil
@@ -63,7 +67,7 @@ func renderPDFCover(ctx context.Context, f *os.File) ([]byte, error) {
 	pool, err := webassembly.Init(webassembly.Config{
 		Context: ctx, MaxTotal: 1,
 		RuntimeConfig: wazero.NewRuntimeConfig().WithCompilationCache(pdfCompilationCache).WithMemoryLimitPages(2048).WithCloseOnContextDone(true),
-		FSConfig:      wazero.NewFSConfig().WithFSMount(pdfSource{f, info}, "/"),
+		FSConfig:      wazero.NewFSConfig().WithFSMount(pdfSource{f, info, installedPDFFont()}, "/"),
 		Stdout:        io.Discard, Stderr: io.Discard,
 	})
 	if err != nil {

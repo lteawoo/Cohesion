@@ -39,6 +39,37 @@ func TestPDFCover(t *testing.T) {
 			t.Fatal("right side did not contain first-page scan")
 		}
 	})
+	t.Run("Korean CID text without an embedded font", func(t *testing.T) {
+		if installedPDFFont() == nil {
+			t.Skip("host has no supported Korean fallback font")
+		}
+		f, err := os.Open(filepath.Join("testdata", "pdf-cover", "korean-cid.pdf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		data, err := renderPDFCover(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := jpeg.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The fixture has a white background with four Hangul syllables on its only line.
+		pixels := 0
+		for y := 30; y < 75; y++ {
+			for x := 8; x < 150; x++ {
+				r, _, _, _ := img.At(x, y).RGBA()
+				if r < 0x8000 {
+					pixels++
+				}
+			}
+		}
+		if pixels < 100 {
+			t.Fatalf("missing Korean text: %d dark pixels", pixels)
+		}
+	})
 	t.Run("password requires no cover", func(t *testing.T) {
 		f, err := os.Open(filepath.Join("testdata", "pdf-cover", "password.pdf"))
 		if err != nil {
