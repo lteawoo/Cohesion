@@ -151,19 +151,17 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		return err
 	}
 	defer root.Close()
-	// Restoring a space always needs a full pass: files may have changed while it was away.
-	if !paths["."] {
-		var offline bool
-		if err = s.db.QueryRowContext(ctx, "SELECT offline FROM library_space_state WHERE space_id=?", id).Scan(&offline); err != nil {
-			return err
-		}
-		if offline {
-			paths = map[string]bool{".": true}
-			activity.Scope = ""
-			s.mu.Lock()
-			s.scanActivity[id] = activity
-			s.mu.Unlock()
-		}
+	var baseline, offline bool
+	if err = s.db.QueryRowContext(ctx, `SELECT offline,EXISTS(SELECT 1 FROM library_recent_baselines WHERE space_id=?)
+ FROM library_space_state WHERE space_id=?`, id, id).Scan(&offline, &baseline); err != nil {
+		return err
+	}
+	if !paths["."] && (offline || !baseline) {
+		paths = map[string]bool{".": true}
+		activity.Scope = ""
+		s.mu.Lock()
+		s.scanActivity[id] = activity
+		s.mu.Unlock()
 	}
 	old := map[string]entry{}
 	fresh := map[string]entry{}
@@ -254,6 +252,17 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		if err != nil {
 			return err
 		}
+		if baseline && !v.dir && (!exists || prev.dir) {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO library_recent_added(space_id,path,event_time) VALUES(?,?,?)
+ ON CONFLICT(space_id,path) DO NOTHING`, id, p, now.UnixNano()); err != nil {
+				return err
+			}
+		}
+		if exists && !prev.dir && v.dir {
+			if err = forgetRecentFile(ctx, tx, id, p); err != nil {
+				return err
+			}
+		}
 		if v.version != "" {
 			err = queue(ctx, tx, id, p, v.version)
 		} else if prev.version != "" {
@@ -263,12 +272,22 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			return err
 		}
 	}
-	for p := range old {
+	for p, previous := range old {
 		changed++
+		if !previous.dir {
+			if err = forgetRecentFile(ctx, tx, id, p); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM file_search_index WHERE space_id=? AND path=?", id, p); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM library_thumbnails WHERE space_id=? AND path=?", id, p); err != nil {
+			return err
+		}
+	}
+	if !baseline {
+		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO library_recent_baselines(space_id) VALUES(?)", id); err != nil {
 			return err
 		}
 	}

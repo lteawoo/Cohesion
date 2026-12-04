@@ -168,6 +168,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/external-tools/ffmpeg/{action}", web.Handler(h.handleExternalTools))
 	mux.Handle("/api/library/processing", web.Handler(h.handleLibraryProcessing))
 	mux.Handle("/api/library/processing/{id}/failures", web.Handler(h.handleLibraryProcessing))
+	mux.Handle("/api/library/recent", web.Handler(h.handleRecentFiles))
+	mux.Handle("/api/library/recent/opened", web.Handler(h.handleRecordOpened))
 	mux.Handle("/api/library/activity", web.Handler(h.handleLibraryActivity))
 	mux.Handle("/api/search/files", web.Handler(h.handleSearchFiles))
 	mux.Handle("/api/downloads/", web.Handler(h.handleDownloadByTicket))
