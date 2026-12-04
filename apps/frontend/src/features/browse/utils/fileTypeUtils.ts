@@ -14,7 +14,7 @@ const OFFICE_WORD_EXTENSIONS = ['doc', 'docx', 'odt', 'rtf'];
 const OFFICE_EXCEL_EXTENSIONS = ['xls', 'xlsx', 'ods', 'csv'];
 const OFFICE_PPT_EXTENSIONS = ['ppt', 'pptx', 'odp'];
 const ARCHIVE_EXTENSIONS = ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'tgz'];
-const AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'opus'];
+const AUDIO_EXTENSIONS = new Set(['mp3', 'aac', 'flac', 'm4a', 'm4b', 'ogg', 'oga', 'opus', 'wav']);
 const VIDEO_EXTENSIONS = [
   'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mts', 'm2ts', 'mpg', 'mpeg', 'vob',
   'wmv', 'asf', 'flv', 'f4v', 'ogv', '3gp', '3g2', 'm2v', 'mxf',
@@ -46,6 +46,18 @@ export const getFileExtension = (filename: string): string => {
 
 export const isVideoFile = (filename: string) => VIDEO_EXTENSIONS.includes(getFileExtension(filename));
 
+const thumbnailPhotos = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff']);
+const thumbnailDocuments = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'ora', 'kra', 'epub', 'cbz']);
+
+export const hasAudioArtwork = (filename: string) => AUDIO_EXTENSIONS.has(getFileExtension(filename));
+
+export function getThumbnailKind(filename: string) {
+  const extension = getFileExtension(filename);
+  if (thumbnailPhotos.has(extension)) return 'thumb';
+  if (AUDIO_EXTENSIONS.has(extension) || thumbnailDocuments.has(extension)) return 'cover';
+  if (isVideoFile(filename)) return 'poster';
+}
+
 // 이미지 파일 여부 확인
 export const isImageFile = (filename: string): boolean => {
   const ext = getFileExtension(filename);
@@ -62,7 +74,7 @@ export const getFileCategory = (filename: string): FileCategory => {
   if (OFFICE_EXCEL_EXTENSIONS.includes(ext)) return 'excel';
   if (OFFICE_PPT_EXTENSIONS.includes(ext)) return 'ppt';
   if (ARCHIVE_EXTENSIONS.includes(ext)) return 'archive';
-  if (AUDIO_EXTENSIONS.includes(ext)) return 'audio';
+  if (AUDIO_EXTENSIONS.has(ext)) return 'audio';
   if (VIDEO_EXTENSIONS.includes(ext)) return 'video';
   if (CODE_EXTENSIONS.includes(ext)) return 'code';
   if (TEXT_EXTENSIONS.includes(ext)) return 'text';

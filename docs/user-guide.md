@@ -24,7 +24,22 @@ If your existing direct Linux install keeps its config and database under `/var/
 
 The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
 
-Cohesion indexes files and prepares image and video thumbnails on the server, including when every browser is closed. Photos and videos show their file icon until a thumbnail is ready. Opening a folder leaves the worker’s queue in its original order. Video thumbnails require FFmpeg. For seekable videos, the worker uses ffprobe to find the frame at 10% of the running time. If that frame is nearly black, it tries one third of the way through. Without a usable duration or direct seeking, it tries one second, then the start. Existing video thumbnails stay visible while the worker refreshes them after higher-priority new files.
+Cohesion indexes files and prepares thumbnails and covers on the server, including when every browser is closed. The grid shows the file icon until an image is ready. Opening a folder leaves the worker’s queue in its original order. Video thumbnails require FFmpeg. For seekable videos, the worker uses ffprobe to find the frame at 10% of the running time. If that frame is nearly black, it tries one third of the way through. Without a usable duration or direct seeking, it tries one second, then the start. Existing video thumbnails stay visible while the worker refreshes them after higher-priority new files.
+
+The worker uses the following sources for file covers.
+
+| Format | Cover shown in the grid |
+| --- | --- |
+| PDF | First page rendered by the built-in PDFium engine. Password-protected PDFs keep their icon. |
+| MP3, AAC, WAV, FLAC, M4A, M4B, OGG, OGA, Opus | Embedded album artwork. The audio player uses the same cached cover. |
+| DOCX, XLSX, PPTX | The raster thumbnail designated inside the Office package, when the authoring application saved one. |
+| ODT, ODS, ODP, ORA, KRA | The preview image saved inside the document or artwork. |
+| EPUB, CBZ | The EPUB's designated raster cover, or the first image page in CBZ sorted by name and number. |
+| JPEG, PNG, GIF, WebP, BMP, TIFF | A scaled image. |
+
+For Korean PDFs without embedded fonts, the server uses Malgun Gothic on Windows, an Apple Korean font on macOS, or a supported Noto CJK or Nanum Gothic installation on Linux. Missing glyphs can occur if the server lacks a suitable font.
+
+Pages and album covers retain their proportions in the grid. Files without a supported cover keep their icon until the file changes. Plain text, source code, general archives and legacy Office documents also use file icons. A grid cover can be available even when the full document format has no dedicated viewer.
 
 Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Each row shows the current file or folder. When a batch finishes, its result stays in recent activity for up to one hour. Open a partial or failed result to see up to five affected paths. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab. On a phone, the panel opens from the bottom. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
 

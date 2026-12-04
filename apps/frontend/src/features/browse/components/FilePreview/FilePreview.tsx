@@ -6,9 +6,10 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchFilePreview } from '@/api/filePreview';
 import type { FilePreviewResult, MediaFilePreview } from '@/api/filePreview';
-import { getFileCategory } from '../../utils/fileTypeUtils';
+import { getFileCategory, hasAudioArtwork } from '../../utils/fileTypeUtils';
 import type { FileNode } from '../../types';
 import MediaPreview from './QualityPlayer';
+import AudioArtwork from './AudioArtwork';
 import type { PlayablePreview } from './MediaPreview';
 import TextViewer from './TextViewer';
 import ImageViewer from './ImageViewer';
@@ -203,6 +204,8 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
         <MediaPreview key={fileKey} {...preview}
           heading={mediaHeading}
           audioTitle={preview.kind === 'audio' ? mediaTitle : undefined}
+          artwork={preview.kind === 'audio' && hasAudioArtwork(file.name)
+            ? <AudioArtwork file={file} spaceId={spaceId} /> : undefined}
           fileActions={<div className="video-file-actions">
             <button disabled={!previous} onClick={() => previous && onNavigate(previous.path)}>{t('filePreview.previous')}</button>
             <button disabled={!next} onClick={() => next && onNavigate(next.path)}>{t('filePreview.next')}</button>

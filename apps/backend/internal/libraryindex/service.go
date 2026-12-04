@@ -116,23 +116,38 @@ func visiblePath(rel string) bool {
 	}
 	return true
 }
-func IsPhoto(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
-		return true
-	}
-	return false
-}
 
-func CanThumbnail(name string) bool { return IsPhoto(name) || IsVideo(name) }
+type ThumbnailKind uint8
 
-func IsVideo(name string) bool {
+const (
+	NoThumbnail ThumbnailKind = iota
+	PhotoThumbnail
+	VideoThumbnail
+	PDFThumbnail
+	AudioThumbnail
+	DocumentThumbnail
+)
+
+func ThumbnailKindFor(name string) ThumbnailKind {
 	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff":
+		return PhotoThumbnail
 	case ".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg", ".vob", ".wmv", ".asf", ".flv", ".f4v", ".ogv", ".3gp", ".3g2", ".m2v", ".mxf":
-		return true
+		return VideoThumbnail
+	case ".pdf":
+		return PDFThumbnail
+	case ".mp3", ".aac", ".flac", ".m4a", ".m4b", ".ogg", ".oga", ".opus", ".wav":
+		return AudioThumbnail
+	case ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".ora", ".kra", ".epub", ".cbz":
+		return DocumentThumbnail
+	default:
+		return NoThumbnail
 	}
-	return false
 }
+
+func CanThumbnail(name string) bool { return ThumbnailKindFor(name) != NoThumbnail }
+func IsVideo(name string) bool      { return ThumbnailKindFor(name) == VideoThumbnail }
+
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	native, err := fsnotify.NewWatcher()

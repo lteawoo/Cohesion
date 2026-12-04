@@ -1,6 +1,8 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/api/client';
+import AudioArtwork from './FilePreview/AudioArtwork';
+import { getThumbnailKind } from '../utils/fileTypeUtils';
 import { FileThumbnail } from './FileThumbnail';
 import { VisibleThumbnails } from './visibleThumbnails';
 
@@ -89,4 +91,46 @@ it('discards an obsolete in-flight snapshot and aborts outstanding reads on unmo
   view.unmount();
   expect(signal?.aborted).toBe(true);
   await act(async () => finish(response({})));
+});
+
+it('displays complete portrait covers from cached previews', async () => {
+  const registry = new VisibleThumbnails();
+  const book = { ...photo, image: 'cover' as const, name: 'Guide.PDF', path: '/Guide.PDF' };
+  const view = render(<FileThumbnail registry={registry} {...book} />);
+  vi.mocked(apiFetch).mockResolvedValueOnce(response({ 'Guide.PDF': 'v1' }));
+  await act(async () => visible(true));
+  const img = view.getByAltText(book.name) as HTMLImageElement;
+  expect(img.style.objectFit).toBe('contain');
+  expect(img.src).toContain('image=thumb');
+});
+
+it('keeps audio playable without artwork and reuses a ready cover after the worker reports a change', async () => {
+  const file = { path: '/album/Track.m4a', name: 'Track.m4a', modTime: photo.modified, size: 500, isDir: false };
+  const view = render(<AudioArtwork file={file} spaceId={4} />);
+  vi.mocked(apiFetch).mockResolvedValueOnce(response({}));
+  await act(async () => visible(true));
+  expect(view.container.querySelector('img')).toBeNull();
+  expect(view.container.querySelector('svg')).toBeTruthy();
+
+  vi.mocked(apiFetch).mockResolvedValueOnce(response({ 'album/Track.m4a': 'art-v2' }));
+  await act(async () => changed(4));
+  const cover = view.container.querySelector('img')!;
+  const url = new URL(cover.src);
+  expect(url.pathname).toBe('/api/spaces/4/preview');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    image: 'thumb', path: 'album/Track.m4a', modified: photo.modified, size: '500', version: 'art-v2',
+  });
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  await act(async () => { cover.dispatchEvent(new Event('error')); });
+  expect(view.container.querySelector('svg')).toBeTruthy();
+  expect(view.container.querySelector('img')).toBeNull();
+});
+
+it('uses the poster, photo and cover endpoints only for worker-supported extensions', () => {
+  for (const ext of ['pdf','docx','xlsx','pptx','odt','ods','odp','ora','kra','epub','cbz','mp3','aac','flac','m4a','m4b','ogg','oga','opus','wav']) {
+    expect(getThumbnailKind('FILE.' + ext.toUpperCase())).toBe('cover');
+  }
+  for (const ext of ['jpeg','gif','webp','bmp','tif','tiff']) expect(getThumbnailKind('file.' + ext)).toBe('thumb');
+  expect(getThumbnailKind('file.MKV')).toBe('poster');
+  for (const ext of ['doc','xls','ppt','zip','svg','txt']) expect(getThumbnailKind('file.' + ext)).toBeUndefined();
 });

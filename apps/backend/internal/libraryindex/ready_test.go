@@ -12,7 +12,7 @@ import (
 
 func TestReadyPreviewsDoesNotScheduleOrReorderFiles(t *testing.T) {
 	f := setup(t, nil)
-	_, err := f.db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state) VALUES (1,'cover.jpg','','v1','ready'),(1,'clip.mkv','','v2','queued'),(1,'.hidden','','v3','ready')")
+	_, err := f.db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state,jpeg) VALUES (1,'cover.jpg','','v1','ready',X'01'),(1,'clip.mkv','','v2','queued',NULL),(1,'.hidden','','v3','ready',X'02')")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,5 +104,41 @@ func TestLegacyVideoPosterRefresh(t *testing.T) {
 	f.scan()
 	if data, state, err := f.Thumbnail(ctx, 1, "film.mkv", info); len(data) != 0 || state != "queued" || err != nil {
 		t.Fatal("stale data for changed source", state, err)
+	}
+}
+
+func TestAbsentCoverIsCompletedUntilSourceChanges(t *testing.T) {
+	f := setup(t, func(context.Context, *os.File) ([]byte, error) { return nil, ErrNoCover })
+	const name = "music.FLAC"
+	ctx := t.Context()
+	info := f.write(name, "no attached picture")
+	f.scan()
+	j, err := f.next(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.process(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	data, state, err := f.Thumbnail(ctx, 1, name, info)
+	if err != nil || len(data) != 0 || state != "unsupported" {
+		t.Fatal(state, err)
+	}
+	if ready, err := f.ReadyPreviews(ctx, 1, []string{name}); err != nil || len(ready) != 0 {
+		t.Fatal(ready, err)
+	}
+	if status := f.status(); status.Completed != 1 || status.Failed != 0 {
+		t.Fatal(status)
+	}
+	f.Notify(1)
+	f.scan()
+	if _, err = f.next(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	f.write(name, "changed audio file")
+	f.Notify(1)
+	f.scan()
+	if j, err = f.next(ctx); err != nil || j.name != name {
+		t.Fatal(j, err)
 	}
 }

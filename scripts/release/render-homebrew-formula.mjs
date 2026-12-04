@@ -99,6 +99,7 @@ function renderFormula({ version, tag, darwinAmd64, darwinArm64, linuxAmd64, lin
     bin.install "cohesion"
     bin.install "cohesion-updater"
     pkgshare.install "README.md"
+    pkgshare.install "PDF-RENDERER.txt" if File.exist?("PDF-RENDERER.txt")
     pkgshare.install "config/config.prod.yaml"
   end
 
