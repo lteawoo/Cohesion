@@ -12,7 +12,7 @@ import (
 
 func TestReadyPreviewsDoesNotScheduleOrReorderFiles(t *testing.T) {
 	f := setup(t, nil)
-	_, err := f.db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state) VALUES (1,'cover.jpg','','v1','ready'),(1,'clip.mkv','','v2','queued'),(1,'.hidden','','v3','ready')")
+	_, err := f.db.Exec("INSERT INTO library_thumbnails(space_id,path,folder,version,state,jpeg) VALUES (1,'cover.jpg','','v1','ready',X'01'),(1,'clip.mkv','','v2','queued',NULL),(1,'.hidden','','v3','ready',X'02')")
 	if err != nil {
 		t.Fatal(err)
 	}

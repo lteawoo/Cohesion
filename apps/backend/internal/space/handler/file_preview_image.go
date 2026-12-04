@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/disintegration/imaging"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
 	"taeu.kr/cohesion/internal/libraryindex"
@@ -21,13 +23,13 @@ import (
 // Bound simultaneous decoded rasters as well as each image's dimensions.
 var imagePreviewSlot = make(chan struct{}, 1)
 
-func imageDimensions(source *io.SectionReader) (image.Config, *web.Error) {
+func imageDimensions(source io.Reader) (image.Config, *web.Error) {
 	cfg, format, err := image.DecodeConfig(source)
 	if err != nil {
 		return image.Config{}, &web.Error{Code: 415, Message: "Cannot read image dimensions", Err: err}
 	}
 	switch format {
-	case "jpeg", "png", "gif", "webp":
+	case "jpeg", "png", "gif", "webp", "bmp", "tiff":
 	default:
 		return image.Config{}, &web.Error{Code: 415, Message: "Unsupported image format"}
 	}
@@ -63,7 +65,7 @@ func renderPreviewImage(ctx context.Context, file *os.File, info os.FileInfo, mi
 	return "image/" + strings.ToLower(format.String()), bytes.NewReader(out.Bytes()), nil
 }
 
-func scaleImage(ctx context.Context, source *io.SectionReader, edge int) (image.Image, *web.Error) {
+func scaleImage(ctx context.Context, source io.Reader, edge int) (image.Image, *web.Error) {
 	select {
 	case imagePreviewSlot <- struct{}{}:
 		defer func() { <-imagePreviewSlot }()
@@ -86,11 +88,16 @@ func RenderThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	source := io.NewSectionReader(file, 0, info.Size())
+	return renderCoverImage(ctx, io.NewSectionReader(file, 0, info.Size()))
+}
+
+func renderCoverImage(ctx context.Context, source io.ReadSeeker) ([]byte, error) {
 	if _, webErr := imageDimensions(source); webErr != nil {
 		return nil, photoDecodeError(webErr)
 	}
-	source.Seek(0, io.SeekStart)
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	scaled, webErr := scaleImage(ctx, source, 256)
 	if webErr != nil {
 		return nil, photoDecodeError(webErr)

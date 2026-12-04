@@ -16,6 +16,9 @@ type executor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+// ErrNoCover records a completed inspection with no displayable artwork.
+var ErrNoCover = errors.New("no embedded cover")
+
 // A decoding failure known to be permanent for this revision does not consume retries.
 var ErrUnsupportedThumbnail = errors.New("unsupported thumbnail")
 
@@ -50,6 +53,8 @@ func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.Fil
 	}
 	if len(jpeg) > 0 {
 		state = "ready"
+	} else if state == "ready" {
+		state = "unsupported"
 	}
 	return jpeg, state, err
 }
@@ -191,7 +196,9 @@ func (s *Service) process(ctx context.Context, j job) error {
 		return s.stale(ctx, j, dir, err)
 	}
 	again.Close()
-	if renderErr != nil || len(jpeg) == 0 {
+	if errors.Is(renderErr, ErrNoCover) {
+		jpeg = nil
+	} else if renderErr != nil || len(jpeg) == 0 {
 		return s.fail(ctx, j, renderErr)
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=?,updated=?,attempts=0,next_attempt=0
