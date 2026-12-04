@@ -18,8 +18,8 @@
 .recent-home-group .recent-home-open { display: block; grid-column: 1; text-align: start; min-width: 0;
   padding: 6px 0 1px 56px; line-height: 20px; }
 .recent-home-open::after { content: ""; position: absolute; inset: 0; }
-.recent-home-open:hover .recent-home-art .anticon { color: var(--recent-muted) !important; }
-.recent-home-name { text-decoration: underline; }
+.recent-home-art .anticon { color: var(--recent-muted) !important; }
+.recent-home-open:hover .recent-home-name, .recent-home-open:focus-visible .recent-home-name { text-decoration: underline; }
 .recent-home-art { position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
   display: grid; place-items: center; width: 40px; height: 44px; pointer-events: none; }
 .recent-home-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
