@@ -16,9 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
-
 	"taeu.kr/cohesion/internal/libraryindex"
 )
 
@@ -159,21 +156,11 @@ func ebookCoverPath(z *zip.Reader) (string, error) {
 }
 
 func comicCoverPath(z *zip.Reader) (string, error) {
-	order := collate.New(language.Und, collate.Numeric)
-	var first string
-	for _, entry := range z.File {
-		name := entry.Name
-		if !fs.ValidPath(name) || strings.Contains("/"+name, "/.") || strings.Contains("/"+name+"/", "/__MACOSX/") || libraryindex.ThumbnailKindFor(name) != libraryindex.PhotoThumbnail {
-			continue
-		}
-		if first == "" || order.CompareString(name, first) < 0 {
-			first = name
-		}
-	}
-	if first == "" {
+	pages := comicPages(z)
+	if len(pages) == 0 {
 		return "", libraryindex.ErrNoCover
 	}
-	return first, nil
+	return pages[0], nil
 }
 
 func officeCoverPath(z *zip.Reader) (string, error) {

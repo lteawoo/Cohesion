@@ -63,6 +63,10 @@ For a system-managed installation, install or update FFmpeg with the server’s 
 
 Open a file from a space or search result. Use the back arrow to return to your place in the list. Images have zoom and fit controls. PDFs have page navigation, zoom, fit, and rotation. Text files have word wrap and type size controls. For large text files, use the section arrows to read more.
 
+Open a CBZ comic to read it one page at a time. Use the page arrows, the left and right arrow keys, or swipe across a fitted page on a touch screen. Pages follow the same filename order as the grid cover, so `2.jpg` comes before `10.jpg`. The server sends the requested page and keeps the archive on the server.
+
+The reader supports standard, single-volume ZIP archives with up to 16,384 entries and a central directory of up to 2 MiB. ZIP64 and split archives are unsupported. Each page can be up to 32 MiB uncompressed and 24 megapixels. BMP and TIFF pages are served as JPEGs.
+
 In the music or video player, use the timeline to seek and open playback settings to change speed. Videos with matching subtitle files in the same folder show captions automatically. For example, place `Film.en.srt` or `Film (한글).smi` beside `Film.mp4`. To use a differently named file, open **CC → Other subtitles in this folder** and choose the subtitle. You can switch languages in a multilingual SAMI file or turn subtitles off for the current video. Manual video resolution selection requires FFmpeg and ffprobe on the server.
 
 ## Connect a file client

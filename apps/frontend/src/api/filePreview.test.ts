@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from './client';
-import { checkMediaPreview, fetchFilePreview } from './filePreview';
+import { checkMediaPreview, fetchComicPage, fetchFilePreview } from './filePreview';
 
 vi.mock('./client', () => ({ apiFetch: vi.fn() }));
 
@@ -28,6 +28,25 @@ describe('fetchFilePreview', () => {
     expect(apiFetch).toHaveBeenNthCalledWith(2, url, {
       method: 'GET', signal, cache: 'no-store', redirect: 'error',
     });
+  });
+
+  it('opens a comic through its manifest and loads only the selected revision-bound page', async () => {
+    const path = '만화/a #1.CBZ';
+    const manifest = '/api/spaces/2/preview?path=' + encodeURIComponent(path) + '&format=comic';
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ pageCount: 3, revision: 'r/&' }));
+    const preview = await fetchFilePreview(2, path, signal);
+    expect(preview).toEqual({ kind: 'comic', pageCount: 3, url: manifest + '&revision=r%2F%26' });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(apiFetch).toHaveBeenCalledWith(manifest, expect.objectContaining({ signal, method: 'GET' }));
+    if (preview.kind !== 'comic') throw new Error('expected comic');
+    vi.mocked(apiFetch).mockResolvedValueOnce(previewResponse('comic', 'image/png', 'page'));
+    expect((await fetchComicPage(preview.url + '&page=2', signal)).kind).toBe('image');
+    expect(apiFetch).toHaveBeenLastCalledWith(manifest + '&revision=r%2F%26&page=2', expect.objectContaining({ signal }));
+  });
+
+  it('detects a comic replaced after opening rather than mixing pages from different revisions', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(new Response(null, { status: 409 }));
+    expect(await fetchComicPage('/page', signal)).toEqual({ kind: 'comicChanged' });
   });
 
   it('hands a revision-bound PDF URL to the range reader', async () => {

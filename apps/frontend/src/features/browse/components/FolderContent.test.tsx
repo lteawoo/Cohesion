@@ -531,6 +531,22 @@ describe('FolderContent activation behavior', () => {
     expect(h.mockHandleBulkDownload).not.toHaveBeenCalled();
   });
 
+  it('returns to the folder after repeated mobile activation before the viewer is mounted', async () => {
+    setMobileLayout(true);
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+    const file = view.getByRole('button', { name: 'report.pdf' });
+    act(() => {
+      file.click();
+      file.click();
+      file.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(view.getByRole('dialog')).toBeTruthy();
+    await user.click(view.getByRole('button', { name: 'filePreview.close' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(file);
+  });
+
   it('navigates in the current sort order and skips folders', async () => {
     h.storeState.content = [
       ...h.contentItems,

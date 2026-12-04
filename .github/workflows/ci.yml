@@ -41,7 +41,7 @@ jobs:
           $env:COHESION_TEST_TOOL_ARCHIVE = $archive
           $env:COHESION_TEST_CONFIGURED_MEDIA = "1"
           $env:Path = "$tools;$env:Path"
-          go test -count=1 -v -run '^Test(Windows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)|RepresentativeVideoPosters|PDFCover.*|PackagedDocumentCovers|AudioAttachedArtwork|AudioCoverLimitsAndMissing|WAVEmbeddedID3AndFrontPreference)$' ./internal/space/handler
+          go test -count=1 -v -run '^Test(Windows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)|RepresentativeVideoPosters|PDFCover.*|PackagedDocumentCovers|ComicReader|AudioAttachedArtwork|AudioCoverLimitsAndMissing|WAVEmbeddedID3AndFrontPreference)$' ./internal/space/handler
           exit $LASTEXITCODE
 
       - name: Test background indexing and thumbnail jobs on Windows

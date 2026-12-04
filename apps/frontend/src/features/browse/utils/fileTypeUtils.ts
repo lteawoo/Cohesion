@@ -28,6 +28,7 @@ const TEXT_EXTENSIONS = ['txt', 'log', 'md', 'markdown'];
 
 export type FileCategory =
   | 'image'
+  | 'comic'
   | 'pdf'
   | 'word'
   | 'excel'
@@ -69,6 +70,7 @@ export const getFileCategory = (filename: string): FileCategory => {
   if (!ext) return 'default';
 
   if (IMAGE_EXTENSIONS.includes(ext)) return 'image';
+  if (ext === 'cbz') return 'comic';
   if (ext === 'pdf') return 'pdf';
   if (OFFICE_WORD_EXTENSIONS.includes(ext)) return 'word';
   if (OFFICE_EXCEL_EXTENSIONS.includes(ext)) return 'excel';
