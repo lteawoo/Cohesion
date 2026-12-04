@@ -481,6 +481,7 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to open library index")
 	}
+	library.SetFavoriteWriteLock(spaceService.LockWrites)
 	// Keep one queue owner across listener restarts. Start after createServer
 	// configures protected storage paths and join it before closing SQLite.
 	indexCtx, stopIndex := context.WithCancel(context.Background())

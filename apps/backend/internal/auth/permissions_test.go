@@ -178,6 +178,9 @@ func TestRequiredPermissionForRequest_SpaceUsageAndQuota(t *testing.T) {
 		path     string
 		expected string
 	}{
+		{"favorite list", http.MethodGet, "/api/library/favorites", PermissionFileRead},
+		{"pin favorite", http.MethodPut, "/api/library/favorites", PermissionFileRead},
+		{"unpin favorite", http.MethodDelete, "/api/library/favorites", PermissionFileRead},
 		{"recent file list", http.MethodGet, "/api/library/recent", PermissionFileRead},
 		{"record opened file", http.MethodPost, "/api/library/recent/opened", PermissionFileRead},
 		{"library activity", http.MethodGet, "/api/library/activity", PermissionFileRead},

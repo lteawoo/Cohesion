@@ -38,6 +38,8 @@ type Service struct {
 	changed  chan struct{}
 	work     chan struct{}
 
+	lockFavoriteWrites func(int64, int64) func()
+
 	// A search captures only generations already requested for its spaces.
 	// Space zero denotes a full-library pass.
 	generation uint64

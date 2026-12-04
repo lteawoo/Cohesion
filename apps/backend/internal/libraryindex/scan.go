@@ -303,10 +303,11 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
    ON CONFLICT(space_id) DO UPDATE SET dirty=0,last_indexed_at=excluded.last_indexed_at,last_error=NULL,updated_at=excluded.updated_at`, id, now, now); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err == nil {
-		signal(s.work)
+	if err = tx.Commit(); err != nil {
+		return err
 	}
-	return err
+	signal(s.work)
+	return s.reconcileFavorites(ctx, id, dir)
 }
 
 func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries map[string]entry) error {

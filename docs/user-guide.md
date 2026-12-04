@@ -26,6 +26,12 @@ Choose **Cohesion** in the header to return home. **Recently added** shows files
 
 **Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves its existing row to the top. Both tabs show only spaces you can currently read. Choose a file to open it, or its location to go to the containing folder.
 
+## Keep favorite files and folders
+
+In a space, open a file or folder's action menu and choose **Add to favorites**. On a phone, press and hold the item and open **More**. Choose **Favorites** in the sidebar or mobile navigation to open the file or enter the folder. Use the star in Favorites to remove it. Favorites are private to your account and available on your other signed-in devices.
+
+Renaming or moving an item through Cohesion updates its favorite, including entries inside a moved folder. Moving it to trash removes the favorite. The list only shows items in spaces you can read. If you move a file directly on the host, add its new location to Favorites. If an external application replaces a file at the same path between scans, the favorite continues to open that path.
+
 ## Browse a space
 
 The footer shows the current folder. If a long path runs out of room, open the ellipsis to jump to a parent folder. In grid view, file names can wrap to three lines. Selecting a file shows its name and size one line above the path. Selecting several files shows their count and combined size. When the selection includes a folder, the footer omits the size.
