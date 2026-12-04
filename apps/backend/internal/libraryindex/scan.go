@@ -123,10 +123,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 }
 
 type entry struct {
-	dir      bool
-	size     int64
-	modified time.Time
-	version  string
+	legacyPoster bool
+	dir          bool
+	size         int64
+	modified     time.Time
+	version      string
 }
 
 func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) (scanErr error) {
@@ -233,6 +234,13 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		prev, exists := old[p]
 		delete(old, p)
 		if exists && v.dir == prev.dir && v.size == prev.size && v.modified.Equal(prev.modified) && v.version == prev.version {
+			if prev.legacyPoster && IsVideo(p) {
+				_, err = tx.ExecContext(ctx, `UPDATE library_thumbnails SET state='queued',priority=-1,updated=?,next_attempt=0
+ WHERE space_id=? AND path=? AND version=? AND state='ready' AND poster_revision=0 AND jpeg IS NOT NULL`, now.UnixMilli(), id, p, v.version)
+				if err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		changed++
@@ -283,7 +291,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 }
 
 func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries map[string]entry) error {
-	query := `SELECT f.path,f.is_dir,f.size,f.mod_time,COALESCE(t.version,'') FROM file_search_index f
+	query := `SELECT f.path,f.is_dir,f.size,f.mod_time,COALESCE(t.version,''),COALESCE(t.state='ready' AND t.poster_revision=0,0) FROM file_search_index f
  LEFT JOIN library_thumbnails t ON t.space_id=f.space_id AND t.path=f.path WHERE f.space_id=?`
 	args := []any{id}
 	if rel != "." {
@@ -298,7 +306,7 @@ func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries
 	for rows.Next() {
 		var p string
 		var e entry
-		if err = rows.Scan(&p, &e.dir, &e.size, &e.modified, &e.version); err != nil {
+		if err = rows.Scan(&p, &e.dir, &e.size, &e.modified, &e.version, &e.legacyPoster); err != nil {
 			return err
 		}
 		entries[p] = e

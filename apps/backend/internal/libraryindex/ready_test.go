@@ -1,6 +1,11 @@
 package libraryindex
 
 import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -20,5 +25,84 @@ func TestReadyPreviewsDoesNotScheduleOrReorderFiles(t *testing.T) {
 	var count, priority int
 	if err := f.db.QueryRow("SELECT count(*), sum(priority) FROM library_thumbnails").Scan(&count, &priority); err != nil || count != 3 || priority != 0 {
 		t.Fatalf("rows %d, priority %d, error %v", count, priority, err)
+	}
+}
+
+func TestLegacyVideoPosterRefresh(t *testing.T) {
+	ctx := t.Context()
+	f := setup(t, func(_ context.Context, file *os.File) ([]byte, error) { return io.ReadAll(file) })
+	info := f.write("film.mkv", "replacement")
+	f.write("cover.png", "photo")
+	f.scan()
+	if _, err := f.db.Exec("UPDATE library_thumbnails SET state='ready',jpeg=X'6f6c64'"); err != nil {
+		t.Fatal(err)
+	}
+	f.Notify(1)
+	f.scan()
+	check := func(want string) {
+		t.Helper()
+		data, state, err := f.Thumbnail(ctx, 1, "film.mkv", info)
+		if err != nil || state != "ready" || string(data) != want {
+			t.Fatal(string(data), state, err)
+		}
+	}
+	token := func() string {
+		t.Helper()
+		m, err := f.ReadyPreviews(ctx, 1, []string{"film.mkv", "cover.png"})
+		if err != nil || len(m) != 2 || !MatchesFileVersion(info, m["film.mkv"]) {
+			t.Fatal(m, err)
+		}
+		return m["film.mkv"]
+	}
+	old := token()
+	check("old")
+	f.write("new.mp4", "new")
+	f.Notify(1)
+	f.scan()
+	next := func(want string) job {
+		t.Helper()
+		j, err := f.next(ctx)
+		if err != nil || j.name != want {
+			t.Fatal(j, err)
+		}
+		return j
+	}
+	if err := f.process(ctx, next("new.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	j := next("film.mkv")
+	check("old")
+	if err := f.fail(ctx, j, ErrUnsupportedThumbnail); err != nil {
+		t.Fatal(err)
+	}
+	check("old")
+	if token() != old {
+		t.Fatal("failed refresh changed visible revision")
+	}
+	if err := f.Retry(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	j = next("film.mkv")
+	if _, err := New(f.db, f.render); err != nil {
+		t.Fatal(err)
+	}
+	check("old")
+	if err := f.process(ctx, next("film.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	check("replacement")
+	if token() == old {
+		t.Fatal("missing new cache token")
+	}
+	f.Notify(1)
+	f.scan()
+	if _, err := f.next(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("unexpected repeated refresh", err)
+	}
+	info = f.write("film.mkv", "different file contents")
+	f.Notify(1)
+	f.scan()
+	if data, state, err := f.Thumbnail(ctx, 1, "film.mkv", info); len(data) != 0 || state != "queued" || err != nil {
+		t.Fatal("stale data for changed source", state, err)
 	}
 }

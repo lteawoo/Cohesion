@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS library_thumbnails (
     state TEXT NOT NULL CHECK(state IN ('queued','running','ready','failed')),
     attempts INTEGER NOT NULL DEFAULT 0,
     next_attempt INTEGER NOT NULL DEFAULT 0,
+    poster_revision INTEGER NOT NULL DEFAULT 0,
     priority INTEGER NOT NULL DEFAULT 0,
     updated INTEGER NOT NULL DEFAULT 0,
     jpeg BLOB,

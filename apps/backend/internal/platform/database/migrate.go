@@ -106,12 +106,18 @@ func installLibraryActivity(ctx context.Context, db *sql.DB) error {
 	defer tx.Rollback()
 	// A v0.20 installation can already have both tables and retained history.
 	// Keep those rows and mark their unavailable diagnostics as unknown.
-	var addJobReason, addHistoryReason, addRetryReason bool
+	var addJobReason, addHistoryReason, addRetryReason, addPosterRevision bool
 	err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='failure_reason'),
  EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures')) AND NOT EXISTS(SELECT 1 FROM pragma_table_info('library_activity_failures') WHERE name='reason'),
- NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='retry_reason')`).Scan(&addJobReason, &addHistoryReason, &addRetryReason)
+ NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='retry_reason'),
+ NOT EXISTS(SELECT 1 FROM pragma_table_info('library_thumbnails') WHERE name='poster_revision')`).Scan(&addJobReason, &addHistoryReason, &addRetryReason, &addPosterRevision)
 	if err != nil {
 		return err
+	}
+	if addPosterRevision {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_thumbnails ADD COLUMN poster_revision INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
 	}
 	if addJobReason {
 		if _, err = tx.ExecContext(ctx, "ALTER TABLE library_thumbnails ADD COLUMN failure_reason TEXT NOT NULL DEFAULT 'unknown'"); err != nil {
