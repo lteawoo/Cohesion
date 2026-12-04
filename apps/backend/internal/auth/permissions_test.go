@@ -182,6 +182,8 @@ func TestRequiredPermissionForRequest_SpaceUsageAndQuota(t *testing.T) {
 		{"pin favorite", http.MethodPut, "/api/library/favorites", PermissionFileRead},
 		{"unpin favorite", http.MethodDelete, "/api/library/favorites", PermissionFileRead},
 		{"recent file list", http.MethodGet, "/api/library/recent", PermissionFileRead},
+		{"read progress", http.MethodPost, "/api/library/progress/query", PermissionFileRead},
+		{"save progress", http.MethodPut, "/api/library/progress", PermissionFileRead},
 		{"record opened file", http.MethodPost, "/api/library/recent/opened", PermissionFileRead},
 		{"library activity", http.MethodGet, "/api/library/activity", PermissionFileRead},
 		{"server processing", http.MethodGet, "/api/library/processing", PermissionServerRead},

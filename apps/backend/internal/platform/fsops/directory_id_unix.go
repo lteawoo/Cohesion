@@ -10,7 +10,15 @@ import (
 
 // DirectoryID returns a filesystem identity for a pinned directory.
 func DirectoryID(dir *os.Root) (string, error) {
-	info, err := dir.Stat(".")
+	return statID(dir.Stat("."))
+}
+
+// FileID identifies an opened file on its volume, including across renames.
+func FileID(f *os.File) (string, error) {
+	return statID(f.Stat())
+}
+
+func statID(info os.FileInfo, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}

@@ -92,7 +92,7 @@ func TestFavoriteScanWaitsForConcurrentMove(t *testing.T) {
 		t.Fatal("worker did not reach favorite reconciliation")
 	}
 	// This uses the only database connection while the worker waits on the move.
-	err := f.MoveFavorites(ctx, 1, "source.txt", 1, "new.txt", "new.txt")
+	err := f.MoveLibraryPaths(ctx, 1, "source.txt", 1, "new.txt", "new.txt")
 	writes.Unlock()
 	if err != nil {
 		t.Fatal(err)

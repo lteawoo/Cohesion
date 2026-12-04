@@ -17,7 +17,8 @@ import (
 	spacestore "taeu.kr/cohesion/internal/space/store"
 )
 
-func TestFavoritesRoutes(t *testing.T) {
+func personalLibraryFixture(t *testing.T) (*Handler, string, *fakeSearchSpaceAccessService) {
+	t.Helper()
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -37,13 +38,6 @@ func TestFavoritesRoutes(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO users(username,password_hash,nickname) VALUES ('reader','x','Reader'),('other','x','Other')"); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Mkdir(filepath.Join(dir, "sub"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(dir, "sub", "notes.txt")
-	if err = os.WriteFile(file, []byte("hello"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	spaces := space.NewService(spacestore.NewStore(db))
 	spaces.SetInternalStorageRoots(protected)
 	access := &fakeSearchSpaceAccessService{allowedBySpace: map[int64]bool{1: true, 2: true}}
@@ -53,6 +47,19 @@ func TestFavoritesRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.SetLibraryIndex(index)
+	return h, dir, access
+}
+
+func TestFavoritesRoutes(t *testing.T) {
+	h, dir, access := personalLibraryFixture(t)
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "sub", "notes.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var err error
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	call := func(user int64, method, body string, status int) []byte {

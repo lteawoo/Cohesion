@@ -317,7 +317,7 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
 	}
 	if item != nil {
-		protocolfs.FavoritesRemoved(r.Context(), h.searchIndexer, spaceData.ID, original)
+		protocolfs.LibraryPathsRemoved(r.Context(), h.searchIndexer, spaceData.ID, original)
 		h.notifyFileChange(spaceData, absPath)
 		h.invalidateQuotaForSpaces(spaceData.ID)
 	}
@@ -338,17 +338,17 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 	return item, nil
 }
 
-func (h *Handler) prepareFavoriteMove(ctx context.Context, from *space.Space, source string, to *space.Space, destination string) func(bool) {
+func (h *Handler) prepareLibraryMove(ctx context.Context, from *space.Space, source string, to *space.Space, destination string) func(bool) {
 	sourceRel, srcErr := filepath.Rel(from.SpacePath, source)
 	destRel, dstErr := filepath.Rel(to.SpacePath, destination)
 	if srcErr != nil || dstErr != nil {
 		return func(bool) {}
 	}
-	return protocolfs.PrepareFavoriteMove(ctx, h.searchIndexer, from, filepath.ToSlash(sourceRel), to, filepath.ToSlash(destRel))
+	return protocolfs.PrepareLibraryMove(ctx, h.searchIndexer, from, filepath.ToSlash(sourceRel), to, filepath.ToSlash(destRel))
 }
 
 func (h *Handler) moveSpaceEntry(ctx context.Context, from *space.Space, source string, to *space.Space, destination string, overwrite bool) error {
-	finishMove := h.prepareFavoriteMove(ctx, from, source, to, destination)
+	finishMove := h.prepareLibraryMove(ctx, from, source, to, destination)
 	err := h.moveBetween(ctx, spaceTree(from.SpacePath), source, spaceTree(to.SpacePath), destination, overwrite)
 	if err == nil || errors.Is(err, errMoveSourceRetained) {
 		finishMove(err == nil)

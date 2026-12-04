@@ -169,6 +169,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/library/processing", web.Handler(h.handleLibraryProcessing))
 	mux.Handle("/api/library/processing/{id}/failures", web.Handler(h.handleLibraryProcessing))
 	mux.Handle("/api/library/favorites", web.Handler(h.handleFavorites))
+	mux.Handle("/api/library/progress/query", web.Handler(h.handleQueryProgress))
+	mux.Handle("/api/library/progress", web.Handler(h.handleSaveProgress))
 	mux.Handle("/api/library/recent", web.Handler(h.handleRecentFiles))
 	mux.Handle("/api/library/recent/opened", web.Handler(h.handleRecordOpened))
 	mux.Handle("/api/library/activity", web.Handler(h.handleLibraryActivity))

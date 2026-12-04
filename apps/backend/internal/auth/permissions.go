@@ -102,7 +102,10 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	if path == "/api/library/favorites" && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete) {
 		return PermissionFileRead, true
 	}
-	if path == "/api/library/recent/opened" && method == http.MethodPost {
+	if path == "/api/library/progress" && method == http.MethodPut {
+		return PermissionFileRead, true
+	}
+	if (path == "/api/library/recent/opened" || path == "/api/library/progress/query") && method == http.MethodPost {
 		return PermissionFileRead, true
 	}
 	if path == "/api/auth/me" && method == http.MethodPatch {
