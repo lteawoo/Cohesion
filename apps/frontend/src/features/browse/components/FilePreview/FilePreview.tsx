@@ -13,6 +13,7 @@ import AudioArtwork from './AudioArtwork';
 import type { PlayablePreview } from './MediaPreview';
 import TextViewer from './TextViewer';
 import ImageViewer from './ImageViewer';
+import ComicReader from './ComicReader';
 import './filePreview.css';
 
 const PdfPreview = lazy(() => import('./PdfPreview').catch(() => ({ default: PreviewRenderError })));
@@ -129,6 +130,9 @@ function FilePreviewContent({ preview, fileName, fileNameId }: { preview: Exclud
     case 'image':
       content = <ImageViewer key={preview.url} url={preview.url} fileName={fileName} />;
       break;
+    case 'comic':
+      content = <ComicReader preview={preview} fileName={fileName} />;
+      break;
     case 'pdf':
       content = <Suspense fallback={<PreviewLoading />}><PdfPreview url={preview.url} /></Suspense>;
       break;
@@ -153,7 +157,7 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
   const isMedia = preview.kind === 'video' || preview.kind === 'audio';
   const openingMedia = preview.kind === 'loading' && ['audio', 'video'].includes(getFileCategory(file.name));
   const checkingMedia = 'checking' in preview && preview.checking;
-  const canDownload = ['image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
+  const canDownload = ['comic', 'image', 'pdf', 'text', 'audio', 'video', 'unsupported', 'tooLarge', 'mediaError', 'toolsUnavailable'].includes(preview.kind);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -189,15 +193,16 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
+        if (getFileCategory(file.name) === 'comic') return;
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        const file = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
-        if (!file) return;
+        const neighbor = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
+        if (!neighbor) return;
         const target = event.target;
         if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
         if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video')) return;
         event.preventDefault();
         event.stopPropagation();
-        onNavigate(file.path);
+        onNavigate(neighbor.path);
       }}
     >
       {isMedia ? (

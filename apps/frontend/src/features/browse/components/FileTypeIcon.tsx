@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AudioOutlined,
+  BookOutlined,
   CodeOutlined,
   FileExcelOutlined,
   FileOutlined,
@@ -41,6 +42,8 @@ export const FileTypeIcon: React.FC<FileTypeIconProps> = ({ filename, size = 18 
   };
 
   switch (category) {
+    case 'comic':
+      return <BookOutlined style={style} />;
     case 'pdf':
       return <FilePdfOutlined style={style} />;
     case 'word':

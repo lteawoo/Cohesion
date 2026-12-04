@@ -10,7 +10,14 @@ type PreviewFailure = { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missin
 export type MediaFilePreview = ({ kind: 'audio' } | { kind: 'video' }) & { url: string; profile?: PlaybackInfo };
 export type MediaPreviewFailure = PreviewFailure | { kind: 'mediaError' };
 
+export interface ComicPreview {
+  kind: 'comic';
+  url: string;
+  pageCount: number;
+}
+
 export type FilePreviewResult =
+  | ComicPreview
   | { kind: 'image'; blob: Blob }
   | { kind: 'pdf'; url: string }
   | { kind: 'text'; text: string; next?: string }
@@ -77,6 +84,16 @@ export async function fetchTextPage(url: string, signal: AbortSignal) {
 
 export async function fetchFilePreview(spaceId: number, path: string, signal: AbortSignal): Promise<FilePreviewResult> {
   const url = `/api/spaces/${spaceId}/preview?path=${encodeURIComponent(path)}`;
+  if (getFileExtension(path) === 'cbz') {
+    const manifestUrl = url + '&format=comic';
+    const response = await requestPreview(manifestUrl, 'GET', signal);
+    if (!response.ok) return previewFailure(response.status);
+    const { pageCount, revision } = await response.json();
+    if (!Number.isSafeInteger(pageCount) || pageCount < 0 || typeof revision !== 'string' || !revision) {
+      return { kind: 'error' };
+    }
+    return { kind: 'comic', pageCount, url: manifestUrl + '&revision=' + encodeURIComponent(revision) };
+  }
   const metadata = await requestPreview(url, 'HEAD', signal);
   if (!metadata.ok) {
     const category = getFileCategory(path);
@@ -125,4 +142,16 @@ export async function fetchFilePreview(spaceId: number, path: string, signal: Ab
   }
   await response.body?.cancel();
   return { kind: 'error' };
+}
+
+export async function fetchComicPage(url: string, signal: AbortSignal) {
+  const response = await requestPreview(url, 'GET', signal);
+  if (response.status === 409) return { kind: 'comicChanged' } as const;
+  if (!response.ok) return previewFailure(response.status);
+  const { mime } = previewType(response);
+  if (!mime || !imageTypes.has(mime)) {
+    await response.body?.cancel();
+    return { kind: 'error' } as const;
+  }
+  return { kind: 'image', blob: await response.blob() } as const;
 }

@@ -109,6 +109,9 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	if expected := r.URL.Query().Get("revision"); expected != "" && expected != revision {
 		return &web.Error{Code: 409, Message: "File changed"}
 	}
+	if r.URL.Query().Get("format") == "comic" {
+		return serveComic(w, r, file, info, revision)
+	}
 	kind, mediaType, content, webErr := readPreview(file, info, offset)
 	if webErr != nil {
 		return webErr

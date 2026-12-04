@@ -82,3 +82,35 @@
     min-height: 48px;
   }
 }
+
+.image-viewer-tools--comic {
+  flex-wrap: wrap;
+  column-gap: 4px;
+  row-gap: 0;
+}
+
+.comic-reader {
+  min-height: 0;
+  height: 100%;
+}
+
+.comic-reader-navigation {
+  display: flex;
+  align-items: center;
+  padding-inline-end: 8px;
+  margin-inline-end: 4px;
+  border-inline-end: 1px solid var(--file-preview-border);
+}
+
+.comic-reader-position {
+  min-width: 5ch;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .image-viewer-tools--comic button { min-width: 40px; }
+  .image-viewer-tools--comic .image-viewer-zoom { min-width: 4ch; }
+  .comic-reader-navigation { margin-inline-end: 0; padding-inline-end: 4px; }
+}

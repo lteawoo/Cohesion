@@ -85,7 +85,7 @@
   overflow-wrap: anywhere;
 }
 
-.file-preview-body:is(.file-preview-body--image, .file-preview-body--pdf, .file-preview-body--text) {
+.file-preview-body:is(.file-preview-body--comic, .file-preview-body--image, .file-preview-body--pdf, .file-preview-body--text) {
   display: flex;
   flex-direction: column;
   padding: 0;

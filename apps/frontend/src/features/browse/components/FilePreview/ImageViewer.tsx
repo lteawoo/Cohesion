@@ -1,7 +1,7 @@
 import { CompressOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons';
 import { Button, Tooltip } from 'antd';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import './ImageViewer.css';
 
@@ -22,19 +22,25 @@ interface Point {
 }
 
 interface ImageViewerProps {
-  url: string;
+  url?: string;
   fileName: string;
+  navigation?: ReactNode;
+  status?: string;
+  onSwipe?: (step: number) => void;
 }
 
-export default function ImageViewer({ url, fileName }: ImageViewerProps) {
+export default function ImageViewer({ url, fileName, navigation, status, onSwipe }: ImageViewerProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const zoomCenter = useRef<Point | null>(null);
   const drag = useRef<{ pointerId: number; origin: Point } | null>(null);
   const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
-  const [image, setImage] = useState<Size>();
-  const [failed, setFailed] = useState(false);
+  const swipeStart = useRef<Point | null>(null);
+  const [loaded, setLoaded] = useState<Size & { url: string }>();
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const image = loaded?.url === url ? loaded : undefined;
+  const failed = !!url && failedUrl === url;
   const [zoom, setZoom] = useState(FIT_ZOOM);
 
   useEffect(() => {
@@ -99,8 +105,9 @@ export default function ImageViewer({ url, fileName }: ImageViewerProps) {
 
   return (
     <div className="image-viewer">
-      {!failed && (
-        <div className="image-viewer-tools">
+      {(!failed || navigation) && (
+        <div className={navigation ? "image-viewer-tools image-viewer-tools--comic" : "image-viewer-tools"}>
+          {navigation}
           <Tooltip title={zoomOutLabel} trigger={['hover', 'focus']} getPopupContainer={(node) => node.parentElement!}>
             <Button type="text" icon={<ZoomOutOutlined aria-hidden />} aria-label={zoomOutLabel}
               disabled={!image || zoom === MIN_ZOOM} onClick={() => changeZoom(zoom - ZOOM_STEP)} />
@@ -116,8 +123,23 @@ export default function ImageViewer({ url, fileName }: ImageViewerProps) {
           </Button>
         </div>
       )}
-      <div ref={stageRef} className="image-viewer-stage">
-        {failed ? <p className="file-preview-status" role="status">{t('filePreview.renderError')}</p> : (
+      <div ref={stageRef} className="image-viewer-stage"
+        style={{ touchAction: onSwipe && !canPan ? 'pan-y pinch-zoom' : undefined }}
+        onTouchStart={(event) => {
+          const touch = event.touches[0];
+          swipeStart.current = onSwipe && !canPan && event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+        }}
+        onTouchCancel={() => { swipeStart.current = null; }}
+        onTouchEnd={(event) => {
+          const start = swipeStart.current;
+          swipeStart.current = null;
+          if (!start || !onSwipe || event.touches.length) return;
+          const touch = event.changedTouches[0];
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) onSwipe(dx < 0 ? 1 : -1);
+        }}>
+        {failed || !url ? <p className="file-preview-status" role="status">{failed ? t('filePreview.renderError') : status}</p> : (
           <div ref={scrollRef} className="image-viewer-scroll" tabIndex={canPan ? 0 : undefined}
             role={canPan ? 'region' : undefined} aria-label={canPan ? fileName : undefined}
             onKeyDown={(event) => {
@@ -127,10 +149,10 @@ export default function ImageViewer({ url, fileName }: ImageViewerProps) {
               }
             }}>
             <div className="image-viewer-canvas" style={{ padding: GUTTER }}>
-              <img className={`image-viewer-image${canPan ? ' image-viewer-image--pannable' : ''}`}
+              <img key={url} className={`image-viewer-image${canPan ? ' image-viewer-image--pannable' : ''}`}
                 style={{ width: renderedWidth }} src={url} alt={fileName} draggable={false}
-                onLoad={({ currentTarget }) => setImage({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-                onError={() => setFailed(true)} onPointerDown={startDrag} onPointerMove={moveDrag}
+                onLoad={({ currentTarget }) => setLoaded({ url, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+                onError={() => setFailedUrl(url)} onPointerDown={startDrag} onPointerMove={moveDrag}
                 onLostPointerCapture={() => { drag.current = null; }} />
             </div>
           </div>
