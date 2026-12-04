@@ -31,6 +31,7 @@ export default function App() {
           />
           <Route path="/my-shares" element={<MyShares />} />
         </Route>
+        <Route path="/settings/external-tools" element={<RequireAuth><Settings /></RequireAuth>} />
         <Route
           path="/settings/processing?"
           element={<RequireAuth><Settings /></RequireAuth>}

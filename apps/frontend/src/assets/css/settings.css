@@ -447,3 +447,15 @@
 .processing-failures li + li { border-top: 1px solid var(--ant-color-border-secondary); }
 .processing-failures li > span { font-size: 12px; }
 .processing-failures .processing-controls { margin-block: 8px; }
+
+.external-tool { border-bottom: 1px solid var(--ant-color-border-secondary, #8885); }
+.external-tool-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  width: 100%; padding: 12px 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.external-tool small { display: block; font-weight: normal; opacity: .75; }
+.external-tool-detail { padding-bottom: 16px; overflow-wrap: anywhere; }
+.external-tool-detail dl > div { display: flex; justify-content: space-between; gap: 16px; margin: 8px 0; }
+.external-tool-detail dt { flex: 0 0 auto; }
+.external-tool-detail dd { margin: 0; text-align: end; min-width: 0; }

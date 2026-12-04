@@ -78,6 +78,12 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	method := r.Method
 	path := r.URL.Path
 
+	if path == "/api/external-tools" || strings.HasPrefix(path, "/api/external-tools/") {
+		if method == http.MethodGet {
+			return PermissionServerRead, true
+		}
+		return PermissionServerWrite, true
+	}
 	if path == "/api/browse/base-directories" {
 		return PermissionSpaceWrite, true
 	}

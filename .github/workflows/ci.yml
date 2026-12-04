@@ -29,15 +29,16 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $name = "ffmpeg-8.0.1-essentials_build"
-          $archive = Join-Path $env:RUNNER_TEMP "$name.7z"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
           $env:COHESION_STATE_ROOT = Join-Path $env:RUNNER_TEMP "cohesion-media-test"
           $tools = Join-Path $env:COHESION_STATE_ROOT "config/media-tools"
-          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/$name.7z" -OutFile $archive
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "a0c715acca3839bfd203e600a7775b83cfe3ff928a4eceb9ca54f2982365901c") { throw "FFmpeg archive checksum mismatch" }
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/$name.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673") { throw "FFmpeg archive checksum mismatch" }
           7z x $archive "-o$env:RUNNER_TEMP" "$name/bin/ffmpeg.exe" "$name/bin/ffprobe.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force $tools | Out-Null
           Copy-Item "$env:RUNNER_TEMP/$name/bin/ffmpeg.exe","$env:RUNNER_TEMP/$name/bin/ffprobe.exe" -Destination $tools
+          $env:COHESION_TEST_TOOL_ARCHIVE = $archive
           $env:COHESION_TEST_CONFIGURED_MEDIA = "1"
           go test -count=1 -v -run '^TestWindows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)$' ./internal/space/handler
           exit $LASTEXITCODE

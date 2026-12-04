@@ -109,6 +109,7 @@ function SpaceFailures({ space, revision, refresh }: {
       <ul>{page.items.map(item => <li key={item.path}>
         <bdi>{item.path}</bdi>
         <span>{t(`fileOperations.thumbnailFailure.${item.reason}`, { defaultValue: t('fileOperations.thumbnailFailure.unknown') })}</span>
+        {['toolMissing', 'toolIncompatible'].includes(item.reason) && <a href="/settings/external-tools#ffmpeg">{t('tools.manage')}</a>}
         {item.state !== 'failed' && <span>{t(`processing.${item.state}`)}</span>}
       </li>)}</ul>
       {!page.items.length && !cursor && <p>{t('processing.noFailures')}</p>}
@@ -140,7 +141,7 @@ function ProcessingPanel() {
     {summary && <>
       <div className="settings-row-list">
         <SettingRow left={t('processing.videoThumbnails')} right={<span>{t(summary.ffmpegAvailable ? 'processing.detected' : 'processing.missing')}</span>} />
-        {!summary.ffmpegAvailable && <Typography.Paragraph type="secondary" className="processing-hint">{t('processing.installHint')}</Typography.Paragraph>}
+        {!summary.ffmpegAvailable && <Typography.Paragraph type="secondary" className="processing-hint">{t('processing.installHint')} <a href="/settings/external-tools#ffmpeg">{t('tools.manage')}</a></Typography.Paragraph>}
       </div>
       <SettingGroup title={t('processing.spaces')}>
         {!summary.spaces.length && <p>{t('processing.noSpaces')}</p>}

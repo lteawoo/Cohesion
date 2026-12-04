@@ -294,6 +294,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	spaceHandler.SetFileRequestAccess(authService.CanReceiveFiles)
 	spaceHandler.SetDownloadLinkAccess(authService.CanShareFiles)
 	spaceHandler.SetLibraryIndex(library)
+	spaceHandler.SetToolInstallChannel(detectInstallChannel())
 	browseHandler := browseHandler.NewHandler(browseService, spaceService)
 	auditHandler := audit.NewHandler(auditService)
 	auditHandler.SetRetentionDaysProvider(func() int {

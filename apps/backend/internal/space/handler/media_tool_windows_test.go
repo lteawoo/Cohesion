@@ -67,6 +67,29 @@ func TestWindowsConfiguredFFmpegWithRegularInput(t *testing.T) {
 			t.Fatalf("%s in configured directory: %q %v", name, got, err)
 		}
 	}
+	if archivePath := os.Getenv("COHESION_TEST_TOOL_ARCHIVE"); archivePath != "" {
+		archive, err := os.Open(archivePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer archive.Close()
+		root := filepath.Join(config.ConfigDir(), "media-tools")
+		temp, err := os.CreateTemp(t.TempDir(), "package")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer temp.Close()
+		if err := publishBundle(t.Context(), root, temp, archive, bundleDigest, versionAt); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(filepath.Join(root, "active"))
+		for _, name := range []string{"ffmpeg", "ffprobe"} {
+			path, err := resolveMediaTool(name)
+			if err != nil || filepath.Dir(path) != activeBundle(root) {
+				t.Fatalf("managed %s: %q %v", name, path, err)
+			}
+		}
+	}
 	if ThumbnailToolSignature() == "" {
 		t.Fatal("missing installed tool signature")
 	}
