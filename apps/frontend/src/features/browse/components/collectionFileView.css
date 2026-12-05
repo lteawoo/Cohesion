@@ -17,5 +17,4 @@
 .collection-file-meta .collection-location { position: relative; justify-self: start; font: inherit; color: inherit;
   border: 0; padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; background: transparent; cursor: pointer; }
-.collection-grid-cell .collection-location { justify-self: center; }
 .collection-location:hover, .collection-location:focus-visible { text-decoration: underline; }

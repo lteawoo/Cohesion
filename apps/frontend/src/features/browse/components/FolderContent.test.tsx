@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
   const transferItems: Array<{ id: string; kind: 'upload' | 'archive'; name: string; status: string }> = [];
   const locationPathState = { pathname: '/browse' };
   const breakpointState = { lg: true };
-  const selectedSpace = { id: 1, name: 'Workspace', can_write_files: false };
+  const selectedSpace = { id: 1, space_name: 'Workspace', can_write_files: false };
   const contentItems = [
     {
       name: 'docs',
@@ -250,8 +250,13 @@ vi.mock('../hooks/useTrashModalManager', () => ({
 }));
 
 vi.mock('./FolderContent/FolderContentToolbar', () => ({
-  default: ({ canUpload, onSortChange }: { canUpload: boolean; onSortChange: (sort: SortConfig) => void }) => (
-    <div data-testid="toolbar" data-upload={canUpload}>
+  FolderToolbarLocation: () => null,
+  default: ({ canUpload, location, onSortChange }: {
+    canUpload: boolean;
+    location: { name: string; parentPath: string };
+    onSortChange: (sort: SortConfig) => void;
+  }) => (
+    <div data-testid="toolbar" data-upload={canUpload} data-folder={location.name} data-parent={location.parentPath}>
       <button onClick={() => onSortChange({ sortBy: 'name', sortOrder: 'descend' })}>Sort descending</button>
     </div>
   ),
@@ -416,6 +421,18 @@ describe('FolderContent activation behavior', () => {
     }
     setMobileLayout(false);
     setTouchSupport(false);
+  });
+
+  it('provides the space name at its root and the folder name with ancestors below it', () => {
+    const view = render(<FolderContent />);
+    const toolbar = view.getByTestId('toolbar');
+    expect(toolbar.getAttribute('data-folder')).toBe('Workspace');
+    expect(toolbar.getAttribute('data-parent')).toBe('');
+
+    h.storeState.selectedPath = '/docs/reference';
+    view.rerender(<FolderContent />);
+    expect(toolbar.getAttribute('data-folder')).toBe('reference');
+    expect(toolbar.getAttribute('data-parent')).toBe('Workspace / docs');
   });
 
   it('enables writes only for the selected space and removes the file picker on revocation', () => {

@@ -129,7 +129,7 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
   return (
     <Sider
       className="layout-sider"
-      width={300}
+      width={256}
       style={{
         background: token.colorBgContainer,
       }}

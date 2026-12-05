@@ -1,0 +1,52 @@
+.explorer-album-card.ant-card {
+  border-color: var(--explorer-border, var(--ant-color-border-secondary));
+  border-radius: 8px;
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 200ms, border-color 200ms;
+}
+
+@media (hover: hover) {
+  .explorer-album-card.ant-card:hover:not([data-selected], [data-drag-over]) {
+    background: var(--explorer-card-hover, var(--ant-control-item-bg-hover));
+  }
+}
+
+.explorer-album-card.ant-card[data-drag-over] {
+  background: var(--browse-dragover-bg);
+  border-color: var(--browse-selection-border-color);
+}
+
+.explorer-album-card.ant-card[data-selected] {
+  background: var(--browse-selection-bg);
+  border-color: var(--explorer-selection-border, var(--browse-selection-border-color));
+}
+
+.explorer-album-card:is(:focus-visible, :has(.collection-grid-target:focus-visible)) {
+  outline: 2px solid var(--explorer-focus, var(--ant-color-primary));
+  outline-offset: -3px;
+}
+
+.explorer-album-card .collection-grid-target:focus-visible {
+  outline: none;
+}
+
+.explorer-album-name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--explorer-text, var(--ant-color-text));
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.explorer-album-meta {
+  margin-top: 4px;
+  color: var(--explorer-text-secondary, var(--ant-color-text-secondary));
+  font-size: 12px;
+  line-height: 16px;
+}

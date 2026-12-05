@@ -752,7 +752,7 @@ export const koTranslations = {
   folderContentToolbar: {
     prevFolder: "이전 폴더",
     nextFolder: "다음 폴더",
-    upload: "업로드",
+    upload: "파일 업로드",
     tableView: "목록 보기",
     gridView: "앨범 보기",
   },
@@ -1787,7 +1787,7 @@ export const enTranslations = {
   folderContentToolbar: {
     prevFolder: "Previous folder",
     nextFolder: "Next folder",
-    upload: "Upload",
+    upload: "Upload files",
     tableView: "List view",
     gridView: "Album view",
   },
