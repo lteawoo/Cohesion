@@ -1,8 +1,10 @@
 import React from 'react';
-import { Space as AntSpace, Button } from 'antd';
+import { Button, Dropdown, Space } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   UploadOutlined,
   LinkOutlined,
+  MoreOutlined,
   ShareAltOutlined,
   LeftOutlined,
   RightOutlined,
@@ -11,8 +13,15 @@ import { ExplorerViewSwitch } from '../ExplorerViewSwitch';
 import type { ViewMode, SortConfig } from '../../types';
 import FileSortSelect from './FileSortSelect';
 import { useTranslation } from 'react-i18next';
+import './folderContentToolbar.css';
+
+interface FolderToolbarLocationProps {
+  name: string;
+  parentPath: string;
+}
 
 interface FolderContentToolbarProps {
+  location: FolderToolbarLocationProps;
   viewMode: ViewMode;
   sortConfig: SortConfig;
   canUpload: boolean;
@@ -28,7 +37,17 @@ interface FolderContentToolbarProps {
   onSortChange: (config: SortConfig) => void;
 }
 
+export function FolderToolbarLocation({ name, parentPath }: FolderToolbarLocationProps) {
+  return (
+    <div className="folder-toolbar-location">
+      {parentPath && <bdi className="folder-toolbar-parent" title={parentPath}>{parentPath}</bdi>}
+      <h1 title={name}><bdi>{name}</bdi></h1>
+    </div>
+  );
+}
+
 const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
+  location,
   viewMode,
   sortConfig,
   canUpload,
@@ -44,21 +63,18 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
   onSortChange,
 }) => {
   const { t } = useTranslation();
+  const moreItems: NonNullable<MenuProps['items']> = [];
+  if (canUpload && onFileRequest) {
+    moreItems.push({ key: 'file-request', icon: <LinkOutlined aria-hidden />, label: t('fileRequest.manage'), onClick: onFileRequest });
+  }
+  if (onManageLinks) {
+    moreItems.push({ key: 'download-links', icon: <ShareAltOutlined aria-hidden />, label: t('downloadLink.manage'), onClick: onManageLinks });
+  }
+  const moreMenu = { items: moreItems, 'data-selection-exclude': 'true' };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        justifyContent: 'flex-start',
-        alignItems: 'center',
-        height: compact ? '100%' : undefined,
-        overflowX: compact ? 'auto' : undefined,
-        overflowY: compact ? 'hidden' : undefined,
-        flexWrap: compact ? 'nowrap' : 'wrap',
-        gap: compact ? '8px' : '8px 16px',
-      }}
-    >
-      <AntSpace.Compact>
+    <div className={compact ? 'folder-toolbar folder-toolbar-compact' : 'folder-toolbar'}>
+      <Space.Compact className="folder-toolbar-history">
         <Button
           icon={<LeftOutlined />}
           onClick={onGoBack}
@@ -73,23 +89,22 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
           aria-label={t('folderContentToolbar.nextFolder')}
           title={t('folderContentToolbar.nextFolder')}
         />
-      </AntSpace.Compact>
-      <div style={{ marginLeft: 'auto', minWidth: 0 }}>
-        <AntSpace wrap={!compact}>
-          {canUpload && (
-            <Button
-              icon={<UploadOutlined />}
-              onClick={onUpload}
-              aria-label={t('folderContentToolbar.upload')}
-              title={t('folderContentToolbar.upload')}
-            />
-          )}
-          {canUpload && onFileRequest && <Button icon={<LinkOutlined />} onClick={onFileRequest} title={t('fileRequest.manage')} aria-label={t('fileRequest.manage')} />}
-          {onManageLinks && <Button icon={<ShareAltOutlined aria-hidden />} onClick={onManageLinks} title={t('downloadLink.manage')} aria-label={t('downloadLink.manage')} />}
-          <FileSortSelect value={sortConfig} onChange={onSortChange} />
-          <ExplorerViewSwitch viewMode={viewMode} onChange={onViewModeChange} />
-        </AntSpace>
+      </Space.Compact>
+      <FolderToolbarLocation {...location} />
+      <div className="folder-toolbar-controls">
+        <FileSortSelect value={sortConfig} onChange={onSortChange} />
+        <ExplorerViewSwitch viewMode={viewMode} onChange={onViewModeChange} />
+        {moreItems.length > 0 && (
+          <Dropdown menu={moreMenu} trigger={['click']} placement="bottomRight" autoFocus>
+            <Button icon={<MoreOutlined />} aria-haspopup="menu" title={t('browseMenu.more')} aria-label={t('browseMenu.more')} />
+          </Dropdown>
+        )}
       </div>
+      {canUpload && (
+        <Button className="folder-toolbar-upload" type="primary" icon={<UploadOutlined aria-hidden />} onClick={onUpload}>
+          {t('folderContentToolbar.upload')}
+        </Button>
+      )}
     </div>
   );
 };

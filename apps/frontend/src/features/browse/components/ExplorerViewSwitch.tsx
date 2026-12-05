@@ -22,7 +22,7 @@ export function ExplorerViewSwitch({ viewMode, onChange }: Props) {
             aria-label={label} title={label} aria-pressed={active} onClick={() => onChange(mode)}
             style={{
               background: active ? token.colorPrimary : token.colorBgContainer,
-              borderColor: active ? token.colorPrimary : token.colorBorder,
+              borderColor: active ? token.colorPrimary : undefined,
               color: active ? token.colorTextLightSolid : token.colorText,
             }} />
         );

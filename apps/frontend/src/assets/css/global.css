@@ -17,6 +17,12 @@
 .ant-app.app-theme-dark {
   --app-nav-selected-text: #f9f9f8;
   --browse-selection-overlay-bg: color-mix(in srgb, var(--ant-control-item-bg-active, #273647) 40%, transparent);
+  --explorer-border: #263244;
+  --explorer-card-hover: #1c2735;
+  --explorer-selection-border: #60a5fa;
+  --explorer-focus: #93c5fd;
+  --explorer-text: #e2e8f0;
+  --explorer-text-secondary: #94a3b8;
 }
 
 *, *::before, *::after {
@@ -175,6 +181,15 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
   font-size: 13px;
 }
 
+.app-theme-dark .layout-header-search-input:not(:focus-within, .ant-input-affix-wrapper-disabled) {
+  border-color: var(--explorer-border);
+}
+
+.app-theme-dark .layout-header-search-input:not(.ant-input-affix-wrapper-disabled) .ant-input::placeholder {
+  color: var(--explorer-text-secondary);
+  opacity: 1;
+}
+
 .layout-header-search-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -315,7 +330,6 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
 }
 
 .layout-sider {
-  width: 300px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -398,7 +412,7 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
 }
 
 .space-nav-section[data-active] {
-  border-color: var(--ant-color-border-secondary);
+  border-color: var(--explorer-border, var(--ant-color-border-secondary));
 }
 
 .space-nav-header {
@@ -614,6 +628,16 @@ button.space-nav-row:hover {
 
 .layout-content-scroll-hidden {
   overflow: hidden;
+}
+
+.file-explorer {
+  --file-explorer-padding-inline: 16px;
+}
+
+@media (min-width: 992px) {
+  .file-explorer {
+    --file-explorer-padding-inline: 24px;
+  }
 }
 
 .layout-sider-title {

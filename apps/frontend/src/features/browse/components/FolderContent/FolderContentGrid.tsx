@@ -10,6 +10,7 @@ import { FileThumbnail } from '../FileThumbnail';
 import { VisibleThumbnails } from '../visibleThumbnails';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { useTranslation } from 'react-i18next';
+import './folderContentGrid.css';
 
 interface FolderContentGridProps {
   dataSource: FileNode[];
@@ -88,7 +89,7 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
             display: 'grid',
             gridTemplateColumns,
             justifyContent: 'start',
-            gap: '12px',
+            gap: '16px',
           }}
         >
           {dataSource.map((item, index) => {
@@ -119,8 +120,10 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 aria-pressed={renderActions ? undefined : isSelected}
                 aria-describedby={renderActions ? undefined : progressId}
                 data-explorer-item={renderActions ? undefined : item.path}
+                data-selected={isSelected || undefined}
+                data-drag-over={dragOverFolder === item.path || undefined}
                 onKeyDown={renderActions ? undefined : activate}
-                hoverable
+                className="explorer-album-card"
                 draggable={!disableDraggable}
                 onClick={(e) => onItemClick(e, item, index)}
                 onDoubleClick={() => onItemDoubleClick(item.path)}
@@ -134,22 +137,12 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 onDragOver={disableDrop ? undefined : (e) => item.isDir && onFolderDragOver?.(e, item)}
                 onDragLeave={disableDrop ? undefined : (e) => item.isDir && onFolderDragLeave?.(e)}
                 onDrop={disableDrop ? undefined : (e) => item.isDir && onFolderDrop?.(e, item)}
-                style={{
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  backgroundColor: isSelected
-                    ? 'var(--browse-selection-bg)'
-                    : dragOverFolder === item.path
-                      ? 'var(--browse-dragover-bg)'
-                      : undefined,
-                  userSelect: 'none',
-                }}
-                styles={{ body: { padding: '12px 8px' } }}
+                styles={{ body: { padding: 12 } }}
               >
                 {renderActions && <button type="button" className="collection-grid-target"
                   data-explorer-item={item.path} aria-label={item.name} aria-pressed={isSelected} aria-describedby={progressId}
                   onKeyDown={activate} />}
-                <div style={{ marginBottom: '6px', position: 'relative', borderRadius: 6, overflow: 'hidden', pointerEvents: 'none' }}>
+                <div style={{ marginBottom: '8px', position: 'relative', borderRadius: 6, overflow: 'hidden', pointerEvents: 'none' }}>
                   {item.isDir ? (
                     <div
                       style={{
@@ -185,22 +178,12 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
                 <div
                   title={item.name}
                   data-grid-filename
-                  style={{
-                    fontSize: '12px',
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitBoxOrient: 'vertical',
-                    WebkitLineClamp: 3,
-                    lineHeight: '16px',
-                    minHeight: '48px',
-                    overflowWrap: 'anywhere',
-                    marginBottom: '4px',
-                  }}
+                  className="explorer-album-name"
                 >
                   {renderName ? renderName(item) : item.name}
                 </div>
                 {(renderMeta || !item.isDir) && (
-                  <div style={{ fontSize: '11px', color: 'var(--ant-color-text-secondary, #778da9)' }}>
+                  <div className="explorer-album-meta">
                     {renderMeta
                       ? renderMeta(item)
                       : !item.isDir

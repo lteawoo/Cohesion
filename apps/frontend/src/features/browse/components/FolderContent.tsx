@@ -27,7 +27,7 @@ import DestinationPickerModal from './DestinationPickerModal';
 import DownloadLinkManager from '@/features/downloadLinks/DownloadLinkManager';
 import { normalizeRelativePath } from '../hooks/transferOperationsShared';
 import FileRequestManager from '@/features/fileRequests/FileRequestManager';
-import FolderContentToolbar from './FolderContent/FolderContentToolbar';
+import FolderContentToolbar, { FolderToolbarLocation } from './FolderContent/FolderContentToolbar';
 import FolderContentTable from './FolderContent/FolderContentTable';
 import FolderContentGrid from './FolderContent/FolderContentGrid';
 import FilePreview from './FilePreview/FilePreview';
@@ -485,7 +485,7 @@ const FolderContent: React.FC = () => {
   const showDesktopSelectionBar = !isSearchMode && !isTouchInteraction && selectedItems.size > 0;
   const topRowHeight = isMobileLayout ? 44 : 52;
   const topRowOffset = 8;
-  const topRowSlotHeight = topRowHeight + topRowOffset;
+  const topRowSlotHeight = topRowHeight + topRowOffset + (isMobileLayout ? topRowHeight : 0);
   const moveActionIcon = <MdDriveFileMove aria-hidden size={18} />;
 
   const hasContent = sortedContent.length > 0;
@@ -852,6 +852,11 @@ const FolderContent: React.FC = () => {
     );
   }
 
+  const folderLocationSegments = [selectedSpace?.space_name, ...selectedPath.split('/').filter(Boolean)];
+  const toolbarLocation = isSearchMode
+    ? { name: t('mainLayout.search'), parentPath: '' }
+    : { name: folderLocationSegments.at(-1) ?? '', parentPath: folderLocationSegments.slice(0, -1).join(' / ') };
+
   return (
     <div
       ref={rootContainerRef}
@@ -881,7 +886,12 @@ const FolderContent: React.FC = () => {
         onChange={handleFileSelect}
       />}
 
-      <div hidden={!!previewFile} style={{ height: topRowSlotHeight }}>
+      <div hidden={!!previewFile} style={{ height: topRowSlotHeight, flexShrink: 0 }}>
+        {showMobileSelectionBar && (
+          <div style={{ height: topRowHeight, display: 'flex', alignItems: 'center' }}>
+            <FolderToolbarLocation {...toolbarLocation} />
+          </div>
+        )}
         {showMobileSelectionBar ? (
           <div
             data-selection-toolbar="true"
@@ -1062,14 +1072,15 @@ const FolderContent: React.FC = () => {
             )}
           </div>
         ) : (
-          <div style={{ height: topRowHeight }}>
+          <div style={{ height: isMobileLayout ? topRowSlotHeight : topRowHeight }}>
               <FolderContentToolbar
+                location={toolbarLocation}
                 viewMode={viewMode}
                 sortConfig={sortConfig}
                 canUpload={canWriteFiles}
                 canGoBack={canGoBack}
                 canGoForward={canGoForward}
-                compact
+                compact={isMobileLayout}
                 onGoBack={handleGoBack}
                 onGoForward={handleGoForward}
                 onUpload={handleUploadClick}

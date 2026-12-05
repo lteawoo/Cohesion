@@ -1,0 +1,89 @@
+.folder-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 100%;
+  min-width: 0;
+}
+
+.folder-toolbar-history {
+  flex: none;
+  grid-area: history;
+}
+
+.folder-toolbar-location {
+  flex: 1;
+  min-width: 0;
+  grid-area: location;
+}
+
+.folder-toolbar-location h1,
+.folder-toolbar-parent {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-toolbar-location h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.folder-toolbar-parent {
+  display: block;
+  color: var(--explorer-text-secondary, var(--ant-color-text-secondary));
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.folder-toolbar-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  grid-area: controls;
+}
+
+.folder-toolbar-controls .ant-select {
+  min-width: 0;
+}
+
+.folder-toolbar .folder-toolbar-upload {
+  flex: none;
+  grid-area: upload;
+  height: 40px;
+  padding-inline: 16px;
+  font-weight: 600;
+}
+
+.folder-toolbar-compact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    'location location upload'
+    'history controls controls';
+  gap: 8px;
+}
+
+.folder-toolbar-compact .folder-toolbar-upload {
+  padding-inline: 12px;
+}
+
+.app-theme-dark .folder-toolbar .ant-btn-variant-outlined:not([aria-pressed='true']),
+.app-theme-dark .folder-toolbar .ant-select-outlined:not(:focus-within) {
+  border-color: var(--explorer-border);
+}
+
+.app-theme-dark .folder-toolbar .folder-toolbar-upload {
+  color: #0b121a;
+  background: #60a5fa;
+  box-shadow: none;
+}
+
+.app-theme-dark .folder-toolbar .folder-toolbar-upload:hover {
+  color: #0b121a;
+  background: #93c5fd;
+}
