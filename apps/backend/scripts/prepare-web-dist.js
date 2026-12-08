@@ -1,4 +1,5 @@
 import path from 'path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'url';
 import fsExtra from 'fs-extra';
 
@@ -14,5 +15,13 @@ if (!fsExtra.existsSync(frontendDistPath)) {
 
 fsExtra.emptyDirSync(backendWebDistPath);
 fsExtra.copySync(frontendDistPath, backendWebDistPath);
+
+const assetsDir = path.join(backendWebDistPath, 'assets');
+for (const entry of fsExtra.readdirSync(assetsDir, { withFileTypes: true })) {
+  if (entry.isFile() && /\.(?:m?js|css)$/.test(entry.name)) {
+    const asset = path.join(assetsDir, entry.name);
+    fsExtra.writeFileSync(asset + '.gz', gzipSync(fsExtra.readFileSync(asset), { level: 9 }));
+  }
+}
 
 console.log(`[Build] Frontend assets copied to ${backendWebDistPath}`);

@@ -57,3 +57,40 @@ func TestSPAFallbackAndCaching(t *testing.T) {
 		})
 	}
 }
+
+func TestPrecompressedAsset(t *testing.T) {
+	const asset = "/assets/app-C_XVy27N.js"
+	handler, err := NewSPAHandler(fstest.MapFS{
+		"dist/web" + asset:         {Data: []byte("original")},
+		"dist/web" + asset + ".gz": {Data: []byte("packed")},
+	}, "dist/web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		accept, method, encoding, body, length string
+		status                                 int
+	}{
+		{"gzip", "GET", "gzip", "packed", "6", 200},
+		{"br, GZIP", "HEAD", "gzip", "", "6", 200},
+		{"", "GET", "", "original", "8", 200},
+		{"br, *;q=0.5", "GET", "gzip", "packed", "6", 200},
+		{"gzip;q=0, *;q=1", "GET", "", "original", "8", 200},
+		{"gzip;q=0.3, identity;q=1", "GET", "", "original", "8", 200},
+		{"*;q=0", "GET", "", "", "", 406},
+	} {
+		t.Run(tc.method+" "+tc.accept, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, asset, nil)
+			req.Header.Set("Accept-Encoding", tc.accept)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			h := rec.Header()
+			if rec.Code != tc.status || h.Get("Vary") != "Accept-Encoding" || h.Get("Content-Encoding") != tc.encoding {
+				t.Fatalf("status %d, headers %v", rec.Code, h)
+			}
+			if tc.status == 200 && (rec.Body.String() != tc.body || h.Get("Content-Length") != tc.length || !strings.Contains(h.Get("Content-Type"), "javascript") || !strings.Contains(h.Get("Cache-Control"), "immutable")) {
+				t.Fatalf("body %q, headers %v", rec.Body.String(), h)
+			}
+		})
+	}
+}
