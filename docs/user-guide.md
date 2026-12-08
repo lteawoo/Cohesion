@@ -26,7 +26,7 @@ Choose **Cohesion** in the header to return home. **Recently added** shows files
 
 **Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves it to the top of your history. Both tabs show only spaces you can currently read. Choose a file’s location to go to its containing folder.
 
-**Continue where you left off** appears above the tabs when you have a video, PDF, or CBZ comic in progress. Choose one of the three most recently opened items to return to the saved time or page. Videos open paused. Reaching the end removes the item from this section. Opening a finished document directly still returns to its last page.
+**Continue where you left off** appears above the tabs when you have a video, PDF, or CBZ comic in progress. Each card shows your saved time or page, a progress line, and a cover or video thumbnail when available. Choose one of the three most recently opened items to resume. Videos open paused. Reaching the end removes the item from this section. Opening a finished document directly still returns to its last page.
 
 ## Keep favorite files and folders
 
@@ -105,7 +105,7 @@ brew upgrade cohesion
 ```
 
 Homebrew installs do not support in-app self-update.
-In the app, update guidance appears in `Settings > About`.
+Open **Settings → About** to see the running version, check for updates, and open the release notes. **Last installed** shows the version and date of the last recorded successful installation. If checking for a release fails, choose **Try again**. On supported direct installs, administrators can reinstall the current version under **Installation options**.
 
 ### Direct Release Install
 

@@ -11,7 +11,8 @@ import type { FileNode } from '../../types';
 import { useExplorerPreview } from '../../hooks/useExplorerPreview';
 import { formatSearchContext } from '../../hooks/useSearchModeContent';
 import ExplorerStatusBar from '../FolderContent/ExplorerStatusBar';
-import { FileTypeIcon } from '../FileTypeIcon';
+import { FileThumbnail } from '../FileThumbnail';
+import { VisibleThumbnails } from '../visibleThumbnails';
 import { FileProgressIndicator } from '../FolderContent/FileProgressIndicator';
 import CollectionFileView from '../CollectionFileView';
 import { ExplorerViewSwitch } from '../ExplorerViewSwitch';
@@ -40,6 +41,7 @@ export default function RecentFilesHome(props: Props) {
 
 function AccountHome({ user, revisions, onDownload, onDownloadSelection, tasks, favoriteAction }: Props & { user: AuthUser }) {
   const { t, i18n } = useTranslation();
+  const [previews] = useState(() => new VisibleThumbnails());
   const { token } = theme.useToken();
   const navigate = useNavigate();
   const location = useLocation();
@@ -121,7 +123,11 @@ function AccountHome({ user, revisions, onDownload, onDownloadSelection, tasks, 
             <h2 id="continue-title">{t('recentHome.continue')}</h2>
             <div className="continue-files">{Array.from(resumeItems, ([key, file]) => (
               <button key={key} type="button" data-explorer-item={key} onClick={() => viewer.open(key)}>
-                <FileTypeIcon filename={file.name} size={24} />
+                <span aria-hidden="true" className="continue-cover">
+                  <FileThumbnail name={file.name} compact registry={previews} image={file.kind === 'video' ? 'poster' : 'cover'}
+                    spaceId={file.spaceId} path={file.path} modified={file.modTime} size={file.size} />
+                  <FileProgressIndicator album progress={file} />
+                </span>
                 <span className="continue-file-info">
                   <strong title={file.name}>{file.name}</strong>
                   <span title={formatSearchContext(file)}>{formatSearchContext(file)}</span>
