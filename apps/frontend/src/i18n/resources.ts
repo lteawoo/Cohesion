@@ -37,6 +37,8 @@ export const koTranslations = {
   },
   recentHome: {
     title: "최근 파일",
+    continue: "이어서 보기",
+    continueFailed: "이어서 볼 파일을 불러오지 못했습니다.",
     added: "최근 추가된 파일",
     opened: "최근 열어본 파일",
     today: "오늘",
@@ -1072,6 +1074,8 @@ export const enTranslations = {
   },
   recentHome: {
     title: "Recent files",
+    continue: "Continue where you left off",
+    continueFailed: "Could not load files to continue.",
     added: "Recently added",
     opened: "Recently opened",
     today: "Today",

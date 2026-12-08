@@ -31,8 +31,8 @@ func (h *Handler) handleRecentFiles(w http.ResponseWriter, r *http.Request) *web
 		return webErr
 	}
 	kind := r.URL.Query().Get("kind")
-	if kind != "added" && kind != "opened" {
-		return &web.Error{Code: http.StatusBadRequest, Message: "Expected added or opened"}
+	if kind != "added" && kind != "opened" && kind != "continue" {
+		return &web.Error{Code: http.StatusBadRequest, Message: "Expected added, opened or continue"}
 	}
 	spaces, webErr := h.readableLibrarySpaces(r.Context(), claims.Username)
 	if webErr != nil {
@@ -41,7 +41,15 @@ func (h *Handler) handleRecentFiles(w http.ResponseWriter, r *http.Request) *web
 	if h.libraryIndex == nil {
 		return &web.Error{Code: http.StatusServiceUnavailable, Message: "Library index unavailable"}
 	}
-	items, err := h.libraryIndex.Recent(r.Context(), kind, claims.UserID, librarySpaceIDs(spaces), 80)
+	ids := librarySpaceIDs(spaces)
+	if kind == "continue" {
+		items, err := h.libraryIndex.ContinueFiles(r.Context(), claims.UserID, ids)
+		if err != nil {
+			return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to read continue files", Err: err}
+		}
+		return writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	}
+	items, err := h.libraryIndex.Recent(r.Context(), kind, claims.UserID, ids, 80)
 	if err != nil {
 		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to read recent files", Err: err}
 	}

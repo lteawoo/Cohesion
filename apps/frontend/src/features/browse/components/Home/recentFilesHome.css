@@ -17,3 +17,15 @@
 @media (max-width: 700px) {
   .recent-home-tabs button { font-size: 16px; }
 }
+
+.continue-home { margin-bottom: 24px; }
+.continue-home h2 { margin: 0 0 8px; font-size: 18px; line-height: 24px; }
+.continue-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr)); gap: 8px; }
+.continue-files button { display: flex; align-items: center; gap: 16px; min-width: 0; padding: 12px 16px;
+  border: 1px solid var(--recent-rule); border-radius: 8px; background: transparent; color: inherit;
+  text-align: start; font: inherit; cursor: pointer; }
+.continue-files button:hover, .continue-files button:focus-visible { border-color: var(--recent-accent); }
+.continue-file-info { display: grid; min-width: 0; color: var(--recent-muted); font-size: 12px; }
+.continue-file-info > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.continue-file-info strong { color: var(--recent-ink); font-size: 14px; }
+.continue-error { margin-bottom: 16px; color: var(--recent-muted); }
