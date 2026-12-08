@@ -6,7 +6,7 @@ const POLL_INTERVAL = 10 * 60 * 1000;
 
 export function useUpdateCheck() {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const intervalRef = useRef<number | null>(null);
 
   const fetchUpdateInfo = useCallback(async () => {

@@ -195,6 +195,41 @@ describe('AboutSettings', () => {
     expect(view.queryByRole('button', { name: 'aboutSettings.updateNow' })).toBeNull();
   });
 
+  it('keeps a previous successful installation separate from an available update', () => {
+    h.useSelfUpdate.mockReturnValue({ status: { operation: 'update', state: 'succeeded',
+      targetVersion: 'v0.5.17', updatedAt: '2026-03-07T10:00:00Z', message: 'old success' } });
+    const view = render(<AboutSettings />);
+    expect(view.getByRole('heading', { name: 'aboutSettings.availableTitle' })).toBeTruthy();
+    expect(view.getByText('aboutSettings.lastInstall')).toBeTruthy();
+    expect(view.getByText(/v0.5.17 ·/)).toBeTruthy();
+    expect(view.queryByText('old success')).toBeNull();
+  });
+
+  it('offers retry after a failed check and ignores unrelated restart history', () => {
+    const refetch = vi.fn();
+    h.useUpdateCheck.mockReturnValue({ updateInfo: { currentVersion: 'v0.5.17', error: 'offline' }, refetch });
+    h.useSystemVersion.mockReturnValue({ versionInfo: { os: 'windows', version: '0.5.17' }, refetch: vi.fn() });
+    h.useSelfUpdate.mockReturnValue({ status: { operation: 'restart', state: 'succeeded', message: 'restarted' } });
+    const view = render(<AboutSettings />);
+    expect(view.getByRole('heading', { name: 'aboutSettings.checkFailed' })).toBeTruthy();
+    expect(view.queryByText('aboutSettings.reinstallNow')).toBeNull();
+    expect(view.queryByText('restarted')).toBeNull();
+    view.getByRole('button', { name: 'aboutSettings.retryCheck' }).click();
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps reinstall under installation options only for matching versions', async () => {
+    const startUpdate = vi.fn();
+    h.useSelfUpdate.mockReturnValue({ status: null, startUpdate });
+    h.useUpdateCheck.mockReturnValue({ updateInfo: { currentVersion: 'v0.5.17',
+      latestVersion: '0.5.17', updateAvailable: false } });
+    const view = render(<AboutSettings />);
+    expect(view.getByRole('heading', { name: 'aboutSettings.currentTitle' })).toBeTruthy();
+    view.getByText('aboutSettings.installOptions').click();
+    view.getByText('aboutSettings.reinstallNow').click();
+    await vi.waitFor(() => expect(startUpdate).toHaveBeenCalledWith(true));
+  });
+
   it('starts self-update on Linux', async () => {
     const startUpdate = vi.fn().mockResolvedValue(undefined);
     h.useSelfUpdate.mockReturnValue({

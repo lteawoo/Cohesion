@@ -148,6 +148,10 @@ it('opens a continue item outside the recent tab, keeps the viewer on completion
   const view = render(home());
   const card = await view.findByRole('button', { name: /comic.cbz/ });
   expect(view.getByText('recentHome.emptyAdded')).toBeTruthy();
+  const progress = card.querySelector('[role="progressbar"]');
+  expect(progress?.getAttribute('aria-valuenow')).toBe('4');
+  expect(progress?.getAttribute('aria-valuemax')).toBe('10');
+  expect(card.querySelector('.continue-cover')).toBeTruthy();
   await user.click(card);
   expect(view.getByRole('dialog').textContent).toContain('3 folder/comic.cbz');
   candidates = [];
