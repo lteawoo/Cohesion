@@ -26,6 +26,8 @@ Choose **Cohesion** in the header to return home. **Recently added** shows files
 
 **Recently opened** shows your own viewing history across devices signed in to the same account. Opening a file again moves it to the top of your history. Both tabs show only spaces you can currently read. Choose a file’s location to go to its containing folder.
 
+**Continue where you left off** appears above the tabs when you have a video, PDF, or CBZ comic in progress. Choose one of the three most recently opened items to return to the saved time or page. Videos open paused. Reaching the end removes the item from this section. Opening a finished document directly still returns to its last page.
+
 ## Keep favorite files and folders
 
 In a space, open a file or folder's action menu and choose **Add to favorites**. On a phone, press and hold the item and open **More**. Choose **Favorites** in the sidebar or mobile navigation to open the file or enter the folder. Choose **Remove from favorites** in the item menu to unpin it. Favorites start in the order you pinned them, newest first. Use the sort menu to order them by name, size or modification time. Favorites are private to your account and available on your other signed-in devices.

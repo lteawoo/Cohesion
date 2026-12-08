@@ -133,6 +133,7 @@ function saveProgress(account: number, file: ProgressFile, sourceRevision: strin
       body: JSON.stringify({ ...file, ...progress, revision: sourceRevision }),
     });
     if (!response.ok) throw new Error('Progress write failed');
+    window.dispatchEvent(new Event('cohesion:progress-saved'));
   }
   const request = entry.writing ? entry.writing.then(write) : write();
   entry.writing = request.then(

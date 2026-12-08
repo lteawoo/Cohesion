@@ -11,6 +11,8 @@ import type { FileNode } from '../../types';
 import { useExplorerPreview } from '../../hooks/useExplorerPreview';
 import { formatSearchContext } from '../../hooks/useSearchModeContent';
 import ExplorerStatusBar from '../FolderContent/ExplorerStatusBar';
+import { FileTypeIcon } from '../FileTypeIcon';
+import { FileProgressIndicator } from '../FolderContent/FileProgressIndicator';
 import CollectionFileView from '../CollectionFileView';
 import { ExplorerViewSwitch } from '../ExplorerViewSwitch';
 import { useExplorerViewMode } from '../../hooks/useExplorerViewMode';
@@ -57,9 +59,18 @@ function AccountHome({ user, revisions, onDownload, onDownloadSelection, tasks, 
   const { result, reload } = useRecentFiles(kind, canRead, revisions);
   const items = useMemo(() => new Map(result?.files.filter(file => spaces.some(space => space.id === file.spaceId))
     .map(file => [rowKey(file), file])), [result, spaces]);
-  const targets = useMemo(() => Array.from(items, ([path, file]) => ({ ...file, path })), [items]);
-  const viewer = useExplorerPreview(JSON.stringify(['home', user.id, kind]), targets, viewport);
-  const opened = viewer.file && items.get(viewer.file.path);
+  const scope = JSON.stringify(['home', user.id, kind]);
+  const previewPath: string | undefined = location.state?.viewer?.scope === scope ? location.state.viewer.path : undefined;
+  const continuing = useRecentFiles('continue', canRead, revisions, !!previewPath);
+  const resumeItems = useMemo(() => new Map(continuing.result?.files.filter(file => spaces.some(space => space.id === file.spaceId))
+    .map(file => ['continue:' + rowKey(file), file])), [continuing.result, spaces]);
+  const previewItems = useMemo(() => {
+    if (previewPath) return previewPath.startsWith('continue:') ? resumeItems : items;
+    return new Map([...items, ...resumeItems]);
+  }, [previewPath, items, resumeItems]);
+  const targets = useMemo(() => Array.from(previewItems, ([path, file]) => ({ ...file, path })), [previewItems]);
+  const viewer = useExplorerPreview(scope, targets, viewport);
+  const opened = viewer.file && previewItems.get(viewer.file.path);
   const openFolder = (id: number, parent: string) => {
     const space = spaces.find(item => item.id === id);
     if (!space) return;
@@ -106,6 +117,22 @@ function AccountHome({ user, revisions, onDownload, onDownloadSelection, tasks, 
     <div className="recent-home" style={css}>
       <div className="recent-home-scroll" ref={viewport} tabIndex={-1} hidden={!!opened}>
         <div className="recent-home-inner">
+          {resumeItems.size > 0 && <section className="continue-home" aria-labelledby="continue-title">
+            <h2 id="continue-title">{t('recentHome.continue')}</h2>
+            <div className="continue-files">{Array.from(resumeItems, ([key, file]) => (
+              <button key={key} type="button" data-explorer-item={key} onClick={() => viewer.open(key)}>
+                <FileTypeIcon filename={file.name} size={24} />
+                <span className="continue-file-info">
+                  <strong title={file.name}>{file.name}</strong>
+                  <span title={formatSearchContext(file)}>{formatSearchContext(file)}</span>
+                  <FileProgressIndicator progress={file} />
+                </span>
+              </button>
+            ))}</div>
+          </section>}
+          {continuing.result?.failed && <div className="continue-error">
+            {t('recentHome.continueFailed')} <Button size="small" onClick={continuing.reload}>{t('folderContent.retry')}</Button>
+          </div>}
           <div className="recent-home-header">
             <div className="recent-home-tabs" role="tablist" aria-label={t('recentHome.title')}>
               {kinds.map((tab, index) => <button type="button" role="tab" key={tab} id={'tab-' + tab}

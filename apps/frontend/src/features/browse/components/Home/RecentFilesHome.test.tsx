@@ -37,7 +37,9 @@ beforeEach(() => {
 
 it('opens matching paths from different spaces, restores focus and scroll, and opens the containing folder separately', async () => {
   const user = userEvent.setup();
-  vi.mocked(apiFetch).mockResolvedValue({ ok: true, json: async () => ({ items: [file('notes.txt'), file('notes.txt', 3)] }) } as Response);
+  vi.mocked(apiFetch).mockImplementation(async (path: RequestInfo | URL) => Response.json({
+    items: String(path).endsWith('added') ? [file('notes.txt'), file('notes.txt', 3)] : [],
+  }));
   const view = render(home());
   const [, south] = await view.findAllByRole('button', { name: 'notes.txt' });
   const scroll = south.closest('.recent-home-scroll')!;
@@ -116,7 +118,7 @@ it('keeps recent event days and times in album and table views with an independe
   yesterday.setDate(yesterday.getDate() - 1);
   const past = { ...file('older.txt'), eventTime: yesterday.toISOString() };
   vi.mocked(apiFetch).mockImplementation(async (path: RequestInfo | URL) => Response.json({
-    items: String(path).endsWith('opened') ? [past] : [today, past],
+    items: String(path).endsWith('opened') ? [past] : String(path).endsWith('added') ? [today, past] : [],
   }));
   const view = render(home());
   const card = await view.findByRole('button', { name: today.name });
@@ -134,4 +136,24 @@ it('keeps recent event days and times in album and table views with an independe
   await view.findByText(past.name);
   expect(view.queryByTestId('selection-info')).toBeNull();
   expect(panel.querySelectorAll('table')).toHaveLength(1);
+});
+
+it('opens a continue item outside the recent tab, keeps the viewer on completion, and refreshes on return', async () => {
+  const user = userEvent.setup();
+  const book = { ...file('comic.cbz', 3), kind: 'page', position: 4, total: 10 };
+  let candidates = [book];
+  vi.mocked(apiFetch).mockImplementation(async (path: RequestInfo | URL) => Response.json({
+    items: String(path).endsWith('continue') ? candidates : [],
+  }));
+  const view = render(home());
+  const card = await view.findByRole('button', { name: /comic.cbz/ });
+  expect(view.getByText('recentHome.emptyAdded')).toBeTruthy();
+  await user.click(card);
+  expect(view.getByRole('dialog').textContent).toContain('3 folder/comic.cbz');
+  candidates = [];
+  await act(async () => { window.dispatchEvent(new Event('cohesion:progress-saved')); });
+  expect(view.getByRole('dialog')).toBeTruthy();
+  await user.click(view.getByText('Close'));
+  expect(view.queryByRole('heading', { name: 'recentHome.continue' })).toBeNull();
+  expect(view.getByRole('tab', { name: 'recentHome.added' }).getAttribute('aria-selected')).toBe('true');
 });
