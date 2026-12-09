@@ -536,12 +536,48 @@ it('retries a rejected source-quality MKV stream at a compatible resolution and 
   const view = render(<FilePreview {...props} />);
   const source = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
   expect(source.src).toContain('quality=source');
+  expect(view.getByRole('status', { name: 'filePreview.buffering' }).textContent).toBe('');
+  act(() => { source.dispatchEvent(new Event('canplay')); });
+  expect(view.queryByRole('status', { name: 'filePreview.buffering' })).toBeNull();
   act(() => { source.currentTime = 9; source.dispatchEvent(new Event('error')); });
   const converted = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
   expect(source.isConnected).toBe(false);
   expect(converted.src).toContain('quality=1080&start=9');
+  expect(view.getByRole('status', { name: 'filePreview.buffering' })).toBeTruthy();
   act(() => { converted.dispatchEvent(new Event('error')); });
   expect(await view.findByText('filePreview.mediaError')).toBeTruthy();
+  expect(view.queryByRole('status', { name: 'filePreview.buffering' })).toBeNull();
+});
+
+it('shows the stream spinner during playback waits and hides it on resume or pause', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.mocked(fetchFilePreview).mockResolvedValueOnce({
+    kind: 'video', url: '/preview?path=movie.mkv',
+    profile: { kind: 'video', duration: 20, edge: 720, originalMime: '', compatible: 'remux', qualities: [720], revision: 'r' },
+  });
+  const view = render(<FilePreview {...props} />);
+  const video = await view.findByLabelText<HTMLVideoElement>('filePreview.videoPlayer');
+  const paused = vi.spyOn(video, 'paused', 'get');
+  const spinner = () => view.queryByRole('status', { name: 'filePreview.buffering' });
+  const dispatch = (name: string) => act(() => video.dispatchEvent(new Event(name)));
+
+  dispatch('pause');
+  expect(spinner()).toBeTruthy();
+  dispatch('canplay');
+  paused.mockReturnValue(true);
+  dispatch('waiting');
+  expect(spinner()).toBeNull();
+  paused.mockReturnValue(false);
+  dispatch('waiting');
+  expect(spinner()).toBeTruthy();
+  dispatch('playing');
+  expect(spinner()).toBeNull();
+  dispatch('waiting');
+  paused.mockReturnValue(true);
+  dispatch('pause');
+  expect(spinner()).toBeNull();
 });
 
 it.each(['original', 'source'] as const)('restores paused video on %s and clears the finished position', async (quality: 'original' | 'source') => {
