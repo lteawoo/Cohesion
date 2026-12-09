@@ -64,11 +64,7 @@ export async function login(payload: LoginRequest): Promise<AuthUser> {
   }
 
   const { user } = await response.json() as { user: AuthUser };
-  const options = { skipAuthHandling: true };
-  const currentUser = await me(options).catch((error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) return me(options);
-    throw error;
-  });
+  const currentUser = await me({ skipAuthHandling: true });
   if (currentUser.id !== user.id) {
     throw new ApiError(i18n.t('apiErrors.authUnauthorized'), { status: 401 });
   }

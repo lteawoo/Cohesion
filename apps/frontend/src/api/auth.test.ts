@@ -28,27 +28,25 @@ describe('session verification after login', () => {
   const credentials = { username: 'tester', password: 'correct' };
   const user = { id: 7, username: 'tester', nickname: 'Tester', role: 'user', permissions: [] };
 
-  it('checks the session again after one unauthorized response', async () => {
+  it('checks the session once after login', async () => {
     vi.mocked(apiFetch)
       .mockResolvedValueOnce(Response.json({ user }))
-      .mockResolvedValueOnce(Response.json({ error: 'Unauthorized' }, { status: 401 }))
       .mockResolvedValueOnce(Response.json(user));
 
     await expect(login(credentials)).resolves.toEqual(user);
     expect(vi.mocked(apiFetch).mock.calls.slice(1)).toEqual([
       ['/api/auth/me', { cache: 'no-store' }, { skipAuthHandling: true }],
-      ['/api/auth/me', { cache: 'no-store' }, { skipAuthHandling: true }],
     ]);
   });
 
-  it('stops after two unauthorized responses', async () => {
+  it('stops after one unauthorized response', async () => {
     vi.mocked(apiFetch)
       .mockResolvedValueOnce(Response.json({ user }))
       .mockResolvedValueOnce(Response.json({ error: 'Unauthorized' }, { status: 401 }))
-      .mockResolvedValueOnce(Response.json({ error: 'Unauthorized' }, { status: 401 }));
+      .mockResolvedValueOnce(Response.json(user));
 
     await expect(login(credentials)).rejects.toMatchObject({ status: 401 });
-    expect(apiFetch).toHaveBeenCalledTimes(3);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
   it('rejects an existing session for a different account', async () => {
