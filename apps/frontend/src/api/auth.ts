@@ -1,4 +1,5 @@
 import { apiFetch } from './client';
+import { ApiError } from './error';
 import i18n from '@/i18n';
 
 export interface AuthUser {
@@ -62,14 +63,23 @@ export async function login(payload: LoginRequest): Promise<AuthUser> {
     throw new Error(message);
   }
 
-  const data = await response.json() as { user: AuthUser };
-  return data.user;
+  const { user } = await response.json() as { user: AuthUser };
+  const options = { skipAuthHandling: true };
+  const currentUser = await me(options).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) return me(options);
+    throw error;
+  });
+  if (currentUser.id !== user.id) {
+    throw new ApiError(i18n.t('apiErrors.authUnauthorized'), { status: 401 });
+  }
+  return currentUser;
 }
 
 export async function me(options?: { skipAuthHandling: boolean }): Promise<AuthUser> {
-  const response = await apiFetch('/api/auth/me', undefined, options);
+  const response = await apiFetch('/api/auth/me', { cache: 'no-store' }, options);
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authUnauthorized')));
+    const message = await readErrorMessage(response, i18n.t('apiErrors.authUnauthorized'));
+    throw new ApiError(message, { status: response.status });
   }
   return response.json();
 }

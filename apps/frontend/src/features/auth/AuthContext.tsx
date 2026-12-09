@@ -61,8 +61,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const login = useCallback(async (username: string, password: string) => {
     const request = ++requestId.current;
-    await loginApi({ username, password });
-    const currentUser = await me();
+    const currentUser = await loginApi({ username, password });
     if (request === requestId.current) applyUser(currentUser);
   }, [applyUser]);
 
