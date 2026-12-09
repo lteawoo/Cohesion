@@ -24,10 +24,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(nextUser);
   }, []);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (options?: { skipAuthHandling: boolean }) => {
     const request = ++requestId.current;
     try {
-      const currentUser = await me();
+      const currentUser = await me(options);
       if (request === requestId.current) applyUser(currentUser);
     } catch {
       if (request !== requestId.current) return;
@@ -39,7 +39,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [applyUser]);
 
   useEffect(() => {
-    if (['/login', '/request', '/request/', '/share', '/share/'].includes(window.location.pathname)) {
+    const path = window.location.pathname;
+    if (path === '/login' || path === '/login/') {
+      setIsLoading(false);
+      void refreshSession({ skipAuthHandling: true });
+      return;
+    }
+    if (['/request', '/request/', '/share', '/share/'].includes(path)) {
       setIsLoading(false);
       return;
     }
