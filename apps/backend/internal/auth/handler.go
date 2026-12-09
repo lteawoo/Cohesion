@@ -260,7 +260,6 @@ func setAuthCookies(w http.ResponseWriter, r *http.Request, tokenPair *TokenPair
 		SameSite: http.SameSiteLaxMode,
 		Expires:  now.Add(7 * 24 * time.Hour),
 	})
-	clearAuthCookie(w, RefreshCookieName, "/api/auth/refresh", secure)
 }
 
 func setAccessCookie(w http.ResponseWriter, token string, expires time.Time, secure bool) {
@@ -279,7 +278,6 @@ func clearAuthCookies(w http.ResponseWriter, r *http.Request) {
 	secure := isSecureRequest(r)
 	clearAuthCookie(w, AccessCookieName, "/", secure)
 	clearAuthCookie(w, RefreshCookieName, "/api/auth", secure)
-	clearAuthCookie(w, RefreshCookieName, "/api/auth/refresh", secure)
 }
 
 func clearAuthCookie(w http.ResponseWriter, name, path string, secure bool) {

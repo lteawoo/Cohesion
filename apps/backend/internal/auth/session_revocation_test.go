@@ -77,13 +77,29 @@ func TestSessionTokenVersionOverHTTP(t *testing.T) {
 		send("GET", "/api/auth/me", "", 401, access(pair))
 		send("POST", "/api/auth/refresh", "", 401, refresh(pair))
 	}
+	checkRefreshCookie := func(rec *httptest.ResponseRecorder, clearing bool) {
+		t.Helper()
+		var refreshCookies int
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name != auth.RefreshCookieName {
+				continue
+			}
+			refreshCookies++
+			if cookie.Path != "/api/auth" || (cookie.MaxAge < 0) != clearing {
+				t.Errorf("refresh cookie path = %q, deletion = %t, want /api/auth and deletion = %t", cookie.Path, cookie.MaxAge < 0, clearing)
+			}
+		}
+		if refreshCookies != 1 {
+			t.Errorf("got %d refresh cookie headers, want 1", refreshCookies)
+		}
+	}
 
 	const newPassword = "replacement-password"
 	body, err := json.Marshal(map[string]string{"username": testUserUsername, "password": testUserPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser("POST", "/api/auth/login", string(body), 200)
+	checkRefreshCookie(browser("POST", "/api/auth/login", string(body), 200), false)
 	original := issue(member)
 	adminPair := issue(admin)
 	checkVersion(original.AccessToken, "access", 1)
@@ -99,11 +115,12 @@ func TestSessionTokenVersionOverHTTP(t *testing.T) {
 	send("GET", "/api/auth/me", "", 200, access(original))
 	send("POST", "/api/auth/refresh", "", 200, refresh(original))
 
-	browser("PATCH", "/api/auth/me", fmt.Sprintf(`{"currentPassword":%q,"newPassword":%q}`, testUserPassword, newPassword), 200)
+	passwordChange := browser("PATCH", "/api/auth/me", fmt.Sprintf(`{"currentPassword":%q,"newPassword":%q}`, testUserPassword, newPassword), 200)
+	checkRefreshCookie(passwordChange, false)
 	assertRevoked(original)
 	browser("GET", "/api/auth/me", "", 200)
 	// ProfileSettings refreshes immediately after the password change.
-	browser("POST", "/api/auth/refresh", "", 200)
+	checkRefreshCookie(browser("POST", "/api/auth/refresh", "", 200), false)
 	updated := &auth.TokenPair{}
 	for _, cookie := range jar.Cookies(origin.ResolveReference(&url.URL{Path: "/api/auth/logout"})) {
 		switch cookie.Name {
@@ -118,7 +135,7 @@ func TestSessionTokenVersionOverHTTP(t *testing.T) {
 
 	// An expired/missing access cookie must not prevent logout via refresh.
 	jar.SetCookies(origin, []*http.Cookie{{Name: auth.AccessCookieName, Path: "/", MaxAge: -1}})
-	browser("POST", "/api/auth/logout", "", 204)
+	checkRefreshCookie(browser("POST", "/api/auth/logout", "", 204), true)
 	assertRevoked(updated)
 	if cookies := jar.Cookies(origin.ResolveReference(&url.URL{Path: "/api/auth/refresh"})); len(cookies) != 0 {
 		t.Fatalf("logout left cookies: %v", cookies)

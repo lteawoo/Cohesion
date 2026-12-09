@@ -30,3 +30,25 @@ it('preserves a resumable upload while account verification is offline and clear
   await act(() => hook.result.current.logout());
   expect(useTransferCenterStore.getState().transfers).toEqual([]);
 });
+
+it('recovers an active session on the login page without blocking the form', async () => {
+  const previousURL = window.location.href;
+  const previousState = window.history.state;
+  window.history.replaceState(null, '', '/login');
+  const session = { id: 18, username: 'member', nickname: 'Member', role: 'user', permissions: [] };
+  let revealSession!: (value: typeof session) => void;
+  vi.mocked(me).mockReturnValueOnce(new Promise(resolve => { revealSession = resolve; }));
+
+  try {
+    const { result, unmount } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.user).toBeNull();
+    expect(vi.mocked(me).mock.lastCall).toEqual([{ skipAuthHandling: true }]);
+    await act(async () => { revealSession(session); });
+    expect(result.current.user).toEqual(session);
+    unmount();
+  } finally {
+    window.history.replaceState(previousState, '', previousURL);
+    setTransferAccount(null);
+  }
+});

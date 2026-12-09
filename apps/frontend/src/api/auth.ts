@@ -66,8 +66,8 @@ export async function login(payload: LoginRequest): Promise<AuthUser> {
   return data.user;
 }
 
-export async function me(): Promise<AuthUser> {
-  const response = await apiFetch('/api/auth/me');
+export async function me(options?: { skipAuthHandling: boolean }): Promise<AuthUser> {
+  const response = await apiFetch('/api/auth/me', undefined, options);
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authUnauthorized')));
   }
