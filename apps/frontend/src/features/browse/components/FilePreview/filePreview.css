@@ -236,6 +236,19 @@
   flex-direction: column;
 }
 
+.stream-buffering {
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-buffering .anticon-spin {
+    animation: none;
+  }
+}
+
 .file-preview-dialog.video-dialog {
   color: white;
   background: black;
@@ -287,6 +300,26 @@
 .theater-player .file-preview-media {
   position: absolute;
   inset: 0;
+}
+
+.theater-player .stream-buffering {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.theater-player .stream-buffering > .anticon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: white;
+  background: rgb(0 0 0 / 65%);
+}
+
+.theater-player:has(.stream-buffering) .video-play > .anticon {
+  visibility: hidden;
 }
 
 .theater-player .video-controls {

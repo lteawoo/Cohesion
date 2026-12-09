@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadingOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { MdMusicNote } from 'react-icons/md';
 import type { ReactNode } from 'react';
@@ -36,6 +37,11 @@ function StreamPlayer({
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const { t } = useTranslation();
   const [preparing, setPreparing] = useState(true);
+  const [buffering, setBuffering] = useState(false);
+  const readyToPlay = () => {
+    setPreparing(false);
+    setBuffering(false);
+  };
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -99,15 +105,23 @@ function StreamPlayer({
   const Element = kind === 'video' ? 'video' : 'audio';
   return (
     <>
-      {preparing && <span role="status">{t('filePreview.streamPreparing')}</span>}
       <Element
         ref={ref}
         controlsList={kind === 'video' ? 'nofullscreen noplaybackrate' : undefined}
         playsInline
         preload="auto"
-        onCanPlay={() => setPreparing(false)}
+        onCanPlay={readyToPlay}
+        onPlaying={readyToPlay}
+        onWaiting={event => { if (!event.currentTarget.paused) setBuffering(true); }}
+        onPause={() => setBuffering(false)}
+        onEnded={() => setBuffering(false)}
         aria-label={t(kind === 'video' ? 'filePreview.videoPlayer' : 'filePreview.audioPlayer')}
       >{children}</Element>
+      {(preparing || buffering) && (
+        <span className="stream-buffering" role="status" aria-label={t('filePreview.buffering')}>
+          <LoadingOutlined aria-hidden />
+        </span>
+      )}
     </>
   );
 }
