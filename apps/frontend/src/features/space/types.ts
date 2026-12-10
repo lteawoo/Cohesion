@@ -11,6 +11,7 @@ export interface Space {
   space_path?: string;
   icon?: string;
   space_category?: string;
+  source_kind?: "smb";
   can_write_files?: boolean;
   can_manage_download_links?: boolean;
   quota_bytes?: number | null;

@@ -313,6 +313,10 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
       const entry = paths.length === 1 ? content.find(item => normalizeRelativePath(item.path) === relativePath) : undefined;
       return entry ?? { path: relativePath, name: relativePath.split('/').pop() || t('fileOperations.archiveFallbackName') };
     });
+    if (selectedSpace.source_kind && (items.length !== 1 || ('isDir' in items[0] && items[0].isDir))) {
+      message.error(t('externalStorage.singleDownload'));
+      return;
+    }
     await downloadFromSpace(selectedSpace.id, items);
   }, [content, downloadFromSpace, message, selectedSpace, t]);
 

@@ -54,6 +54,10 @@ func (h *Handler) handleSpaceUsage(w http.ResponseWriter, r *http.Request) *web.
 			continue
 		}
 
+		if item.SourceKind != "" {
+			items = append(items, spaceUsageResponse{SpaceID: item.ID, SpaceName: item.SpaceName, Unavailable: true})
+			continue
+		}
 		usage, usageErr := h.readSpaceUsage(r.Context(), item.ID)
 		if usageErr != nil {
 			var pathErr *os.PathError

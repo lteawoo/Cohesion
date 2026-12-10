@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
   const deleteSpace = vi.fn();
   const permissionsState = {
     permissions: [] as string[],
+    role: 'user',
   };
   const spaceState = {
     spaces: [{ id: 1, space_name: 'Alpha', can_write_files: false }],
@@ -39,13 +40,15 @@ vi.mock('react-router', () => ({
 
 vi.mock('@/features/auth/useAuth', () => ({
   useAuth: () => ({
-    user: { permissions: h.permissionsState.permissions },
+    user: { permissions: h.permissionsState.permissions, role: h.permissionsState.role },
   }),
 }));
 
 vi.mock('@/stores/spaceStore', () => ({
   useSpaceStore: (selector: (state: typeof h.spaceState) => unknown) => selector(h.spaceState),
 }));
+
+vi.mock('@/features/externalStorage/RemoteSpaceModal', () => ({ default: () => <div data-testid="smb-setup-modal" /> }));
 
 vi.mock('@/features/space/components/DirectorySetupModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (
@@ -80,9 +83,12 @@ vi.mock('@ant-design/icons', () => ({
   CloseOutlined: () => null,
   ShareAltOutlined: () => null,
   StarOutlined: () => null,
+  FolderOutlined: () => null,
+  ApartmentOutlined: () => null,
 }));
 
 vi.mock('antd', () => ({
+  Modal: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div role="dialog">{children}</div> : null,
   Button: ({
     children,
     onClick,
@@ -121,6 +127,7 @@ describe('MainSider space write policy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.permissionsState.permissions = [];
+    h.permissionsState.role = 'user';
     h.spaceState.spaces[0].can_write_files = false;
   });
 
@@ -137,7 +144,20 @@ describe('MainSider space write policy', () => {
 
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
     await user.click(addButton);
+    expect(view.queryByRole('button', { name: 'SMB' })).toBeNull();
+    await user.click(view.getByRole('button', { name: 'Local' }));
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('true');
+  });
+
+  it('opens the SMB setup after an administrator selects SMB', async () => {
+    h.permissionsState.permissions = ['space.write'];
+    h.permissionsState.role = 'admin';
+    const user = userEvent.setup();
+    const view = render(<MainSider />);
+
+    await user.click(view.getByRole('button', { name: 'mainSider.addSpace' }));
+    await user.click(view.getByRole('button', { name: 'SMB' }));
+    expect(view.getByTestId('smb-setup-modal')).toBeTruthy();
   });
 
   it('hides add-space action and keeps modal closed without space.write', async () => {

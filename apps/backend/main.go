@@ -32,6 +32,7 @@ import (
 	"taeu.kr/cohesion/internal/browse"
 	browseHandler "taeu.kr/cohesion/internal/browse/handler"
 	"taeu.kr/cohesion/internal/config"
+	"taeu.kr/cohesion/internal/externalstorage"
 	"taeu.kr/cohesion/internal/ftp"
 	"taeu.kr/cohesion/internal/libraryindex"
 	"taeu.kr/cohesion/internal/platform/atomicfile"
@@ -64,6 +65,8 @@ var (
 type prewarmedSecrets struct {
 	jwtSecret       string
 	jwtSecretPath   string
+	storageSecret   string
+	storageKeyPath  string
 	sftpHostKeyPath string
 }
 
@@ -295,6 +298,11 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	}
 	browseService := browse.NewServiceAt(browseRoot)
 	spaceHandler := spaceHandler.NewHandler(spaceService, browseService, accountService, trashService)
+	storage, err := externalstorage.New(db, prewarmed.storageSecret)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	spaceHandler.SetExternalStorage(storage)
 	spaceHandler.SetTransferRuntime(transfers)
 	spaceHandler.SetFileRequestAccess(authService.CanReceiveFiles)
 	spaceHandler.SetDownloadLinkAccess(authService.CanShareFiles)
@@ -871,8 +879,18 @@ func prewarmRequiredSecrets() (prewarmedSecrets, error) {
 	}
 	logSecretPrewarm("sftp_host_key", sftpResult.Source, sftpResult.Path)
 
+	jwtPath, err := resolveJWTSecretPath()
+	if err != nil {
+		return prewarmedSecrets{}, err
+	}
+	storageKeyPath := filepath.Join(filepath.Dir(jwtPath), "external_storage_key")
+	storageSecret, _, err := loadOrCreateJWTSecret(storageKeyPath, true)
+	if err != nil {
+		return prewarmedSecrets{}, wrapSecretBootstrapError("external_storage", err)
+	}
 	return prewarmedSecrets{
 		jwtSecret: jwtResult.value, jwtSecretPath: jwtResult.path, sftpHostKeyPath: sftpResult.Path,
+		storageSecret: storageSecret, storageKeyPath: storageKeyPath,
 	}, nil
 }
 

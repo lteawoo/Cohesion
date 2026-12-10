@@ -37,6 +37,9 @@ var downloadLinksDDL string
 //go:embed queries/share_history.sql
 var shareHistoryDDL string
 
+//go:embed queries/external_storage.sql
+var externalStorageDDL string
+
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := migrateUsersRoleConstraint(ctx, db); err != nil {
 		return err
@@ -57,6 +60,18 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := migrateSpaceDescriptionColumn(ctx, db); err != nil {
+		return err
+	}
+	hasSourceKind, err := tableHasColumn(ctx, db, "space", "source_kind")
+	if err != nil {
+		return err
+	}
+	if !hasSourceKind {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE space ADD COLUMN source_kind TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if _, err := db.ExecContext(ctx, externalStorageDDL); err != nil {
 		return err
 	}
 	if err := installSearchIndex(ctx, db); err != nil {

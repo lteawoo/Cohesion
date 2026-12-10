@@ -408,6 +408,9 @@ func (h *Handler) getSpace(r *http.Request, spaceID int64) (*space.Space, *web.E
 	if webErr != nil {
 		return nil, webErr
 	}
+	if spaceData.SourceKind != "" {
+		return nil, &web.Error{Code: 403, Message: "External storage is read-only"}
+	}
 	if webErr := h.checkDownloadStorage(spaceData.SpacePath); webErr != nil {
 		return nil, webErr
 	}

@@ -9,6 +9,7 @@ import (
 type Space struct {
 	ID            int64      `db:"id" json:"id"`
 	SpaceName     string     `db:"space_name" json:"space_name"`
+	SourceKind    string     `json:"source_kind,omitempty"`
 	SpacePath     string     `db:"space_path" json:"space_path"`
 	Icon          *string    `db:"icon" json:"icon,omitempty"`
 	SpaceCategory *string    `db:"space_category" json:"space_category,omitempty"`

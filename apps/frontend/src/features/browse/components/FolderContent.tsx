@@ -67,6 +67,7 @@ const FolderContent: React.FC = () => {
   // Store selectors
   const selectedPath = useBrowseStore((state) => state.selectedPath);
   const selectedSpace = useBrowseStore((state) => state.selectedSpace);
+  const remoteStorage = !isSearchMode && selectedSpace?.source_kind;
   const canWriteFiles = !isSearchMode && selectedSpace?.can_write_files === true;
   const content = useBrowseStore((state) => state.content);
   const isLoading = useBrowseStore((state) => state.isLoading);
@@ -199,8 +200,8 @@ const FolderContent: React.FC = () => {
   const spaceId = selectedSpace?.id;
   const progressSource = useCallback((path: string) => {
     if (isSearchMode) return resolveSearchResult(path);
-    return spaceId ? { spaceId, path } : null;
-  }, [isSearchMode, resolveSearchResult, spaceId]);
+    return spaceId && !remoteStorage ? { spaceId, path } : null;
+  }, [isSearchMode, remoteStorage, resolveSearchResult, spaceId]);
   const progressFor = useExplorerProgress(sortedContent, progressSource, itemsRef, viewMode);
   const previewScope = isSearchMode
     ? JSON.stringify(['search', searchSource.query])
@@ -220,8 +221,9 @@ const FolderContent: React.FC = () => {
   }, [sortedContent]);
   const openItem = useCallback((record: FileNode) => {
     if (record.isDir) handleNavigate(record.path);
+    else if (remoteStorage) void handleBulkDownload([record.path]);
     else openPreview(record.path);
-  }, [handleNavigate, openPreview]);
+  }, [handleNavigate, handleBulkDownload, openPreview, remoteStorage]);
   const selectedItem = selectedItems.size === 1 ? contentByPath.get(Array.from(selectedItems)[0]) : undefined;
   const { ready: favoritesReady, isFavorite, setFavorite } = useFavorites();
   const showContextMenu = useContextMenuStore(state => state.openContextMenu);
@@ -241,8 +243,8 @@ const FolderContent: React.FC = () => {
       const target = resolveSearchResult(record.path);
       return target ? favoriteForTarget(target) : undefined;
     }
-    return selectedSpace ? favoriteForTarget({ spaceId: selectedSpace.id, path: record.path }) : undefined;
-  }, [favoriteForTarget, isSearchMode, resolveSearchResult, selectedSpace]);
+    return selectedSpace && !remoteStorage ? favoriteForTarget({ spaceId: selectedSpace.id, path: record.path }) : undefined;
+  }, [favoriteForTarget, isSearchMode, remoteStorage, resolveSearchResult, selectedSpace]);
   const selectedFavorite = selectedItem && favoriteAction(selectedItem);
   const selectedFiles = Array.from(selectedItems, path => contentByPath.get(path))
     .filter((item): item is FileNode => !!item && !item.isDir);
@@ -853,6 +855,7 @@ const FolderContent: React.FC = () => {
   }
 
   const folderLocationSegments = [selectedSpace?.space_name, ...selectedPath.split('/').filter(Boolean)];
+  const externalLabel = remoteStorage ? t('externalStorage.readOnly') : undefined;
   const toolbarLocation = isSearchMode
     ? { name: t('mainLayout.search'), parentPath: '' }
     : { name: folderLocationSegments.at(-1) ?? '', parentPath: folderLocationSegments.slice(0, -1).join(' / ') };
@@ -889,7 +892,7 @@ const FolderContent: React.FC = () => {
       <div hidden={!!previewFile} style={{ height: topRowSlotHeight, flexShrink: 0 }}>
         {showMobileSelectionBar && (
           <div style={{ height: topRowHeight, display: 'flex', alignItems: 'center' }}>
-            <FolderToolbarLocation {...toolbarLocation} />
+            <FolderToolbarLocation {...toolbarLocation} readOnlyLabel={externalLabel} />
           </div>
         )}
         {showMobileSelectionBar ? (
@@ -1074,7 +1077,7 @@ const FolderContent: React.FC = () => {
         ) : (
           <div style={{ height: isMobileLayout ? topRowSlotHeight : topRowHeight }}>
               <FolderContentToolbar
-                location={toolbarLocation}
+                location={{ ...toolbarLocation, readOnlyLabel: externalLabel }}
                 viewMode={viewMode}
                 sortConfig={sortConfig}
                 canUpload={canWriteFiles}
@@ -1238,7 +1241,7 @@ const FolderContent: React.FC = () => {
                   renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
                   emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
                   resolveThumbnail={isSearchMode ? resolveSearchResult : undefined}
-                  spaceId={isSearchMode ? undefined : selectedSpace?.id}
+                  spaceId={isSearchMode || remoteStorage ? undefined : selectedSpace?.id}
                 />
               )}
               {shouldShowLoadingOverlay && (

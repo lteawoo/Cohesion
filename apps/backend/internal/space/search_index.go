@@ -72,7 +72,7 @@ func (m *SearchIndexManager) MarkSpaceDirty(ctx context.Context, spaceID int64) 
 func (m *SearchIndexManager) MarkAllDirty(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	spaces, err := m.spaceService.GetAllSpaces(ctx)
+	spaces, err := m.spaceService.GetLocalSpaces(ctx)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (m *SearchIndexManager) MarkAllDirty(ctx context.Context) error {
 }
 
 func (m *SearchIndexManager) ensureReadyLocked(ctx context.Context, requested map[int64]struct{}, strict bool) error {
-	spaces, err := m.spaceService.GetAllSpaces(ctx)
+	spaces, err := m.spaceService.GetLocalSpaces(ctx)
 	if err != nil {
 		return err
 	}

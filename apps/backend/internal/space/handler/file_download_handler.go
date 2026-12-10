@@ -25,6 +25,9 @@ func (h *Handler) handleFileDownload(w http.ResponseWriter, r *http.Request, spa
 	}
 
 	relativePath := r.URL.Query().Get("path")
+	if spaceData.SourceKind != "" {
+		return h.handleRemoteDownload(w, r, spaceID, relativePath)
+	}
 	absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, relativePath)
 	if webErr != nil {
 		return webErr
@@ -143,6 +146,9 @@ func (h *Handler) handleFileDownloadTicket(w http.ResponseWriter, r *http.Reques
 	}
 	if strings.TrimSpace(req.Path) == "" {
 		return &web.Error{Code: http.StatusBadRequest, Message: "path is required"}
+	}
+	if spaceData.SourceKind != "" {
+		return h.handleRemoteTicket(w, r, spaceID, req.Path, claims.Username)
 	}
 	absPath, webErr := h.resolveDownloadPath(spaceData.SpacePath, req.Path)
 	if webErr != nil {

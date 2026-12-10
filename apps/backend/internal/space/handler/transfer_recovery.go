@@ -209,7 +209,7 @@ func (r *TransferRuntime) removeRecoveredStage(ctx context.Context, path string)
 	if r.spaces == nil {
 		return removeUploadStage(path)
 	}
-	spaces, err := r.spaces.GetAllSpaces(ctx)
+	spaces, err := r.spaces.GetLocalSpaces(ctx)
 	if err != nil {
 		return err
 	}

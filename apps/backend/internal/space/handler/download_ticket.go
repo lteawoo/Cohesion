@@ -165,6 +165,9 @@ func (h *Handler) handleDownloadByTicket(w http.ResponseWriter, r *http.Request)
 		if e != nil {
 			return e
 		}
+		if data.SourceKind != "" {
+			return h.handleRemoteDownload(w, r, *ticket.SpaceID, ticket.FilePath)
+		}
 		if e := h.checkDownloadStorage(ticket.FilePath); e != nil {
 			return e
 		}
