@@ -22,7 +22,7 @@ export default function RemoteSpaceModal({ kind, onClose, onCreated }: Props) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<StorageConnection[]>([]);
   const google = kind === 'google_drive';
-  const authorize = useGoogleAuthorization();
+  const { authorize, authorizing, cancel: cancelAuthorization } = useGoogleAuthorization();
   const [googleState, setGoogleState] = useState('');
   const [connectionId, setConnectionId] = useState(0);
   const [config, setConfig] = useState(emptySMBConfig);
@@ -84,10 +84,12 @@ export default function RemoteSpaceModal({ kind, onClose, onCreated }: Props) {
 
   const canTest = Boolean(connectionId || (google ? config.name.trim() : (config.name.trim() && config.host.trim() && config.share.trim() && config.username.trim() && config.password)));
   const parent = directory?.path.split('/').slice(0, -1).join('/') || '';
-  return <Modal open centered title={t(google ? 'externalStorage.googleConnection' : 'externalStorage.smbConnection')} onCancel={onClose} onOk={() => void create()}
-    cancelText={t('mainSider.cancel')} okText={t('mainSider.addSpace')} confirmLoading={pending}
+  const canClose = !pending || authorizing;
+  return <Modal open centered title={t(google ? 'externalStorage.googleConnection' : 'externalStorage.smbConnection')}
+    onCancel={() => { cancelAuthorization(); onClose(); }} onOk={() => void create()}
+    cancelText={t('mainSider.cancel')} okText={t('mainSider.addSpace')} confirmLoading={pending && !authorizing}
     okButtonProps={{ disabled: !directory || !name.trim() || pending }}
-    cancelButtonProps={{ disabled: pending }} closable={!pending} keyboard={!pending} maskClosable={!pending}>
+    cancelButtonProps={{ disabled: !canClose }} closable={canClose} keyboard={canClose} maskClosable={canClose}>
     <div className="storage-form">
       {connections.length > 0 && <label>
         {t('externalStorage.connection')}

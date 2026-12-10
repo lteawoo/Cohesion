@@ -16,7 +16,7 @@ export default function ExternalStorageSettings() {
   const [pending, setPending] = useState(false);
   const [adding, setAdding] = useState<StorageKind>();
   const [driveEnabled, setDriveEnabled] = useState(false);
-  const authorizeGoogle = useGoogleAuthorization();
+  const { authorize: authorizeGoogle, authorizing, cancel: cancelAuthorization } = useGoogleAuthorization();
   const [config, setConfig] = useState(emptySMBConfig);
   const [editing, setEditing] = useState<StorageConnection>();
   const [password, setPassword] = useState('');
@@ -45,7 +45,9 @@ export default function ExternalStorageSettings() {
       onSuccess?.();
       await refresh();
     } catch (failure) {
-      setError(storageErrorKey(failure));
+      if (!(failure instanceof Error && failure.message === 'storage_oauth_canceled')) {
+        setError(storageErrorKey(failure));
+      }
     } finally {
       setPending(false);
     }
@@ -68,6 +70,7 @@ export default function ExternalStorageSettings() {
       </Dropdown> : <Button type="primary" onClick={() => add('smb')}>{t('externalStorage.newConnection')}</Button>
     }>
       {!adding && !editing && alert}
+      {!adding && authorizing && <Button onClick={cancelAuthorization}>{t('mainSider.cancel')}</Button>}
       {items.length === 0 && <Typography.Text type="secondary">{t('externalStorage.empty')}</Typography.Text>}
       {items.map(item => <div key={item.id} className="storage-form" style={{ padding: '8px 0' }}>
         <Typography.Text strong>{item.name}</Typography.Text>
@@ -108,11 +111,11 @@ export default function ExternalStorageSettings() {
       </div>
     </Modal>
     {adding === 'google_drive' && <Modal open centered title={t('externalStorage.googleConnection')}
-      onCancel={() => setAdding(undefined)}
+      onCancel={() => { cancelAuthorization(); setAdding(undefined); }}
       onOk={() => void run(async () => externalStorageAPI.addGoogle(await authorizeGoogle({ name: config.name.trim() })),
         () => setAdding(undefined))}
-      okText={t('externalStorage.googleAuthorize')} cancelText={t('mainSider.cancel')} confirmLoading={pending}
-      okButtonProps={{ disabled: !config.name.trim() }}>
+      okText={t('externalStorage.googleAuthorize')} cancelText={t('mainSider.cancel')} confirmLoading={pending && !authorizing}
+      okButtonProps={{ disabled: pending || !config.name.trim() }}>
       <div className="storage-form">
         <label>{t('externalStorage.name')}<Input disabled={pending} value={config.name}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setConfig({ ...config, name: event.target.value })} /></label>
