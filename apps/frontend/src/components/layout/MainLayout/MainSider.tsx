@@ -59,7 +59,10 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
   const panelContent = (
     <>
       <SpaceCreationFlow open={addOpen} canConnectStorage={user?.role === "admin"}
-        onClose={() => setAddOpen(false)} onCreated={space => onPathSelect?.("", space)} />
+        onClose={() => setAddOpen(false)} onCreated={space => {
+          onPathSelect?.("", space);
+          if (containerType === "panel") onClosePanel?.();
+        }} />
       <SidePanelShell
         title={t("mainSider.spacesTitle")}
         leftAction={containerType === "panel" ? (

@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
   const transferItems: Array<{ id: string; kind: 'upload' | 'archive'; name: string; status: string }> = [];
   const locationPathState = { pathname: '/browse' };
   const breakpointState = { lg: true };
-  const selectedSpace = { id: 1, space_name: 'Workspace', can_write_files: false };
+  const selectedSpace = { id: 1, space_name: 'Workspace', can_write_files: false, source_kind: undefined as 'smb' | 'google_drive' | undefined };
   const contentItems = [
     {
       name: 'docs',
@@ -397,6 +397,7 @@ describe('FolderContent activation behavior', () => {
     h.transferItems.length = 0;
     useTransferCenterStore.getState().reset();
     h.selectedSpace.can_write_files = false;
+    h.selectedSpace.source_kind = undefined;
     h.storeState.selectedSpace = h.selectedSpace;
     h.storeState.selectedPath = '/';
     h.storeState.content = h.contentItems;
@@ -544,6 +545,18 @@ describe('FolderContent activation behavior', () => {
     await user.click(getByRole('button', { name: 'docs' }));
 
     expect(h.mockSetPath).toHaveBeenCalledWith('/docs', h.selectedSpace);
+  });
+
+  it.each(['smb', 'google_drive'] as const)('downloads an external %s file on mobile tap', async (source: 'smb' | 'google_drive') => {
+    setMobileLayout(true);
+    h.selectedSpace.source_kind = source;
+    const user = userEvent.setup();
+    const view = render(<FolderContent />);
+
+    await user.click(view.getByRole('button', { name: 'report.pdf' }));
+
+    expect(h.mockHandleBulkDownload).toHaveBeenCalledWith(['/report.pdf']);
+    expect(view.queryByRole('dialog', { name: 'report.pdf' })).toBeNull();
   });
 
   it('opens a fullscreen preview on mobile and restores the file and scrollbar on close', async () => {

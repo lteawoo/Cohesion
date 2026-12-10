@@ -685,7 +685,7 @@ const FolderContent: React.FC = () => {
     }
 
     clearDesktopTouchTapState();
-    openPreview(record.path);
+    openItem(record);
     setIsMobileActionsOpen(false);
   }, [
     clearDesktopTouchTapState,
@@ -698,7 +698,7 @@ const FolderContent: React.FC = () => {
     handleClearSelection,
     handleItemClick,
     handleNavigate,
-    openPreview,
+    openItem,
     handleSearchResultActivate,
     sortedContent,
     toggleMobileSelection,

@@ -52,8 +52,10 @@ vi.mock('@/features/externalStorage/api', () => ({ externalStorageAPI: { capabil
 vi.mock('@/features/externalStorage/RemoteSpaceModal', () => ({ default: () => <div data-testid="smb-setup-modal" /> }));
 
 vi.mock('@/features/space/components/DirectorySetupModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) => (
-    <div data-testid="directory-setup-modal" data-open={isOpen ? 'true' : 'false'} />
+  default: ({ isOpen, onCreated }: { isOpen: boolean; onCreated?: (space: typeof h.spaceState.spaces[number]) => void }) => (
+    <div data-testid="directory-setup-modal" data-open={isOpen ? 'true' : 'false'}>
+      {isOpen && <button onClick={() => onCreated?.(h.spaceState.spaces[0])}>Create fixture</button>}
+    </div>
   ),
 }));
 
@@ -173,6 +175,19 @@ describe('MainSider space write policy', () => {
     h.spaceState.spaces[0].can_write_files = true;
     view.rerender(<MainSider />);
     expect(view.getByRole('link', { name: 'mainSider.trash' }).getAttribute('href')).toBe('/trash');
+  });
+
+  it('reveals the new space in the mobile explorer after creation', async () => {
+    h.permissionsState.permissions = ['space.write'];
+    const user = userEvent.setup();
+    const onPathSelect = vi.fn();
+    const onClosePanel = vi.fn();
+    const view = render(<MainSider containerType="panel" onPathSelect={onPathSelect} onClosePanel={onClosePanel} />);
+    await user.click(view.getByRole('button', { name: 'mainSider.addSpace' }));
+    await user.click(view.getByRole('button', { name: 'Local' }));
+    await user.click(view.getByRole('button', { name: 'Create fixture' }));
+    expect(onPathSelect).toHaveBeenCalledWith('', h.spaceState.spaces[0]);
+    expect(onClosePanel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the mobile drawer open during folder navigation and closes it from utility links', async () => {
