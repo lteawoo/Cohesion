@@ -58,12 +58,13 @@ vi.mock('antd', () => ({
     }),
   },
   Button: ({
+    'aria-label': ariaLabel,
     children,
     onClick,
     disabled,
     loading,
   }: ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean }) => (
-    <button type="button" onClick={onClick} disabled={disabled || loading}>
+    <button type="button" aria-label={ariaLabel} onClick={onClick} disabled={disabled || loading}>
       {children}
     </button>
   ),
@@ -199,7 +200,8 @@ describe('AboutSettings', () => {
     h.useSelfUpdate.mockReturnValue({ status: { operation: 'update', state: 'succeeded',
       targetVersion: 'v0.5.17', updatedAt: '2026-03-07T10:00:00Z', message: 'old success' } });
     const view = render(<AboutSettings />);
-    expect(view.getByRole('heading', { name: 'aboutSettings.availableTitle' })).toBeTruthy();
+    expect(view.getByText('aboutSettings.latestVersion')).toBeTruthy();
+    expect(view.getByText('v0.5.18')).toBeTruthy();
     expect(view.getByText('aboutSettings.lastInstall')).toBeTruthy();
     expect(view.getByText(/v0.5.17 ·/)).toBeTruthy();
     expect(view.queryByText('old success')).toBeNull();
@@ -211,11 +213,30 @@ describe('AboutSettings', () => {
     h.useSystemVersion.mockReturnValue({ versionInfo: { os: 'windows', version: '0.5.17' }, refetch: vi.fn() });
     h.useSelfUpdate.mockReturnValue({ status: { operation: 'restart', state: 'succeeded', message: 'restarted' } });
     const view = render(<AboutSettings />);
-    expect(view.getByRole('heading', { name: 'aboutSettings.checkFailed' })).toBeTruthy();
+    expect(view.getByText('aboutSettings.checkFailed')).toBeTruthy();
     expect(view.queryByText('aboutSettings.reinstallNow')).toBeNull();
     expect(view.queryByText('restarted')).toBeNull();
     view.getByRole('button', { name: 'aboutSettings.retryCheck' }).click();
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('shows a previous install error while keeping the latest release available', () => {
+    h.useSelfUpdate.mockReturnValue({ status: { operation: 'update', state: 'failed',
+      targetVersion: 'v0.5.18', error: 'Download failed' } });
+    const view = render(<AboutSettings />);
+    expect(view.getByText('aboutSettings.lastFailure')).toBeTruthy();
+    expect(view.getByText('Download failed')).toBeTruthy();
+    expect(view.getByRole('button', { name: 'aboutSettings.updateNow' })).toBeTruthy();
+  });
+
+  it('announces an installation in progress and hides installation controls', () => {
+    h.useSelfUpdate.mockReturnValue({ isUpdating: true, status: { operation: 'update',
+      state: 'downloading', message: 'Downloading' } });
+    const view = render(<AboutSettings />);
+    expect(view.getByText('aboutSettings.updateInProgress')).toBeTruthy();
+    expect(view.getByText('Downloading')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'aboutSettings.updateNow' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'aboutSettings.checkAgain' })).toBeNull();
   });
 
   it('keeps reinstall under installation options only for matching versions', async () => {
@@ -224,7 +245,7 @@ describe('AboutSettings', () => {
     h.useUpdateCheck.mockReturnValue({ updateInfo: { currentVersion: 'v0.5.17',
       latestVersion: '0.5.17', updateAvailable: false } });
     const view = render(<AboutSettings />);
-    expect(view.getByRole('heading', { name: 'aboutSettings.currentTitle' })).toBeTruthy();
+    expect(view.getByText('aboutSettings.currentTitle')).toBeTruthy();
     view.getByText('aboutSettings.installOptions').click();
     view.getByText('aboutSettings.reinstallNow').click();
     await vi.waitFor(() => expect(startUpdate).toHaveBeenCalledWith(true));

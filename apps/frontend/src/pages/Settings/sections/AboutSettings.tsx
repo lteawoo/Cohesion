@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
+import SettingRow from '../components/SettingRow';
 import { useUpdateCheck } from '@/features/status/hooks/useUpdateCheck';
 import { useSystemVersion } from '@/features/status/hooks/useSystemVersion';
 import { useSelfUpdate } from '@/features/status/hooks/useSelfUpdate';
@@ -41,10 +42,10 @@ export default function AboutSettings() {
   const history = selfUpdateStatus?.operation === 'update' &&
     ['succeeded', 'failed'].includes(selfUpdateStatus.state) ? selfUpdateStatus : null;
   const updated = history?.updatedAt ? new Date(history.updatedAt) : null;
-  const heading = busy ? t('aboutSettings.updateInProgress')
+  const versionStatus = busy ? t('aboutSettings.updateInProgress')
     : !known ? t(isLoading ? 'aboutSettings.checking' : 'aboutSettings.checkFailed')
-    : available ? t('aboutSettings.availableTitle', { version: latestVersion })
-    : t(sameVersion ? 'aboutSettings.currentTitle' : 'aboutSettings.publishedTitle', { version: latestVersion });
+    : sameVersion ? t('aboutSettings.currentTitle')
+    : null;
   const isHomebrewInstall = installChannel === 'homebrew';
   const isPackageInstall = installChannel === 'package';
   const isSystemdInstall = installChannel === 'systemd';
@@ -66,64 +67,84 @@ export default function AboutSettings() {
     <div className="settings-section settings-section--compact">
       <SettingSectionHeader title={t('aboutSettings.sectionTitle')} />
 
-      <SettingGroup title={t('aboutSettings.cardTitle')}>
-        <div className="update-panel">
-          <div aria-live="polite">
-            <h3>{heading}</h3>
-            <Text type="secondary">{t('aboutSettings.currentVersion')} · {currentVersion || '—'}</Text>
-            {isUpdating && selfUpdateStatus?.message && <p>{selfUpdateStatus.message}</p>}
-          </div>
-          <div className="update-actions">
-            {available && canStartUpdate && !busy && (
-              <Button type="primary" onClick={() => void handleStartUpdate(false)}>
-                {t('aboutSettings.updateNow', { version: latestVersion })}
-              </Button>
+      <SettingGroup
+        title={t('aboutSettings.cardTitle')}
+        action={!busy && (
+          <Button loading={isLoading} onClick={() => { void checkVersion(); void checkRelease(); }}>
+            {t(known || isLoading ? 'aboutSettings.checkAgain' : 'aboutSettings.retryCheck')}
+          </Button>
+        )}
+      >
+        <div className="settings-row-list">
+          <SettingRow left={t('aboutSettings.currentVersion')} right={currentVersion || '—'} />
+          <SettingRow
+            left={t('aboutSettings.latestVersion')}
+            right={(
+              <Space size={8} wrap>
+                <div className="settings-label-stack" aria-live="polite">
+                  {known && <span>{latestVersion}</span>}
+                  {versionStatus && <Text type="secondary">{versionStatus}</Text>}
+                  {isUpdating && selfUpdateStatus?.message && <Text type="secondary">{selfUpdateStatus.message}</Text>}
+                </div>
+                {known && <a href={updateInfo.releaseUrl} target="_blank" rel="noreferrer">
+                  {t('aboutSettings.releaseNotes')}
+                </a>}
+                {available && canStartUpdate && !busy && (
+                  <Button
+                    type="primary"
+                    aria-label={t('aboutSettings.updateNow', { version: latestVersion })}
+                    onClick={() => void handleStartUpdate(false)}
+                  >
+                    {t('aboutSettings.install')}
+                  </Button>
+                )}
+              </Space>
             )}
-            {!busy && <Button loading={isLoading} onClick={() => { void checkVersion(); void checkRelease(); }}>
-              {t(known ? 'aboutSettings.checkAgain' : 'aboutSettings.retryCheck')}
-            </Button>}
-            {known && <a href={updateInfo.releaseUrl} target="_blank" rel="noreferrer">
-              {t('aboutSettings.releaseNotes')}
-            </a>}
-          </div>
-          {isHomebrewInstall ? (
-            <Space direction="vertical" size={4} className="settings-stack-full">
-              <Text type="secondary">{t('aboutSettings.homebrewUpdateHint')}</Text>
-              <Text type="secondary">{t('aboutSettings.homebrewUpdateDetail')}</Text>
-              <Text code>brew upgrade cohesion</Text>
-            </Space>
-          ) : isPackageInstall ? (
-            <Space direction="vertical" size={4} className="settings-stack-full">
-              <Text type="secondary">{t('aboutSettings.packageUpdateHint')}</Text>
-              <Text type="secondary">{t('aboutSettings.packageUpdateDetail')}</Text>
-              <Text code>sudo dpkg -i ./cohesion_&lt;version&gt;_&lt;arch&gt;.deb</Text>
-              <Text code>sudo rpm -Uvh ./cohesion-&lt;version&gt;-1.&lt;arch&gt;.rpm</Text>
-            </Space>
-          ) : isSystemdInstall ? (
-            <Space direction="vertical" size={4} className="settings-stack-full">
-              <Text type="secondary">{t('aboutSettings.systemdUpdateHint')}</Text>
-              <Text type="secondary">{t('aboutSettings.systemdUpdateDetail')}</Text>
-              <Text code>sudo ./install.sh --user &lt;service-user&gt;</Text>
-            </Space>
-          ) : isMacOS ? (
-            <Space direction="vertical" size={4} className="settings-stack-full">
-              <Text type="secondary">{t('aboutSettings.macOsDirectUpdateHint')}</Text>
-              <Text type="secondary">{t('aboutSettings.macOsDirectUpdateDetail')}</Text>
-              <Text code>brew install lteawoo/cohesion/cohesion</Text>
-            </Space>
-          ) : null}
-          {sameVersion && canStartUpdate && !busy && <details>
-            <summary>{t('aboutSettings.installOptions')}</summary>
-            <Button onClick={() => void handleStartUpdate(true)}>{t('aboutSettings.reinstallNow')}</Button>
-          </details>}
-          {history && !busy && <div className="update-history">
-            <span>{t(history.state === 'failed' ? 'aboutSettings.lastFailure' : 'aboutSettings.lastInstall')}</span>
-            <span>{[history.targetVersion, updated && Number.isFinite(updated.getTime())
-              ? updated.toLocaleString(i18n?.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'short' }) : null]
-              .filter(Boolean).join(' · ') || '—'}</span>
-            {history.state === 'failed' && <Text type="danger">{history.error || history.message}</Text>}
-          </div>}
+          />
+          {history && !busy && (
+            <SettingRow
+              left={t(history.state === 'failed' ? 'aboutSettings.lastFailure' : 'aboutSettings.lastInstall')}
+              right={(
+                <div className="settings-label-stack">
+                  <Text type="secondary">{[history.targetVersion, updated && Number.isFinite(updated.getTime())
+                    ? updated.toLocaleString(i18n?.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'short' }) : null]
+                    .filter(Boolean).join(' · ') || '—'}</Text>
+                  {history.state === 'failed' && <Text type="danger">{history.error || history.message}</Text>}
+                </div>
+              )}
+            />
+          )}
         </div>
+        {isHomebrewInstall ? (
+          <Space direction="vertical" size={4} className="settings-stack-full">
+            <Text type="secondary">{t('aboutSettings.homebrewUpdateHint')}</Text>
+            <Text type="secondary">{t('aboutSettings.homebrewUpdateDetail')}</Text>
+            <Text code>brew upgrade cohesion</Text>
+          </Space>
+        ) : isPackageInstall ? (
+          <Space direction="vertical" size={4} className="settings-stack-full">
+            <Text type="secondary">{t('aboutSettings.packageUpdateHint')}</Text>
+            <Text type="secondary">{t('aboutSettings.packageUpdateDetail')}</Text>
+            <Text code>sudo dpkg -i ./cohesion_&lt;version&gt;_&lt;arch&gt;.deb</Text>
+            <Text code>sudo rpm -Uvh ./cohesion-&lt;version&gt;-1.&lt;arch&gt;.rpm</Text>
+          </Space>
+        ) : isSystemdInstall ? (
+          <Space direction="vertical" size={4} className="settings-stack-full">
+            <Text type="secondary">{t('aboutSettings.systemdUpdateHint')}</Text>
+            <Text type="secondary">{t('aboutSettings.systemdUpdateDetail')}</Text>
+            <Text code>sudo ./install.sh --user &lt;service-user&gt;</Text>
+          </Space>
+        ) : isMacOS ? (
+          <Space direction="vertical" size={4} className="settings-stack-full">
+            <Text type="secondary">{t('aboutSettings.macOsDirectUpdateHint')}</Text>
+            <Text type="secondary">{t('aboutSettings.macOsDirectUpdateDetail')}</Text>
+            <Text code>brew install lteawoo/cohesion/cohesion</Text>
+          </Space>
+        ) : null}
+        {sameVersion && canStartUpdate && !busy && <details className="settings-disclosure">
+          <summary>{t('aboutSettings.installOptions')}</summary>
+          <Button onClick={() => void handleStartUpdate(true)}>{t('aboutSettings.reinstallNow')}</Button>
+        </details>}
       </SettingGroup>
 
       <SettingGroup title={t('aboutSettings.cohesionCardTitle')}>
