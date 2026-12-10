@@ -66,6 +66,12 @@ Cohesion connects from the server or container to TCP port 445 using SMB 3.1.1 w
 
 Members with read access can browse and download individual files. In **Settings → External storage**, administrators can test a connection, replace its password, and pause or resume it. Pausing the connection interrupts new reads in every space that uses it.
 
+## Connect Google Drive
+
+Create a Web application OAuth client in a Google Cloud project with the Google Drive API enabled. Register the Cohesion callback ending in `/api/external-storage/google/callback` as its authorized redirect URI. Set `COHESION_GOOGLE_DRIVE_OAUTH_FILE` to the downloaded web client JSON file and `COHESION_GOOGLE_DRIVE_REDIRECT_URI` to the full callback address before starting Cohesion. Keep the client file in server storage with restricted access. During local development, `http://localhost:31818/api/external-storage/google/callback` is one option if Cohesion listens on that port.
+
+A server administrator can choose **Google Drive** when adding a space. Sign in to Google, choose a folder in My Drive, and add the space. Cohesion requests the Google Drive read-only scope. Space members can browse and download ordinary files in the selected folder. Manage or reauthorize the connection in **Settings → External storage**. Reauthorization uses the same Google account as the original connection.
+
 ## Browse a space
 
 Folders, search results, Home and Favorites share the album and list views. Use the view switch to change all four for your account in this browser. On a desktop, click to select a file and double-click to open it. On a phone, tap to open and press and hold to select. When you download a selection from several spaces, each space produces a separate download. Your browser may ask you to allow multiple downloads. From Home or Favorites, follow an item’s location to upload to its folder, rename the item or move it.

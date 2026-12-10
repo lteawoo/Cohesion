@@ -65,8 +65,9 @@ var (
 )
 
 type Manager struct {
-	db  *sql.DB
-	key cipher.AEAD
+	db     *sql.DB
+	key    cipher.AEAD
+	google *googleClient
 }
 
 func New(db *sql.DB, secret string) (*Manager, error) {
@@ -201,6 +202,9 @@ func (m *Manager) UpdatePassword(ctx context.Context, id int64, password string)
 	if err != nil {
 		return err
 	}
+	if c.Kind != SMB {
+		return ErrInvalid
+	}
 	config := Config{Name: c.Name, Host: c.Host, Share: c.Share, Username: c.Username, Domain: c.Domain, Password: password}
 	if _, err := m.BrowseSMB(ctx, config, ""); err != nil {
 		return err
@@ -288,7 +292,11 @@ func (m *Manager) BrowseConnection(ctx context.Context, id int64, relative strin
 	if c.Paused {
 		return nil, ErrPaused
 	}
-	return m.list(ctx, c, relative, "")
+	root := ""
+	if c.Kind == GoogleDrive {
+		root = "root"
+	}
+	return m.list(ctx, c, relative, root)
 }
 
 func (m *Manager) Browse(ctx context.Context, spaceID int64, relative string) ([]Entry, error) {
@@ -311,7 +319,15 @@ func (m *Manager) list(ctx context.Context, c Connection, relative, root string)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := listSMB(ctx, config, root, relative)
+	var entries []Entry
+	if c.Kind == GoogleDrive {
+		if m.google == nil {
+			return nil, ErrUnavailable
+		}
+		entries, err = m.google.list(ctx, config.Password, root, relative)
+	} else {
+		entries, err = listSMB(ctx, config, root, relative)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -340,12 +356,18 @@ func (m *Manager) Open(ctx context.Context, spaceID int64, relative string) (*Re
 	if c.Paused {
 		return nil, ErrPaused
 	}
-	if c.Kind != SMB {
+	if c.Kind != SMB && c.Kind != GoogleDrive {
 		return nil, fmt.Errorf("storage kind %q: %w", c.Kind, ErrInvalid)
 	}
 	config, err := m.config(c)
 	if err != nil {
 		return nil, err
+	}
+	if c.Kind == GoogleDrive {
+		if m.google == nil {
+			return nil, ErrUnavailable
+		}
+		return m.google.open(ctx, config.Password, source.Root, relative)
 	}
 	return openSMB(ctx, config, source.Root, relative)
 }

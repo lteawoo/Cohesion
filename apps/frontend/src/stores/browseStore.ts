@@ -155,7 +155,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
       set({
         ...(clearListing ? { content: [] } : {}),
-        error: remote ? new Error(i18n.t(storageErrorKey(e))) : normalizeBrowseError(e, {
+        error: remote ? new Error(i18n.t(storageErrorKey(e, current.selectedSpace?.source_kind))) : normalizeBrowseError(e, {
           fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
           t: (key) => i18n.t(key),
         }),

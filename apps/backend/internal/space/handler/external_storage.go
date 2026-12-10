@@ -24,6 +24,8 @@ func (h *Handler) SetExternalStorage(storage *externalstorage.Manager) {
 
 func externalStorageError(err error) *web.Error {
 	switch {
+	case errors.Is(err, externalstorage.ErrOAuthPending):
+		return &web.Error{Code: http.StatusConflict, Message: "storage_oauth_pending"}
 	case errors.Is(err, externalstorage.ErrInvalid):
 		return &web.Error{Code: http.StatusBadRequest, Message: "invalid_storage_selection"}
 	case errors.Is(err, externalstorage.ErrConflict):
@@ -44,6 +46,8 @@ func externalStorageError(err error) *web.Error {
 }
 
 type remoteSpaceRequest struct {
+	Kind         externalstorage.Kind    `json:"kind,omitempty"`
+	GoogleState  string                  `json:"googleState,omitempty"`
 	Name         string                  `json:"name"`
 	Root         string                  `json:"root"`
 	ConnectionID int64                   `json:"connectionId"`
@@ -63,7 +67,12 @@ func (h *Handler) handleExternalStorage(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 	invalidBody := &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body"}
+	if strings.HasPrefix(resource, "google/") {
+		return h.handleGoogleStorage(w, r, resource, claims.UserID, decoder)
+	}
 	switch {
+	case resource == "capabilities" && r.Method == http.MethodGet:
+		return writeJSON(w, http.StatusOK, map[string]bool{"googleDrive": service.GoogleEnabled()})
 	case resource == "connections" && r.Method == http.MethodGet:
 		items, err := service.List(ctx)
 		if err != nil {
@@ -100,7 +109,16 @@ func (h *Handler) handleExternalStorage(w http.ResponseWriter, r *http.Request) 
 		if req.Name == "" || len(req.Name) > 100 || strings.ContainsRune(req.Name, 0) {
 			return invalidBody
 		}
-		id, err := service.CreateSMBSpace(ctx, req.Name, req.Root, req.ConnectionID, req.Config)
+		var id int64
+		var err error
+		switch req.Kind {
+		case externalstorage.GoogleDrive:
+			id, err = service.CreateGoogleSpace(ctx, claims.UserID, req.Name, req.Root, req.GoogleState, req.ConnectionID)
+		case "", externalstorage.SMB:
+			id, err = service.CreateSMBSpace(ctx, req.Name, req.Root, req.ConnectionID, req.Config)
+		default:
+			return externalStorageError(externalstorage.ErrInvalid)
+		}
 		h.auditStorage(r, "storage.space.create", req.ConnectionID, err)
 		if err != nil {
 			return externalStorageError(err)
@@ -239,4 +257,74 @@ func (h *Handler) handleRemoteTicket(w http.ResponseWriter, r *http.Request, spa
 		"fileName":    ticket.FileName,
 		"expiresAt":   ticket.ExpiresAt.Format(time.RFC3339),
 	})
+}
+
+func (h *Handler) handleGoogleStorage(w http.ResponseWriter, r *http.Request, resource string, actor int64, decoder *json.Decoder) *web.Error {
+	service := h.externalStorage
+	ctx := r.Context()
+	switch {
+	case resource == "google/start" && r.Method == http.MethodPost:
+		var req struct {
+			Name         string `json:"name"`
+			ConnectionID int64  `json:"connectionId"`
+		}
+		if decoder.Decode(&req) != nil {
+			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body"}
+		}
+		state, loginURL, err := service.StartGoogle(ctx, actor, req.ConnectionID, req.Name)
+		if err != nil {
+			return externalStorageError(err)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, http.StatusOK, map[string]string{"state": state, "url": loginURL})
+	case resource == "google/callback" && r.Method == http.MethodGet:
+		query := r.URL.Query()
+		err := service.CompleteGoogle(ctx, actor, query.Get("state"), query.Get("code"))
+		h.auditStorage(r, "storage.google.oauth", 0, err)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, "<!doctype html><meta charset=utf-8><title>Google Drive</title><p>Google Drive authorization failed. Return to Cohesion.</p>")
+			return nil
+		}
+		_, _ = io.WriteString(w, "<!doctype html><meta charset=utf-8><title>Google Drive</title><p>Google Drive authorization complete. Return to Cohesion.</p><script>window.close()</script>")
+		return nil
+	case resource == "google/status" && r.Method == http.MethodGet:
+		ready, err := service.GoogleStatus(actor, r.URL.Query().Get("state"))
+		if err != nil {
+			return externalStorageError(err)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, http.StatusOK, map[string]bool{"ready": ready})
+	case resource == "google/folders" && r.Method == http.MethodPost:
+		var req struct {
+			State string `json:"state"`
+			Path  string `json:"path"`
+		}
+		if decoder.Decode(&req) != nil {
+			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body"}
+		}
+		folders, err := service.BrowseGoogleDraft(ctx, actor, req.State, req.Path)
+		if err != nil {
+			return externalStorageError(err)
+		}
+		return writeJSON(w, http.StatusOK, folders)
+	case resource == "google/connections" && r.Method == http.MethodPost:
+		var req struct {
+			State string `json:"state"`
+		}
+		if decoder.Decode(&req) != nil {
+			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body"}
+		}
+		id, err := service.CreateGoogleConnection(ctx, actor, req.State)
+		h.auditStorage(r, "storage.connection.create", id, err)
+		if err != nil {
+			return externalStorageError(err)
+		}
+		return writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+	default:
+		return &web.Error{Code: http.StatusMethodNotAllowed, Message: "Method not allowed"}
+	}
 }

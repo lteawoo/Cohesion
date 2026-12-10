@@ -200,7 +200,7 @@ func emitAccessLog(r *http.Request, status, size int, duration time.Duration) {
 		Str("method", r.Method).
 		Str("path", r.URL.Path)
 
-	if rawQuery := strings.TrimSpace(r.URL.RawQuery); rawQuery != "" && r.URL.Path != "/api/shared-file" {
+	if rawQuery := strings.TrimSpace(r.URL.RawQuery); rawQuery != "" && r.URL.Path != "/api/shared-file" && !strings.HasPrefix(r.URL.Path, "/api/external-storage/google/") {
 		event = event.Str("query", rawQuery)
 	}
 
@@ -301,6 +301,13 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	storage, err := externalstorage.New(db, prewarmed.storageSecret)
 	if err != nil {
 		return nil, nil, nil, nil, err
+	}
+	driveConfig, err := externalstorage.GoogleConfigFromFile(os.Getenv("COHESION_GOOGLE_DRIVE_OAUTH_FILE"), os.Getenv("COHESION_GOOGLE_DRIVE_REDIRECT_URI"))
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("load Google Drive OAuth configuration: %w", err)
+	}
+	if err := storage.ConfigureGoogle(driveConfig); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("configure Google Drive OAuth: %w", err)
 	}
 	spaceHandler.SetExternalStorage(storage)
 	spaceHandler.SetTransferRuntime(transfers)

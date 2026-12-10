@@ -1,5 +1,6 @@
+import { storagePathName } from '@/features/externalStorage/drivePath';
 import {
-  DeleteOutlined, FolderFilled, FolderOpenOutlined, HddOutlined, SettingOutlined,
+  ApartmentOutlined, CloudOutlined, DeleteOutlined, FolderFilled, FolderOpenOutlined, HddOutlined, SettingOutlined,
 } from "@ant-design/icons";
 import { Button, Dropdown } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -60,6 +61,8 @@ function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, 
     };
   }, [isActive]);
 
+  const SourceIcon = space.source_kind === "smb" ? ApartmentOutlined
+    : space.source_kind === "google_drive" ? CloudOutlined : HddOutlined;
   return (
     <div className="space-nav-header" ref={headerRef}>
       <button
@@ -79,7 +82,7 @@ function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, 
           }
         } : undefined}
       >
-        <HddOutlined className="space-nav-icon" aria-hidden="true" />
+        <SourceIcon className="space-nav-icon" aria-hidden="true" />
         <bdi className="space-nav-label">{space.space_name}</bdi>
       </button>
       {onDelete && (
@@ -157,8 +160,9 @@ export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: Spac
   }
 
   const segments = selectedPath.split("/");
-  const currentName = segments[segments.length - 1];
-  const parentName = segments[segments.length - 2];
+  const kind = spaces.find(item => item.id === selectedSpaceId)?.source_kind;
+  const currentName = storagePathName(segments[segments.length - 1] || "", kind);
+  const parentName = storagePathName(segments[segments.length - 2] || "", kind);
   const parentPath = segments.slice(0, -1).join("/");
   const childFolders = isBrowsing && selectedSpaceId !== undefined && !error
     ? content.filter((item) => item.isDir)

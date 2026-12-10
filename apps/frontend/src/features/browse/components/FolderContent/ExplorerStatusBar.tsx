@@ -1,3 +1,5 @@
+import { storagePathName } from '@/features/externalStorage/drivePath';
+import type { StorageKind } from '@/features/externalStorage/api';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dropdown } from 'antd';
 import { EllipsisOutlined, FolderOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
@@ -8,6 +10,7 @@ import './explorerStatus.css';
 
 interface Props {
   spaceName?: string;
+  storageKind?: StorageKind;
   path: string;
   search?: string;
   selection: FileNode[];
@@ -15,15 +18,16 @@ interface Props {
   children: ReactNode;
 }
 
-function FolderPath({ spaceName, path, onNavigate }: Pick<Props, 'spaceName' | 'path' | 'onNavigate'>) {
+function FolderPath({ spaceName, path, onNavigate, storageKind }: Pick<Props, 'spaceName' | 'path' | 'onNavigate' | 'storageKind'>) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const [compact, setCompact] = useState(false);
-  const names = [spaceName || '', ...path.split('/').filter(Boolean)];
+  const rawParts = path.split('/').filter(Boolean);
+  const names = [spaceName || '', ...rawParts.map(part => storagePathName(part, storageKind))];
   const current = names.at(-1);
   const full = names.join(' / ');
-  const toPath = (index: number) => names.slice(1, index + 1).join('/');
+  const toPath = (index: number) => rawParts.slice(0, index).join('/');
   useLayoutEffect(() => {
     const container = viewport.current;
     const width = measure.current;
@@ -64,7 +68,7 @@ function FolderPath({ spaceName, path, onNavigate }: Pick<Props, 'spaceName' | '
   );
 }
 
-export default function ExplorerStatusBar({ spaceName, path, search, selection, onNavigate, children }: Props) {
+export default function ExplorerStatusBar({ spaceName, storageKind, path, search, selection, onNavigate, children }: Props) {
   const { t } = useTranslation();
   const single = selection.length === 1 ? selection[0] : undefined;
   const size = selection.length && selection.every(file => !file.isDir)
@@ -85,7 +89,7 @@ export default function ExplorerStatusBar({ spaceName, path, search, selection, 
               {t('folderContent.searchBreadcrumb')}{search && ` / ${search}`}
             </span>
           </nav>
-        ) : <FolderPath spaceName={spaceName} path={path} onNavigate={onNavigate} />}
+        ) : <FolderPath storageKind={storageKind} spaceName={spaceName} path={path} onNavigate={onNavigate} />}
         {children}
       </div>
     </footer>

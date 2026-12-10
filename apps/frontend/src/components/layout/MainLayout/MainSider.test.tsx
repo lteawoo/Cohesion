@@ -48,6 +48,7 @@ vi.mock('@/stores/spaceStore', () => ({
   useSpaceStore: (selector: (state: typeof h.spaceState) => unknown) => selector(h.spaceState),
 }));
 
+vi.mock('@/features/externalStorage/api', () => ({ externalStorageAPI: { capabilities: () => Promise.resolve({ googleDrive: false }) } }));
 vi.mock('@/features/externalStorage/RemoteSpaceModal', () => ({ default: () => <div data-testid="smb-setup-modal" /> }));
 
 vi.mock('@/features/space/components/DirectorySetupModal', () => ({

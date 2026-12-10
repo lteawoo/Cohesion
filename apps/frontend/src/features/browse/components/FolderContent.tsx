@@ -1,3 +1,4 @@
+import { storagePathName } from '@/features/externalStorage/drivePath';
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Empty, App, Grid, Button, Menu, theme, Spin, Alert } from 'antd';
 import { FolderOpenOutlined, DownloadOutlined, CopyOutlined, DeleteOutlined, EditOutlined, CloseOutlined, MoreOutlined, ShareAltOutlined, StarOutlined, StarFilled } from '@ant-design/icons';
@@ -854,7 +855,7 @@ const FolderContent: React.FC = () => {
     );
   }
 
-  const folderLocationSegments = [selectedSpace?.space_name, ...selectedPath.split('/').filter(Boolean)];
+  const folderLocationSegments = [selectedSpace?.space_name, ...selectedPath.split('/').filter(Boolean).map(part => storagePathName(part, remoteStorage))];
   const externalLabel = remoteStorage ? t('externalStorage.readOnly') : undefined;
   const toolbarLocation = isSearchMode
     ? { name: t('mainLayout.search'), parentPath: '' }
@@ -1297,7 +1298,7 @@ const FolderContent: React.FC = () => {
       />
 
       {!previewFile && (
-        <ExplorerStatusBar spaceName={selectedSpace?.space_name} path={selectedPath}
+        <ExplorerStatusBar spaceName={selectedSpace?.space_name} storageKind={selectedSpace?.source_kind} path={selectedPath}
           search={isSearchMode ? searchSource.query.trim() : undefined}
           selection={isSearchMode ? [] : Array.from(selectedItems).flatMap(path => contentByPath.get(path) ?? [])}
           onNavigate={handleNavigate}>
