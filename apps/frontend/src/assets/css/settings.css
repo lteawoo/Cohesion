@@ -181,6 +181,56 @@
   min-width: 0;
 }
 
+.settings-audit-table .ant-table-tbody > tr[aria-current="true"] > td.ant-table-cell {
+  background-color: var(--ant-control-item-bg-active, var(--ant-color-fill-secondary));
+}
+
+.settings-audit-table .ant-table-tbody > tr[aria-current="true"] > td:first-child {
+  box-shadow: inset 2px 0 var(--ant-color-text-secondary);
+}
+
+.settings-audit-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.settings-audit-detail .settings-row {
+  min-height: 40px;
+}
+
+.settings-audit-detail .settings-row-control {
+  text-align: end;
+}
+
+.settings-audit-detail-summary {
+  min-height: 40px;
+}
+
+.settings-audit-detail-action {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-audit-detail-metadata {
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  padding-block-start: 16px;
+}
+
+.settings-audit-detail-metadata h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-audit-detail-metadata pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .settings-table-link {
   padding: 0;
   border: 0;

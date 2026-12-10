@@ -13,6 +13,7 @@ import {
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
+import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
@@ -392,6 +393,7 @@ const AuditLogsSettings = () => {
 
       <SettingGroup title={t('auditSettings.listTitle')}>
         <Table<AuditLogItem>
+          className="settings-audit-table"
           rowKey="id"
           size="small"
           loading={loading}
@@ -399,6 +401,7 @@ const AuditLogsSettings = () => {
           dataSource={items}
           pagination={false}
           onRow={(record: AuditLogItem) => ({
+            'aria-current': selectedLog?.id === record.id ? true : undefined,
             onClick: () => {
               void handleSelectLog(record);
             },
@@ -426,38 +429,27 @@ const AuditLogsSettings = () => {
       <SettingGroup title={t('auditSettings.detailTitle')}>
         <Spin spinning={detailLoading}>
           {selectedLog ? (
-            <Space orientation="vertical" size="small" className="settings-stack-full">
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnOccurredAt')}:</Text>
-                <Text>{formatDateTime(selectedLog.occurredAt)}</Text>
-              </Space>
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnActor')}:</Text>
-                <Text>{selectedLog.actor}</Text>
-              </Space>
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnAction')}:</Text>
-                <Text code>{selectedLog.action}</Text>
-              </Space>
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnResult')}:</Text>
+            <div className="settings-audit-detail settings-section--compact">
+              <Space size={8} wrap className="settings-audit-detail-summary">
+                <h3 className="settings-audit-detail-action"><code>{selectedLog.action}</code></h3>
                 <Tag color={resultTagColor[selectedLog.result]}>
                   {t(`auditSettings.result.${selectedLog.result}`)}
                 </Tag>
               </Space>
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnTarget')}:</Text>
-                <Text>{selectedLog.target}</Text>
-              </Space>
-              <Space size="small" wrap>
-                <Text strong>{t('auditSettings.columnRequestId')}:</Text>
-                <Text type="secondary">{selectedLog.requestId}</Text>
-              </Space>
-              <Text strong>{t('auditSettings.metadataTitle')}</Text>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                {JSON.stringify(selectedLog.metadata, null, 2)}
-              </pre>
-            </Space>
+              <div className="settings-row-list">
+                <SettingRow left={t('auditSettings.columnOccurredAt')} right={formatDateTime(selectedLog.occurredAt)} />
+                <SettingRow left={t('auditSettings.columnActor')} right={selectedLog.actor} />
+                <SettingRow left={t('auditSettings.columnTarget')} right={selectedLog.target} />
+                <SettingRow
+                  left={t('auditSettings.columnRequestId')}
+                  right={<Text type="secondary">{selectedLog.requestId}</Text>}
+                />
+              </div>
+              <div className="settings-audit-detail-metadata">
+                <h3>{t('auditSettings.metadataTitle')}</h3>
+                <pre>{JSON.stringify(selectedLog.metadata, null, 2)}</pre>
+              </div>
+            </div>
           ) : (
             <Text type="secondary">{t('auditSettings.selectRowHint')}</Text>
           )}
