@@ -11,6 +11,7 @@ import (
 const (
 	ProductionStateRootEnv            = "COHESION_STATE_ROOT"
 	InstallChannelEnv                 = "COHESION_INSTALL_CHANNEL"
+	DockerInstallChannel              = "docker"
 	defaultProductionAppDirName       = ".cohesion"
 	defaultLinuxProductionRootDir     = "/var/lib/cohesion"
 	defaultProductionConfigDirName    = "config"

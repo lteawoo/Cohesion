@@ -245,6 +245,20 @@ func TestStartUpdateReturnsBadRequestOnSystemdInstall(t *testing.T) {
 	}
 }
 
+func TestStartUpdateReturnsComposeGuidanceForDocker(t *testing.T) {
+	handler := NewHandler(nil, nil, Meta{
+		Version:        "v0.3.0",
+		RuntimeOS:      "linux",
+		InstallChannel: InstallChannelDocker,
+	}, newTestStatusStore(t))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/system/update/start?force=1", nil)
+	err := handler.StartUpdate(httptest.NewRecorder(), req)
+	if err == nil || err.Code != http.StatusBadRequest || !strings.Contains(err.Message, "docker compose up -d --build") {
+		t.Fatalf("expected Compose update guidance, got %+v", err)
+	}
+}
+
 func TestRestartServerReturnsAcceptedResponse(t *testing.T) {
 	restartChan := make(chan RestartRequest, 1)
 	handler := NewHandler(restartChan, make(chan struct{}, 1), Meta{

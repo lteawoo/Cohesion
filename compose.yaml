@@ -1,0 +1,22 @@
+services:
+  cohesion:
+    build:
+      context: .
+      args:
+        COHESION_UID: "${COHESION_UID:-1000}"
+        COHESION_GID: "${COHESION_GID:-1000}"
+        COHESION_VERSION: "${COHESION_VERSION:-dev}"
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${COHESION_BIND_ADDRESS:-127.0.0.1}:${COHESION_HTTP_PORT:-3000}:3000"
+    volumes:
+      - cohesion-state:/var/lib/cohesion
+      - type: bind
+        source: "${COHESION_SHARE_PATH:?Set COHESION_SHARE_PATH to an existing host directory}"
+        target: /shares
+        bind:
+          create_host_path: false
+
+volumes:
+  cohesion-state:

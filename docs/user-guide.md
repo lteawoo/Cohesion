@@ -20,6 +20,30 @@ Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)
 
 If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
+### Install with Docker Compose
+
+Open the Cohesion source directory with `compose.yaml`. Create a `.env` file there with the absolute path of an existing folder or drive on the Docker host.
+
+| What to share | Entry in `.env` |
+| --- | --- |
+| A Windows drive | `COHESION_SHARE_PATH=D:/` |
+| A Windows folder | `COHESION_SHARE_PATH=D:/Media` |
+| A Linux folder | `COHESION_SHARE_PATH=/srv/media` |
+| A macOS folder | `COHESION_SHARE_PATH=/Users/alex/Media` |
+
+On Windows, use Docker Desktop in Linux containers mode and make the drive available for file sharing if Docker Desktop prompts for access. Run the following from the source directory.
+
+```sh
+docker compose up -d --build
+```
+
+Open [localhost:3000](http://localhost:3000), finish administrator setup, and add a space. The folder picker starts at `/shares`. With the whole D drive connected, `D:\Media` is `/shares/Media` and `D:\Projects` is `/shares/Projects`. Each can be its own space with its own permissions. Folders you add on the host appear under `/shares` without recreating the container.
+
+- The mount is read/write by default. Changes in Cohesion update the original files when the container's user has permission. To make the mount read-only for every space on it, set `read_only: true` on the `/shares` volume entry in Compose. On Linux the image uses UID and GID 1000 by default. Set `COHESION_UID` and `COHESION_GID` in `.env` before the first build if the folders require a different account.
+- The `cohesion-state` volume keeps the database, configuration, and credentials when you recreate the container. Keep the Compose project name and volume when updating. `docker compose down -v` removes the state for this installation.
+- Set `COHESION_HTTP_PORT` in `.env` to change the host port. Set `COHESION_BIND_ADDRESS=0.0.0.0` to allow connections from your LAN. The default publishes HTTP and WebDAV on loopback. FTP and SFTP are disabled and their ports are unpublished in the Compose example.
+- If a Linux host already mounts an SMB share in a local directory, use that directory as `COHESION_SHARE_PATH`. Mount it on the host before starting Compose.
+
 ## Find recent files on Home
 
 Choose **Cohesion** in the header to return home. **Recently added** shows files the server first found after it finished indexing a space for the first time. A photo copied into a space today appears under today even if its modification date is years earlier.
@@ -117,6 +141,10 @@ Open **Settings → About** to see the running version, check for updates, and o
 - For an archive installed with systemd, run `sudo ./install.sh --user <service-user>` from the new archive with the same service account and any custom install or state paths.
 - For a `.deb` or `.rpm` install, upgrade using the package manager or the latest package for your distribution.
 
+### Docker Compose Install
+
+Update the source in the same project directory and run `docker compose up -d --build` again. Compose reuses the state volume. A build displays `dev` unless you set `COHESION_VERSION` to the version of the source you built.
+
 ## First Time Setup
 
 1. Open Cohesion in your browser.
@@ -139,6 +167,8 @@ cohesion admin reset-password
 ```
 
 For a downloaded binary, run `./cohesion admin reset-password` on macOS or Linux, or `.\cohesion.exe admin reset-password` in Windows PowerShell, from the directory containing the executable. For the standard Linux package service, use `sudo -u cohesion env COHESION_STATE_ROOT=/var/lib/cohesion cohesion admin reset-password`. If you use a different state root when starting Cohesion, set the same `COHESION_STATE_ROOT` for recovery.
+
+For Docker Compose, run `docker compose exec cohesion cohesion admin reset-password`.
 
 Check the displayed database path. Press Enter to select the only administrator, or type the username from the list. Enter the new password twice. The terminal hides both password entries. Press Ctrl+C to cancel. After the confirmation message, sign in with the new password.
 
