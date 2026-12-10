@@ -140,20 +140,40 @@ describe('AuditLogsSettings', () => {
     await vi.waitFor(() => {
       expect(getAuditLog).toHaveBeenCalledWith(11);
     });
-    expect(await view.findByText(/validation_failed/)).toBeTruthy();
-    expect(view.getByText(/ROLE_INVALID/)).toBeTruthy();
+    const detail = view.getByRole('region', { name: 'auditSettings.detailTitle' });
+    expect(detail.contains(await view.findByRole('heading', { name: detailItem.action }))).toBe(true);
+    expect(detail.textContent).toContain('auditSettings.result.failure');
+    expect(detail.textContent).toContain('auditSettings.columnRequestId');
+    expect(detail.textContent).toContain(detailItem.requestId);
+    expect(detail.contains(view.getByRole('heading', { name: 'auditSettings.metadataTitle' }))).toBe(true);
+    expect(detail.textContent).toContain('validation_failed');
+    expect(detail.textContent).toContain('ROLE_INVALID');
   });
 
-  it('opens a log entry with the keyboard from its timestamp button', async () => {
+  it('moves the current row when the next entry is selected with the keyboard', async () => {
+    const first = buildLog();
+    const second = buildLog({ id: 2, target: 'docs/next.txt', action: 'file.move' });
+    vi.mocked(listAuditLogs).mockResolvedValue(buildListResponse([first, second]));
+    vi.mocked(getAuditLog).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     const user = userEvent.setup();
     const view = renderSection();
-    const timestamp = await view.findByRole('button', { name: /2026/ });
+    const firstTarget = await view.findByText(first.target);
+    const secondTarget = view.getByText(second.target);
+    const firstRow = firstTarget.closest('tr');
+    const secondRow = secondTarget.closest('tr');
 
-    timestamp.focus();
+    await user.click(firstTarget);
+    expect(firstRow?.getAttribute('aria-current')).toBe('true');
+    expect(secondRow?.hasAttribute('aria-current')).toBe(false);
+
+    secondRow?.querySelector('button')?.focus();
     await user.keyboard('{Enter}');
 
-    expect(getAuditLog).toHaveBeenCalledExactlyOnceWith(1);
-    expect(await view.findByText('auditSettings.metadataTitle')).toBeTruthy();
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(getAuditLog).toHaveBeenLastCalledWith(2);
+    expect(firstRow?.hasAttribute('aria-current')).toBe(false);
+    expect(secondRow?.getAttribute('aria-current')).toBe('true');
+    expect(await view.findByRole('heading', { name: second.action })).toBeTruthy();
   });
 
   it('exports csv with the currently applied filters', async () => {
