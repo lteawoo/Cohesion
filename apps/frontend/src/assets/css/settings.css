@@ -509,23 +509,3 @@
 .external-tool-detail dl > div { display: flex; justify-content: space-between; gap: 16px; margin: 8px 0; }
 .external-tool-detail dt { flex: 0 0 auto; }
 .external-tool-detail dd { margin: 0; text-align: end; min-width: 0; }
-
-.update-panel {
-  display: grid;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 12px;
-  background: var(--ant-color-bg-container);
-}
-.update-panel h3 { margin: 0 0 4px; font-size: 20px; line-height: 1.4; }
-.update-panel p { margin: 8px 0 0; }
-.update-actions, .update-history { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
-.update-history { justify-content: space-between; border-top: 1px solid var(--ant-color-border-secondary);
-  padding-top: 16px; color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
-.update-history > :nth-child(3) { flex-basis: 100%; }
-.update-panel summary { cursor: pointer; color: var(--ant-color-text-secondary); }
-.update-panel details[open] summary { margin-bottom: 8px; }
-@media (max-width: 640px) {
-  .update-panel { padding: 16px; }
-}
