@@ -136,6 +136,23 @@ func (h *Handler) StartUpdate(w http.ResponseWriter, r *http.Request) *web.Error
 		force = true
 	}
 	switch NormalizeInstallChannel(h.meta.InstallChannel) {
+	case InstallChannelDocker:
+		h.recordAudit(r, audit.Event{
+			Action: "system.update.start",
+			Result: audit.ResultFailure,
+			Target: "self-update",
+			Metadata: map[string]any{
+				"force":           force,
+				"reason":          "docker_managed_install",
+				"os":              h.meta.RuntimeOS,
+				"install_channel": h.meta.InstallChannel,
+			},
+		})
+		return &web.Error{
+			Err:     ErrSelfUpdateUnsupportedBuild,
+			Code:    http.StatusBadRequest,
+			Message: "Docker 설치본은 최신 소스에서 `docker compose up -d --build`로 업데이트하세요.",
+		}
 	case InstallChannelHomebrew:
 		h.recordAudit(r, audit.Event{
 			Action: "system.update.start",

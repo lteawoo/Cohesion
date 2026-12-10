@@ -17,6 +17,8 @@ Open [localhost:3000](http://localhost:3000), create your administrator account,
 
 For Windows, macOS, or Linux, you can also download a release archive, extract it, and run `./cohesion` (or `.\cohesion.exe` in PowerShell). [Download the latest release](https://github.com/lteawoo/Cohesion/releases/latest)
 
+To run in a container and share existing host folders, [install with Docker Compose](docs/user-guide.md#install-with-docker-compose).
+
 ## Working with files
 
 - **Browse and open.** Zoom into an image, rotate a PDF, read a CBZ comic page by page, or adjust line wrapping and type size while reading text. Music and video share playback, seeking, and speed controls. The video player automatically displays matching SMI, SRT, or VTT subtitles and offers selectable resolutions with FFmpeg.

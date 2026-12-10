@@ -70,6 +70,18 @@ func TestGetConfig_IncludesAuditLogRetentionDays(t *testing.T) {
 	}
 }
 
+func TestUpdateConfig_RejectsChangingDockerHTTPPort(t *testing.T) {
+	setupConfigHandlerState(t)
+	t.Setenv(InstallChannelEnv, DockerInstallChannel)
+
+	handler := NewHandler()
+	req := httptest.NewRequest(http.MethodPut, "/api/config", strings.NewReader(`{"server":{"port":"3300"}}`))
+	err := handler.UpdateConfig(httptest.NewRecorder(), req)
+	if err == nil || err.Code != http.StatusBadRequest || !strings.Contains(err.Message, "COHESION_HTTP_PORT") {
+		t.Fatalf("expected a Docker port error, got %+v", err)
+	}
+}
+
 func TestUpdateConfig_PersistsAuditLogRetentionDays(t *testing.T) {
 	configPath := setupConfigHandlerState(t)
 	handler := NewHandler()

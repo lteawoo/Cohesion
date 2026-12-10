@@ -147,7 +147,14 @@ func mountpointDedupKey(pathValue string, osName string) string {
 	return pathValue
 }
 
-func NewService() *Service {
+func NewServiceAt(root string) *Service {
+	if root != "" {
+		return &Service{
+			initialBrowseRoot: root,
+			baseDirectories:   []FileInfo{{Name: root, Path: root, IsDir: true}},
+		}
+	}
+
 	userHomeDir, err := os.UserHomeDir()
 	if err != nil {
 		// 실패 시 애플리케이션 실행 폴더를 기준으로 함
@@ -191,6 +198,10 @@ func NewService() *Service {
 	}
 
 	return &Service{initialBrowseRoot: userHomeDir, baseDirectories: baseDirectories}
+}
+
+func NewService() *Service {
+	return NewServiceAt("")
 }
 
 func (s *Service) GetInitialBrowseRoot() string {

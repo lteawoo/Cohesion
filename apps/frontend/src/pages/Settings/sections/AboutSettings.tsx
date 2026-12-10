@@ -49,9 +49,11 @@ export default function AboutSettings() {
   const isHomebrewInstall = installChannel === 'homebrew';
   const isPackageInstall = installChannel === 'package';
   const isSystemdInstall = installChannel === 'systemd';
+  const isDockerInstall = installChannel === 'docker';
   const isMacOS = runtimeOs === 'darwin';
   const canStartUpdate =
-    canWrite && !!versionInfo?.os && !!currentVersion && currentVersion !== 'dev' && !isMacOS && !isHomebrewInstall && !isPackageInstall && !isSystemdInstall;
+    canWrite && !!versionInfo?.os && !!currentVersion && currentVersion !== 'dev' && !isMacOS &&
+    !isHomebrewInstall && !isPackageInstall && !isSystemdInstall && !isDockerInstall;
 
 
   const handleStartUpdate = async (force: boolean) => {
@@ -133,6 +135,11 @@ export default function AboutSettings() {
             <Text type="secondary">{t('aboutSettings.systemdUpdateHint')}</Text>
             <Text type="secondary">{t('aboutSettings.systemdUpdateDetail')}</Text>
             <Text code>sudo ./install.sh --user &lt;service-user&gt;</Text>
+          </Space>
+        ) : isDockerInstall ? (
+          <Space direction="vertical" size={4} className="settings-stack-full">
+            <Text type="secondary">{t('aboutSettings.dockerUpdateHint')}</Text>
+            <Text code>docker compose up -d --build</Text>
           </Space>
         ) : isMacOS ? (
           <Space direction="vertical" size={4} className="settings-stack-full">

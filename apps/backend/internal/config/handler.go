@@ -90,6 +90,9 @@ func readConfig(goEnv string, createIfMissing bool) (Config, string, error) {
 		return Config{}, "", err
 	}
 	applyServerDefaults(&result.Server)
+	if isDockerInstall() {
+		result.Server.Port = dockerHTTPPort
+	}
 	return result, reader.ConfigFileUsed(), nil
 }
 
@@ -228,12 +231,19 @@ type PublicConfigResponse struct {
 	PublicOrigin          string `json:"publicOrigin"`
 	Server                Server `json:"server"`
 	AuditLogRetentionDays int    `json:"auditLogRetentionDays"`
+	HTTPPortManaged       bool   `json:"httpPortManaged,omitempty"`
 }
 
 type UpdateConfigRequest struct {
 	PublicOrigin          *string `json:"publicOrigin"`
 	Server                Server  `json:"server"`
 	AuditLogRetentionDays *int    `json:"auditLogRetentionDays"`
+}
+
+const dockerHTTPPort = "3000"
+
+func isDockerInstall() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv(InstallChannelEnv)), DockerInstallChannel)
 }
 
 func applyServerDefaults(server *Server) {
@@ -246,6 +256,9 @@ func validateServerConfig(server Server) *web.Error {
 	applyServerDefaults(&server)
 
 	serverPort := strings.TrimSpace(server.Port)
+	if isDockerInstall() && serverPort != dockerHTTPPort {
+		return &web.Error{Code: http.StatusBadRequest, Message: "Change the published HTTP port with COHESION_HTTP_PORT in Docker Compose"}
+	}
 	if serverPort == "" {
 		return &web.Error{Code: http.StatusBadRequest, Message: "server.port is required"}
 	}
@@ -309,6 +322,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) *web.Error {
 		PublicOrigin:          Conf.PublicOrigin,
 		Server:                Conf.Server,
 		AuditLogRetentionDays: Conf.AuditLogRetentionDays,
+		HTTPPortManaged:       isDockerInstall(),
 	}
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		return &web.Error{Err: err, Code: http.StatusInternalServerError, Message: "Failed to encode config"}

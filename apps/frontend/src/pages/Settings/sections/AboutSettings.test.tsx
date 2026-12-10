@@ -196,6 +196,22 @@ describe('AboutSettings', () => {
     expect(view.queryByRole('button', { name: 'aboutSettings.updateNow' })).toBeNull();
   });
 
+  it('shows Compose guidance and hides the native updater for Docker installs', () => {
+    h.useSystemVersion.mockReturnValue({
+      versionInfo: {
+        version: 'v0.5.17',
+        os: 'linux',
+        installChannel: 'docker',
+      },
+    });
+
+    const view = render(<AboutSettings />);
+
+    expect(view.getByText('aboutSettings.dockerUpdateHint')).toBeTruthy();
+    expect(view.getByText('docker compose up -d --build')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'aboutSettings.updateNow' })).toBeNull();
+  });
+
   it('keeps a previous successful installation separate from an available update', () => {
     h.useSelfUpdate.mockReturnValue({ status: { operation: 'update', state: 'succeeded',
       targetVersion: 'v0.5.17', updatedAt: '2026-03-07T10:00:00Z', message: 'old success' } });

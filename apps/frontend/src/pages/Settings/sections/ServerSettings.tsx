@@ -175,7 +175,7 @@ const ServerSettings = () => {
           const currentPort = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
           const newPort = restartResponse.newPort;
           // A reverse proxy may keep serving the public origin on a different port.
-          const canTryNewPort = !isDev && currentPort !== newPort
+          const canTryNewPort = !isDev && !config.httpPortManaged && currentPort !== newPort
             && window.location.protocol === 'http:' && parsePortValue(newPort) !== null;
           const directPortChange = canTryNewPort && currentPort === firstServerPort.current;
           const sameOrigin = await waitForReconnect(directPortChange ? 3 : undefined);
@@ -292,7 +292,12 @@ const ServerSettings = () => {
       <SettingGroup title={t('serverSettings.webServerCard')}>
         <div className="settings-row-list">
           <SettingRow
-            left={<label htmlFor="web-server-port">{t('serverSettings.portLabel')}</label>}
+            left={(
+              <Space direction="vertical" size={4}>
+                <label htmlFor="web-server-port">{t('serverSettings.portLabel')}</label>
+                {config.httpPortManaged && <Text type="secondary">{t('serverSettings.dockerPortHint')}</Text>}
+              </Space>
+            )}
             right={(
               <InputNumber
                 id="web-server-port"
@@ -305,7 +310,7 @@ const ServerSettings = () => {
                     updateServerConfig('port', value.toString());
                   }
                 }}
-                disabled={!canWriteServerSettings}
+                disabled={!canWriteServerSettings || config.httpPortManaged}
                 className="settings-port-input"
               />
             )}
@@ -359,7 +364,9 @@ const ServerSettings = () => {
                 right={<Text code>/dav/</Text>}
               />
               <Text type="secondary">
-                {t('serverSettings.httpPortInUse', { port: server.port })}
+                {config.httpPortManaged
+                  ? t('serverSettings.dockerWebDavHint')
+                  : t('serverSettings.httpPortInUse', { port: server.port })}
               </Text>
             </div>
           )}

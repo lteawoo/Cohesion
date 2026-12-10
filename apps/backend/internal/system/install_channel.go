@@ -12,6 +12,7 @@ const (
 	InstallChannelHomebrew = "homebrew"
 	InstallChannelPackage  = "package"
 	InstallChannelSystemd  = "systemd"
+	InstallChannelDocker   = config.DockerInstallChannel
 )
 
 func ParseInstallChannel(raw string) (string, bool) {
@@ -24,6 +25,8 @@ func ParseInstallChannel(raw string) (string, bool) {
 		return InstallChannelPackage, true
 	case InstallChannelSystemd:
 		return InstallChannelSystemd, true
+	case InstallChannelDocker:
+		return InstallChannelDocker, true
 	default:
 		return "", false
 	}

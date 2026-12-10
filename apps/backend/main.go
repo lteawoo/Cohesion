@@ -288,13 +288,18 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	auditRepo := auditStore.NewStore(db)
 	trashService := space.NewTrashService(trashRepo)
 	auditService := audit.NewService(auditRepo, audit.Config{BufferSize: 512})
-	browseService := browse.NewService()
+	installChannel := detectInstallChannel()
+	browseRoot := ""
+	if installChannel == system.InstallChannelDocker {
+		browseRoot = "/shares"
+	}
+	browseService := browse.NewServiceAt(browseRoot)
 	spaceHandler := spaceHandler.NewHandler(spaceService, browseService, accountService, trashService)
 	spaceHandler.SetTransferRuntime(transfers)
 	spaceHandler.SetFileRequestAccess(authService.CanReceiveFiles)
 	spaceHandler.SetDownloadLinkAccess(authService.CanShareFiles)
 	spaceHandler.SetLibraryIndex(library)
-	spaceHandler.SetToolInstallChannel(detectInstallChannel())
+	spaceHandler.SetToolInstallChannel(installChannel)
 	browseHandler := browseHandler.NewHandler(browseService, spaceService)
 	auditHandler := audit.NewHandler(auditService)
 	auditHandler.SetRetentionDaysProvider(func() int {
@@ -331,7 +336,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 		Commit:         appCommit,
 		BuildDate:      appBuildDate,
 		RuntimeOS:      runtime.GOOS,
-		InstallChannel: detectInstallChannel(),
+		InstallChannel: installChannel,
 	}, statusStore)
 	authService.SetAuditRecorder(auditService)
 	accountHandler.SetAuditRecorder(auditService)
