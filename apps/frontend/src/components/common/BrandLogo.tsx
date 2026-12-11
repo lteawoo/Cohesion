@@ -22,14 +22,14 @@ const BrandLogo: React.FC<BrandLogoProps> = ({ size = 24, className }) => {
       <defs>
         <mask id={maskId}>
           <rect x="12" y="12" width="40" height="40" fill="white" />
-          <path d="M26 23H38M22 26V38M42 26V38M26 41H38" stroke="black" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M26 22H38M22 26V38M42 26V38M26 42H38" stroke="black" strokeWidth="2.5" strokeLinecap="round" />
         </mask>
       </defs>
       <g mask={`url(#${maskId})`}>
-        <rect x="14" y="16" width="16" height="14" rx="4" fill="#38bdf8" />
-        <rect x="34" y="16" width="16" height="14" rx="4" fill="#e2e8f0" />
-        <rect x="14" y="34" width="16" height="14" rx="4" fill="#94a3b8" />
-        <rect x="34" y="34" width="16" height="14" rx="4" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="2" />
+        <rect x="14" y="14" width="16" height="16" rx="4" fill="#38bdf8" />
+        <rect x="34" y="14" width="16" height="16" rx="4" fill="#e2e8f0" />
+        <rect x="14" y="34" width="16" height="16" rx="4" fill="#94a3b8" />
+        <rect x="35" y="35" width="14" height="14" rx="3" fill="#38bdf8" fillOpacity="0.35" stroke="#38bdf8" strokeWidth="2" />
       </g>
     </svg>
   );
