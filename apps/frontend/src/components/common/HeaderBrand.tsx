@@ -1,4 +1,5 @@
 import React from 'react';
+import BrandLogo from './BrandLogo';
 
 interface HeaderBrandProps {
   text: string;
@@ -37,7 +38,8 @@ const HeaderBrand: React.FC<HeaderBrandProps> = ({ text, color, className, onCli
       className={`layout-header-brand${className ? ` ${className}` : ''}`}
       {...interactiveProps}
     >
-      {text}
+      <BrandLogo size={24} className="layout-header-brand-icon" />
+      <span>{text}</span>
     </span>
   );
 };
