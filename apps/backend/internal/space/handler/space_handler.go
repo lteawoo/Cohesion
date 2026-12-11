@@ -16,6 +16,7 @@ import (
 	"taeu.kr/cohesion/internal/audit"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/browse"
+	"taeu.kr/cohesion/internal/externalstorage"
 	"taeu.kr/cohesion/internal/libraryindex"
 	"taeu.kr/cohesion/internal/platform/apiroute"
 	"taeu.kr/cohesion/internal/platform/web"
@@ -45,6 +46,7 @@ type SearchIndexService interface {
 }
 
 type Handler struct {
+	externalStorage   *externalstorage.Manager
 	installChannel    string
 	libraryIndex      *libraryindex.Service
 	playback          playbackService
@@ -69,6 +71,7 @@ func (h *Handler) lockTransferSpaces(sourceID, destinationID int64) func() {
 }
 
 type spaceResponse struct {
+	SourceKind             string  `json:"source_kind,omitempty"`
 	CanWriteFiles          bool    `json:"can_write_files"`
 	CanManageDownloadLinks bool    `json:"can_manage_download_links"`
 	ID                     int64   `json:"id"`
@@ -125,6 +128,7 @@ func (h *Handler) SetLibraryIndex(index *libraryindex.Service) {
 
 func newSpaceResponse(item *space.Space) spaceResponse {
 	return spaceResponse{
+		SourceKind:    item.SourceKind,
 		ID:            item.ID,
 		SpaceName:     item.SpaceName,
 		Icon:          item.Icon,
@@ -164,6 +168,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/spaces", web.Handler(h.handleSpaces))
 	mux.Handle("/api/spaces/validate-root", web.Handler(h.handleValidateSpaceRoot))
 	mux.Handle("/api/spaces/", web.Handler(h.handleSpaceByID))
+	mux.Handle("/api/external-storage/", web.Handler(h.handleExternalStorage))
 	mux.Handle("/api/external-tools", web.Handler(h.handleExternalTools))
 	mux.Handle("/api/external-tools/ffmpeg/{action}", web.Handler(h.handleExternalTools))
 	mux.Handle("/api/library/processing", web.Handler(h.handleLibraryProcessing))
@@ -232,13 +237,13 @@ func (h *Handler) handleGetSpaces(w http.ResponseWriter, r *http.Request) *web.E
 	response := make([]spaceResponse, 0, len(filteredSpaces))
 	for _, item := range filteredSpaces {
 		row := newSpaceResponse(item)
-		if h.canReceiveFiles != nil {
+		if item.SourceKind == "" && h.canReceiveFiles != nil {
 			row.CanWriteFiles, err = h.canReceiveFiles(r.Context(), claims.UserID, item.ID)
 			if err != nil {
 				return &web.Error{Code: 500, Message: "Failed to evaluate space access", Err: err}
 			}
 		}
-		if h.canShareFiles != nil {
+		if item.SourceKind == "" && h.canShareFiles != nil {
 			row.CanManageDownloadLinks, err = h.canShareFiles(r.Context(), claims.UserID, item.ID)
 			if err != nil {
 				return &web.Error{Code: 500, Message: "Failed to evaluate space access", Err: err}
@@ -628,6 +633,10 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 	spaceData, webErr := h.lookupSpace(r, spaceID)
 	if webErr != nil {
 		return webErr
+	}
+
+	if spaceData.SourceKind != "" {
+		return h.handleRemoteBrowse(w, r, spaceID)
 	}
 
 	// 상대 경로 가져오기

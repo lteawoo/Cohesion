@@ -6,7 +6,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import type { AuthUser } from '@/api/auth';
 import { useSpaceStore } from '@/stores/spaceStore';
 import { useBrowseStore } from '@/stores/browseStore';
-import DirectorySetupModal from '@/features/space/components/DirectorySetupModal';
+import SpaceCreationFlow from '@/features/space/components/SpaceCreationFlow';
 import type { FileNode } from '../../types';
 import { useExplorerPreview } from '../../hooks/useExplorerPreview';
 import { formatSearchContext } from '../../hooks/useSearchModeContent';
@@ -186,7 +186,8 @@ function AccountHome({ user, revisions, onDownload, onDownloadSelection, tasks, 
       {opened && <FilePreview file={opened} spaceId={opened.spaceId} previous={viewer.previous} next={viewer.next}
         onNavigate={viewer.open} onClose={viewer.close} onDownload={() => void onDownload(opened.spaceId, opened)}
         location={{ label: formatSearchContext(opened), onOpenFolder: () => openFolder(opened.spaceId, opened.parentPath) }} />}
-      {setup && <DirectorySetupModal isOpen onClose={() => setSetup(false)} />}
+      {setup && <SpaceCreationFlow open canConnectStorage={user.role === 'admin'}
+        onClose={() => setSetup(false)} onCreated={space => setPath('', space)} />}
     </div>
     <ExplorerStatusBar path="" selection={selection.filter(item => items.has(rowKey(item)))} onNavigate={() => {}}>{tasks}</ExplorerStatusBar>
   </>;

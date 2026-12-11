@@ -62,6 +62,20 @@ func (s *Service) GetAllSpaces(ctx context.Context) ([]*Space, error) {
 }
 
 // 특정 이름의 Space 조회
+func (s *Service) GetLocalSpaces(ctx context.Context) ([]*Space, error) {
+	items, err := s.GetAllSpaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	local := make([]*Space, 0, len(items))
+	for _, item := range items {
+		if item.SourceKind == "" {
+			local = append(local, item)
+		}
+	}
+	return local, nil
+}
+
 func (s *Service) GetSpaceByName(ctx context.Context, name string) (*Space, error) {
 	return s.store.GetByName(ctx, name)
 }

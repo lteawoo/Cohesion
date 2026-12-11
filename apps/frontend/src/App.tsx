@@ -36,6 +36,7 @@ export default function App() {
             <Route path="/favorites" element={<FileExplorer favorites />} />
             <Route path="/my-shares" element={<MyShares />} />
           </Route>
+          <Route path="/settings/external-storage" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/settings/external-tools" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route
             path="/settings/processing?"

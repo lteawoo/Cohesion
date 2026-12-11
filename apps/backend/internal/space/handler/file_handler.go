@@ -10,6 +10,15 @@ import (
 // handleSpaceFiles는 /api/spaces/{id}/files/* 요청을 액션별로 분기합니다.
 func (h *Handler) handleSpaceFiles(w http.ResponseWriter, r *http.Request, spaceID int64, action string) *web.Error {
 	var webErr *web.Error
+	if h.externalStorage != nil && action != "download" && action != "download-ticket" {
+		data, err := h.lookupSpace(r, spaceID)
+		if err != nil {
+			return err
+		}
+		if data.SourceKind != "" {
+			return &web.Error{Code: http.StatusForbidden, Message: "External storage is read-only"}
+		}
+	}
 
 	switch action {
 	case "download":

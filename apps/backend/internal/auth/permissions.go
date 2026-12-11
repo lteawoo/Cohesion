@@ -78,7 +78,7 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 	method := r.Method
 	path := r.URL.Path
 
-	if path == "/api/external-tools" || strings.HasPrefix(path, "/api/external-tools/") {
+	if path == "/api/external-tools" || strings.HasPrefix(path, "/api/external-tools/") || strings.HasPrefix(path, "/api/external-storage/") {
 		if method == http.MethodGet {
 			return PermissionServerRead, true
 		}

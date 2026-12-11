@@ -20,6 +20,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import GeneralSettings from './sections/GeneralSettings';
 import AppearanceSettings from './sections/AppearanceSettings';
 import FileProcessingSettings from './sections/FileProcessingSettings';
+import ExternalStorageSettings from './sections/ExternalStorageSettings';
 import ExternalToolsSettings from './sections/ExternalToolsSettings';
 import ServerSettings from './sections/ServerSettings';
 import SpaceSettings from './sections/SpaceSettings';
@@ -41,6 +42,7 @@ type SettingsSection =
   | 'general'
   | 'appearance'
   | 'processing'
+  | 'external-storage'
   | 'external-tools'
   | 'server'
   | 'spaces'
@@ -57,7 +59,7 @@ const SettingsPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const path = useLocation().pathname.replace(/\/$/, '');
-  const routeSection = path === '/settings/processing' ? 'processing' : path === '/settings/external-tools' ? 'external-tools' : undefined;
+  const routeSection = path === '/settings/processing' ? 'processing' : path === '/settings/external-tools' ? 'external-tools' : path === '/settings/external-storage' ? 'external-storage' : undefined;
   const isAdmin = user?.role === 'admin';
   const [localSection, setLocalSection] = useState<SettingsSection>('profile');
   const [isNavOpen, setIsNavOpen] = useState(false);
@@ -68,7 +70,7 @@ const SettingsPage = () => {
   }, [routeSection, isAdmin, navigate]);
 
   const selectSection = (section: SettingsSection) => {
-    if (section === 'processing' || section === 'external-tools') {
+    if (section === 'processing' || section === 'external-tools' || section === 'external-storage') {
       if (isAdmin && section !== routeSection) navigate('/settings/' + section);
     } else {
       setLocalSection(section);
@@ -107,6 +109,8 @@ const SettingsPage = () => {
       key: 'processing',
       icon: <FileSearchOutlined />,
       label: t('settingsPage.sections.processing'),
+    }, {
+      key: 'external-storage', icon: <ClusterOutlined />, label: t('externalStorage.title'),
     }, {
       key: 'external-tools', icon: <ToolOutlined />, label: t('settingsPage.sections.externalTools'),
     }] : []),
@@ -156,6 +160,8 @@ const SettingsPage = () => {
         return <GeneralSettings />;
       case 'appearance':
         return <AppearanceSettings />;
+      case 'external-storage':
+        return <ExternalStorageSettings key={user?.id} />;
       case 'external-tools':
         return <ExternalToolsSettings key={user?.id} />;
       case 'processing':

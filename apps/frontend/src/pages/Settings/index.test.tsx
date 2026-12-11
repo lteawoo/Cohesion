@@ -46,6 +46,7 @@ function createSectionStub(testId: string) {
   return () => <div data-testid={testId}>{testId}</div>;
 }
 
+vi.mock('./sections/ExternalStorageSettings', () => ({ default: createSectionStub('external-storage-section') }));
 vi.mock('./sections/ExternalToolsSettings', () => ({ default: createSectionStub('tools-section') }));
 vi.mock('./sections/FileProcessingSettings', () => ({ default: createSectionStub('processing-section') }));
 vi.mock('./sections/ProfileSettings', () => ({ default: createSectionStub('profile-section') }));

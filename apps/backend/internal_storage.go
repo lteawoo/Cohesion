@@ -53,7 +53,7 @@ func configureInternalStorage(ctx context.Context, db *sql.DB, spaces *space.Ser
 			return err
 		}
 	}
-	for _, keyPath := range []string{jwtPath, secrets.sftpHostKeyPath} {
+	for _, keyPath := range []string{jwtPath, secrets.sftpHostKeyPath, secrets.storageKeyPath} {
 		if keyPath == "" {
 			continue
 		}

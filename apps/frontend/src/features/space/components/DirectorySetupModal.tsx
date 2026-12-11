@@ -67,10 +67,12 @@ function buildValidationStateFromApiError(
 
 export default function DirectorySetupModal({
   isOpen,
-  onClose
+  onClose,
+  onCreated
 }: {
   isOpen: boolean;
   onClose: () => void;
+  onCreated?: (space: import("@/features/space/types").Space) => void;
 }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -125,6 +127,10 @@ export default function DirectorySetupModal({
     setIsCreating(true);
     try {
       await createSpace(spaceName.trim(), selectedPath);
+      if (onCreated) {
+        const created = useSpaceStore.getState().spaces.find(space => space.space_name === spaceName.trim());
+        if (created) onCreated(created);
+      }
       message.success(t('directorySetup.createSuccess'));
       setSelectedPath('');
       setSpaceName('');

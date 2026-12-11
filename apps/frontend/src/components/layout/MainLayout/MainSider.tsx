@@ -1,4 +1,4 @@
-import DirectorySetupModal from "@/features/space/components/DirectorySetupModal";
+import SpaceCreationFlow from "@/features/space/components/SpaceCreationFlow";
 import SpaceNavigation from "./SpaceNavigation";
 import { PlusOutlined, CloseOutlined, ShareAltOutlined, StarOutlined } from "@ant-design/icons";
 import { MdDelete } from "react-icons/md";
@@ -26,7 +26,7 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
   const location = useLocation();
   const { user } = useAuth();
   const canWriteSpaces = (user?.permissions ?? []).includes("space.write");
-  const [isOpen, setIsOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const canOpenTrash = useSpaceStore(state => state.spaces.some(space => space.can_write_files));
   const deleteSpaceAction = useSpaceStore((state) => state.deleteSpace);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -58,10 +58,11 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
 
   const panelContent = (
     <>
-      <DirectorySetupModal
-        isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
-      />
+      <SpaceCreationFlow open={addOpen} canConnectStorage={user?.role === "admin"}
+        onClose={() => setAddOpen(false)} onCreated={space => {
+          onPathSelect?.("", space);
+          if (containerType === "panel") onClosePanel?.();
+        }} />
       <SidePanelShell
         title={t("mainSider.spacesTitle")}
         leftAction={containerType === "panel" ? (
@@ -80,7 +81,7 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
             type="text"
             icon={<PlusOutlined />}
             size="small"
-            onClick={() => setIsOpen(true)}
+            onClick={() => setAddOpen(true)}
             aria-label={t("mainSider.addSpace")}
             title={t("mainSider.addSpace")}
           />

@@ -5,6 +5,7 @@ import { useSpaceStore } from './spaceStore';
 import { apiFetch } from '@/api/client';
 import { ApiError, toApiError } from '@/api/error';
 import i18n from '@/i18n';
+import { storageErrorKey } from '@/features/externalStorage/api';
 import { normalizeBrowseError } from '@/features/browse/browseError';
 
 function normalizeRelativePath(path: string): string {
@@ -150,10 +151,11 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       });
     } catch (e) {
       if (request !== latestDirectoryRequest) return;
-      const clearListing = e instanceof ApiError && [401, 403, 404].includes(e.status);
+      const remote = Boolean(current.selectedSpace?.source_kind);
+      const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
       set({
         ...(clearListing ? { content: [] } : {}),
-        error: normalizeBrowseError(e, {
+        error: remote ? new Error(i18n.t(storageErrorKey(e, current.selectedSpace?.source_kind))) : normalizeBrowseError(e, {
           fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
           t: (key) => i18n.t(key),
         }),

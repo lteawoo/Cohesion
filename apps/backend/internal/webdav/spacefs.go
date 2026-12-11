@@ -191,7 +191,7 @@ func (d *spaceRootDir) Readdir(count int) ([]fs.FileInfo, error) {
 			return nil, os.ErrPermission
 		}
 
-		spaces, err := d.spaceService.GetAllSpaces(d.ctx)
+		spaces, err := d.spaceService.GetLocalSpaces(d.ctx)
 		if err != nil {
 			return nil, err
 		}

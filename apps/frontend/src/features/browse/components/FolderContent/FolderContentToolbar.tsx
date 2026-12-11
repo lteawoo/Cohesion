@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Dropdown, Space } from 'antd';
+import { Button, Dropdown, Space, Tag } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   UploadOutlined,
@@ -18,6 +18,7 @@ import './folderContentToolbar.css';
 interface FolderToolbarLocationProps {
   name: string;
   parentPath: string;
+  readOnlyLabel?: string;
 }
 
 interface FolderContentToolbarProps {
@@ -37,11 +38,12 @@ interface FolderContentToolbarProps {
   onSortChange: (config: SortConfig) => void;
 }
 
-export function FolderToolbarLocation({ name, parentPath }: FolderToolbarLocationProps) {
+export function FolderToolbarLocation({ name, parentPath, readOnlyLabel }: FolderToolbarLocationProps) {
   return (
     <div className="folder-toolbar-location">
       {parentPath && <bdi className="folder-toolbar-parent" title={parentPath}>{parentPath}</bdi>}
       <h1 title={name}><bdi>{name}</bdi></h1>
+      {readOnlyLabel && <Tag>{readOnlyLabel}</Tag>}
     </div>
   );
 }

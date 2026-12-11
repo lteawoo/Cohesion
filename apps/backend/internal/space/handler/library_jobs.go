@@ -43,7 +43,7 @@ func (h *Handler) handleLibraryJobs(w http.ResponseWriter, r *http.Request, id i
 }
 
 func (h *Handler) readableLibrarySpaces(ctx context.Context, username string) ([]*space.Space, *web.Error) {
-	spaces, err := h.spaceService.GetAllSpaces(ctx)
+	spaces, err := h.spaceService.GetLocalSpaces(ctx)
 	if err != nil {
 		return nil, &web.Error{
 			Code:    http.StatusInternalServerError,

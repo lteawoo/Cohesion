@@ -262,7 +262,7 @@ func (h *spaceHandlers) Filelist(req *pkgsftp.Request) (pkgsftp.ListerAt, error)
 }
 
 func (h *spaceHandlers) listAccessibleSpaces() ([]os.FileInfo, error) {
-	spaces, err := h.Spaces.Service.GetAllSpaces(context.Background())
+	spaces, err := h.Spaces.Service.GetLocalSpaces(context.Background())
 	if err != nil {
 		return nil, err
 	}

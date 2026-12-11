@@ -64,6 +64,9 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if err != nil {
 		return nil, os.ErrNotExist
 	}
+	if sp.SourceKind != "" {
+		return nil, os.ErrNotExist
+	}
 	spaceID = sp.ID
 	allowed, err := Allowed(ctx, s.Accounts, user, sp.ID, perm)
 	if err != nil {

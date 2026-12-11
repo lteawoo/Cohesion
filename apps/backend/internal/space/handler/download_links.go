@@ -101,7 +101,7 @@ func (h *Handler) createDownloadLink(w http.ResponseWriter, r *http.Request, own
 	default:
 		return &web.Error{Code: 429, Message: "Snapshot creation is busy"}
 	}
-	spaces, err := h.spaceService.GetAllSpaces(ctx)
+	spaces, err := h.spaceService.GetLocalSpaces(ctx)
 	if err != nil {
 		return uploadIOError(err)
 	}

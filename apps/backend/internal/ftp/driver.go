@@ -63,7 +63,7 @@ func (d *spaceDriver) Stat(name string) (os.FileInfo, error) {
 func (d *spaceDriver) ReadDir(name string) ([]os.FileInfo, error) {
 	if protocolfs.NormalizePath(name) == "/" {
 		ctx := context.Background()
-		spaces, err := d.spaces.Service.GetAllSpaces(ctx)
+		spaces, err := d.spaces.Service.GetLocalSpaces(ctx)
 		if err != nil {
 			return nil, err
 		}
