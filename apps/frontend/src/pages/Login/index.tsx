@@ -3,6 +3,7 @@ import { App, Button, Card, Input, Space, Typography } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/useAuth';
+import BrandLogo from '@/components/common/BrandLogo';
 import { bootstrapAdmin, getSetupStatus } from '@/api/setup';
 import { useTranslation } from 'react-i18next';
 import '@/assets/css/login.css';
@@ -119,11 +120,16 @@ const Login = () => {
     <div className="login-page">
       <Card className="login-card">
         <Space orientation="vertical" size="middle" className="login-stack">
-          <div>
-            <Title level={3} className="login-title">Cohesion</Title>
-            <Text type="secondary">
-              {requiresSetup ? t('login.setupSubtitle') : t('login.loginSubtitle')}
-            </Text>
+          <div className="login-header">
+            <div className="login-brand">
+              <BrandLogo size={28} className="login-brand-icon" />
+              <Title level={3} className="login-title">Cohesion</Title>
+            </div>
+            {requiresSetup && (
+              <Text type="secondary" className="login-subtitle">
+                {t('login.setupSubtitle')}
+              </Text>
+            )}
           </div>
 
           {requiresSetup ? (

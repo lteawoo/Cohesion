@@ -163,6 +163,8 @@ describe('Login', () => {
 
     expect(await view.findByText('login.adminPasswordRecovery')).toBeTruthy();
     expect(view.getByText('cohesion admin reset-password')).toBeTruthy();
+    expect(view.queryByText('login.loginSubtitle')).toBeNull();
+    expect(view.queryByText('login.setupSubtitle')).toBeNull();
   });
 
   it('renders the setup flow and bootstraps the first admin', async () => {
@@ -171,6 +173,7 @@ describe('Login', () => {
     const view = render(<Login />);
 
     await user.type(await view.findByPlaceholderText('login.adminUsernamePlaceholder'), 'admin');
+    expect(view.getByText('login.setupSubtitle')).toBeTruthy();
     expect(view.queryByText('cohesion admin reset-password')).toBeNull();
     await user.type(view.getByPlaceholderText('login.nicknameOptionalPlaceholder'), 'Administrator');
     await user.type(view.getByPlaceholderText('login.passwordMinPlaceholder'), 'admin1234');

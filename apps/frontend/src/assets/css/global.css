@@ -319,9 +319,18 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
 }
 
 .layout-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 20px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
+}
+
+.layout-header-brand-icon {
+  display: block;
+  flex-shrink: 0;
 }
 
 .layout-body {
