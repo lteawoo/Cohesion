@@ -120,14 +120,16 @@ const Login = () => {
     <div className="login-page">
       <Card className="login-card">
         <Space orientation="vertical" size="middle" className="login-stack">
-          <div>
+          <div className="login-header">
             <div className="login-brand">
               <BrandLogo size={28} className="login-brand-icon" />
               <Title level={3} className="login-title">Cohesion</Title>
             </div>
-            <Text type="secondary">
-              {requiresSetup ? t('login.setupSubtitle') : t('login.loginSubtitle')}
-            </Text>
+            {requiresSetup && (
+              <Text type="secondary" className="login-subtitle">
+                {t('login.setupSubtitle')}
+              </Text>
+            )}
           </div>
 
           {requiresSetup ? (
