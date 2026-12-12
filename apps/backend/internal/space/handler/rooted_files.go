@@ -334,11 +334,11 @@ func withCopyStage(dir *os.Root, apply func(*os.Root) error) error {
 
 func (tree spaceTree) pathSize(ctx context.Context, path string) (int64, error) {
 	var size int64
-	err := walkArchive(archiveDownloadSource{Tree: tree, AbsPath: path}, func(entry archiveZipEntry) error {
+	err := walkArchive(ctx, archiveDownloadSource{Tree: tree, AbsPath: path}, func(entry archiveZipEntry) error {
 		if !entry.IsDir {
 			size += entry.Size
 		}
-		return ctx.Err()
+		return nil
 	})
 	return size, err
 }

@@ -186,6 +186,12 @@ func TestUploadConflictAtCompletionKeepsBytes(t *testing.T) {
 	if v.Filename != "demo (1).bin" {
 		t.Fatal(v)
 	}
+	for name, want := range map[string]string{"demo.bin": "a", v.Filename: "abcdefgh"} {
+		got, err := os.ReadFile(filepath.Join(f.files, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("retry %s = %q, want %q, error %v", name, got, want, err)
+		}
+	}
 	f.assertClean()
 }
 

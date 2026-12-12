@@ -610,8 +610,11 @@ func (h *Handler) runArchiveDownloadJob(
 		return
 	}
 
-	entries, totalItems, totalBytes, err := scanArchiveZipEntries(sources)
+	entries, totalItems, totalBytes, err := scanArchiveZipEntries(jobCtx, sources)
 	if err != nil {
+		if jobCtx.Err() != nil {
+			return
+		}
 		h.failArchiveDownloadJob(jobID, owner, requestID, safeFilesystemReason("Failed to scan archive sources", err))
 		return
 	}
@@ -705,7 +708,7 @@ func (h *Handler) failArchiveDownloadJob(jobID string, owner string, requestID s
 		job.FailureReason = reason
 		job.ExpiresAt = time.Now().Add(h.archiveDownloads.ttlDuration())
 	})
-	if job == nil {
+	if job == nil || job.State != archiveDownloadStateFailed {
 		return
 	}
 
@@ -810,11 +813,11 @@ func (j *archiveDownloadJob) toStatusResponse() archiveDownloadStatusResponse {
 	return response
 }
 
-func scanArchiveZipEntries(sources []archiveDownloadSource) ([]archiveZipEntry, int, int64, error) {
+func scanArchiveZipEntries(ctx context.Context, sources []archiveDownloadSource) ([]archiveZipEntry, int, int64, error) {
 	entries := make([]archiveZipEntry, 0)
 	var total int64
 	for _, source := range sources {
-		err := walkArchive(source, func(entry archiveZipEntry) error {
+		err := walkArchive(ctx, source, func(entry archiveZipEntry) error {
 			entries = append(entries, entry)
 			if !entry.IsDir {
 				total += entry.Size
@@ -828,7 +831,10 @@ func scanArchiveZipEntries(sources []archiveDownloadSource) ([]archiveZipEntry, 
 	return entries, len(entries), total, nil
 }
 
-func walkArchive(source archiveDownloadSource, visit func(archiveZipEntry) error) error {
+func walkArchive(ctx context.Context, source archiveDownloadSource, visit func(archiveZipEntry) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	info, err := source.Tree.stat(source.AbsPath)
 	if err != nil {
 		return err
@@ -844,6 +850,9 @@ func walkArchive(source archiveDownloadSource, visit func(archiveZipEntry) error
 	defer dir.Close()
 	return fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if rel == "." {
