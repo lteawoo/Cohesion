@@ -232,6 +232,8 @@ type catalogWatcher struct {
 	subtreeWatches
 	reader  sync.WaitGroup
 	changed func(string)
+	// Only the reconciliation loop reads or sets this flag.
+	retire bool
 }
 
 func (w *catalogWatcher) stop() {

@@ -73,7 +73,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 		for id := range roots {
 			pending[id] = map[string]bool{".": true}
 		}
-		if w != nil {
+		if w != nil && w.retire {
+			if err := s.replaceWatcher(ctx); err != nil {
+				slog.Warn("could not retire library watcher", "error", err)
+			}
+		} else if w != nil {
 			for _, watched := range w.WatchList() {
 				keep := false
 				for _, dir := range roots {
@@ -237,10 +241,14 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		return err
 	}
 	changed := 0
+	removedDirectory := false
 	now := time.Now()
 	for p, v := range fresh {
 		prev, exists := old[p]
 		delete(old, p)
+		if prev.dir && !v.dir {
+			removedDirectory = true
+		}
 		if exists && v.dir == prev.dir && v.size == prev.size && v.modified.Equal(prev.modified) && v.version == prev.version {
 			if prev.legacyPoster && IsVideo(p) {
 				_, err = tx.ExecContext(ctx, `UPDATE library_thumbnails SET state='queued',priority=-1,updated=?,next_attempt=0
@@ -284,7 +292,9 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	}
 	for p, previous := range old {
 		changed++
-		if !previous.dir {
+		if previous.dir {
+			removedDirectory = true
+		} else {
 			if err = forgetRecentFile(ctx, tx, id, p); err != nil {
 				return err
 			}
@@ -315,6 +325,12 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	}
 	if err = tx.Commit(); err != nil {
 		return err
+	}
+	// kqueue drops the renamed directory but may keep its descendants open.
+	// Retire the watcher once per batch, when all live roots can be reattached.
+	if runtime.GOOS == "darwin" && watch != nil && removedDirectory && !watch.retire {
+		watch.retire = true
+		s.Notify(0)
 	}
 	signal(s.work)
 	return s.reconcileFavorites(ctx, id, dir)
