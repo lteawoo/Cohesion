@@ -64,6 +64,9 @@ func GoogleConfigFromFile(path, redirectURI string) (GoogleOAuthConfig, error) {
 }
 
 func newGoogleClient(config GoogleOAuthConfig, status GoogleSetupStatus) (*googleClient, error) {
+	if config.ClientID == "" || config.ClientSecret == "" {
+		return nil, ErrGoogleOAuthFile
+	}
 	callback, err := url.Parse(config.RedirectURI)
 	if err != nil || callback.User != nil || callback.Hostname() == "" ||
 		callback.Path != GoogleCallback || callback.EscapedPath() != GoogleCallback ||
@@ -128,7 +131,7 @@ func (m *Manager) SaveGoogleSetup(ctx context.Context, document []byte, callback
 	if err != nil {
 		return GoogleSetup{}, err
 	}
-	if !slices.Contains(web.RedirectURIs, callbackURL) {
+	if len(web.RedirectURIs) > 0 && !slices.Contains(web.RedirectURIs, callbackURL) {
 		return GoogleSetup{}, ErrGoogleOAuthCallback
 	}
 	web.RedirectURI = callbackURL

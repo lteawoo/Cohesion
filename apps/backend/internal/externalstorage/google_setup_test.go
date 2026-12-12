@@ -113,3 +113,28 @@ func TestGoogleSetup(t *testing.T) {
 	}
 	checkConsentClient(start(GoogleOAuthConfig{}), "ui-client", callback)
 }
+
+func TestGoogleSetupWithoutOptionalRedirectList(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "minimal-client.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := New(db, "test-encryption-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := []byte(`{"web":{"client_id":"ui-client","client_secret":"example-client-secret"}}`)
+	if _, err := manager.SaveGoogleSetup(ctx, document, "http://drive.example"+GoogleCallback); !errors.Is(err, ErrGoogleOAuthCallback) {
+		t.Fatalf("insecure callback error = %v", err)
+	}
+	const callback = "https://drive.example/api/external-storage/google/callback"
+	got, err := manager.SaveGoogleSetup(ctx, document, callback)
+	if want := (GoogleSetup{Status: GoogleSetupSaved, CallbackURL: callback}); err != nil || got != want {
+		t.Fatalf("minimal Web client setup = %+v, %v", got, err)
+	}
+}
