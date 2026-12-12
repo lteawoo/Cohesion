@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"path"
+	"strings"
 	"time"
 
 	"golang.org/x/net/webdav"
@@ -51,4 +52,46 @@ func (l scopedLocks) Refresh(now time.Time, token string, duration time.Duration
 		details.Root = path.Join("/", l.name, details.Root)
 	}
 	return details, err
+}
+
+// NewMemLS starts its token counter at Unix seconds. Two instances created
+// in the same second can otherwise accept each other's tokens.
+type tokenLocks struct {
+	webdav.LockSystem
+	prefix string
+}
+
+func (l *tokenLocks) Create(now time.Time, details webdav.LockDetails) (string, error) {
+	token, err := l.LockSystem.Create(now, details)
+	if err != nil {
+		return "", err
+	}
+	return l.prefix + token, nil
+}
+
+func (l *tokenLocks) Confirm(now time.Time, src, dst string, conditions ...webdav.Condition) (func(), error) {
+	local := make([]webdav.Condition, 0, len(conditions))
+	for _, condition := range conditions {
+		if token, ok := strings.CutPrefix(condition.Token, l.prefix); ok {
+			condition.Token = token
+			local = append(local, condition)
+		}
+	}
+	return l.LockSystem.Confirm(now, src, dst, local...)
+}
+
+func (l *tokenLocks) Refresh(now time.Time, token string, duration time.Duration) (webdav.LockDetails, error) {
+	local, ok := strings.CutPrefix(token, l.prefix)
+	if !ok {
+		return webdav.LockDetails{}, webdav.ErrNoSuchLock
+	}
+	return l.LockSystem.Refresh(now, local, duration)
+}
+
+func (l *tokenLocks) Unlock(now time.Time, token string) error {
+	local, ok := strings.CutPrefix(token, l.prefix)
+	if !ok {
+		return webdav.ErrNoSuchLock
+	}
+	return l.LockSystem.Unlock(now, local)
 }

@@ -6,6 +6,7 @@ package webdav
 
 import (
 	"context"
+	"crypto/rand"
 	"net/http"
 	"sync"
 
@@ -81,7 +82,8 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 	}
 
 	// WebDAV 핸들러 생성
-	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName, scopeID: spaceObj.ID}
+	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName}
+	fs.ScopeID = spaceObj.ID
 	handler := &webdav.Handler{
 		Prefix:     "/dav",
 		FileSystem: fs,
@@ -126,7 +128,7 @@ func (s *Service) lookup(ctx context.Context, name string) (*space.Space, webdav
 	}
 	ls = s.lockSystems[sp.ID]
 	if ls == nil {
-		ls = webdav.NewMemLS()
+		ls = &tokenLocks{LockSystem: webdav.NewMemLS(), prefix: "opaquelocktoken:" + rand.Text() + "-"}
 		s.lockSystems[sp.ID] = ls
 	}
 	return sp, ls, nil

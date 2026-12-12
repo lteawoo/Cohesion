@@ -18,8 +18,7 @@ import (
 // 루트에서 모든 Space를 가상 디렉토리로 노출한다.
 type SpaceFS struct {
 	protocolfs.Spaces
-	scope   string
-	scopeID int64
+	scope string
 }
 
 func NewSpaceFS(spaceService *space.Service, accountService *account.Service) webdav.FileSystem {
@@ -44,7 +43,7 @@ func (sfs *SpaceFS) entry(ctx context.Context, name string, permission account.P
 func (sfs *SpaceFS) record(ctx context.Context, action, name string, err error) {
 	actor, _ := UsernameFromContext(ctx)
 	_, relative, _ := protocolfs.SplitPath(name)
-	sfs.Audit.File(actor, action, sfs.scopeID, relative, err)
+	sfs.Audit.File(actor, action, sfs.ScopeID, relative, err)
 }
 
 func (sfs *SpaceFS) deny(ctx context.Context, name string) error {

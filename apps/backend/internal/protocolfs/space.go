@@ -17,6 +17,7 @@ import (
 // Spaces is shared by the protocol adapters. Every operation resolves the current
 // membership and role rather than caching permissions for the lifetime of a session.
 type Spaces struct {
+	ScopeID  int64
 	Audit    Audit
 	Service  *space.Service
 	Accounts *account.Service
@@ -64,7 +65,7 @@ func (s Spaces) Entry(ctx context.Context, user, virtual string, perm account.Pe
 	if err != nil {
 		return nil, os.ErrNotExist
 	}
-	if sp.SourceKind != "" {
+	if sp.SourceKind != "" || (s.ScopeID != 0 && sp.ID != s.ScopeID) {
 		return nil, os.ErrNotExist
 	}
 	spaceID = sp.ID
