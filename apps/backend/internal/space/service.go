@@ -28,6 +28,7 @@ type Service struct {
 	downloadStorage  string
 	internalStorage  []string
 	store            Storer
+	onDeleted        []func(int64)
 	writeLocks       spaceLocks
 	publicationLocks spaceLocks
 	usageCache       sync.Map
@@ -143,6 +144,11 @@ func (s *Service) ValidateSpaceRoot(_ context.Context, path string) (*SpaceRootV
 	return &result, nil
 }
 
+// OnDeleted registers a cleanup function during server initialization.
+func (s *Service) OnDeleted(cleanup func(int64)) {
+	s.onDeleted = append(s.onDeleted, cleanup)
+}
+
 // DeleteSpace는 Space를 삭제합니다
 func (s *Service) DeleteSpace(ctx context.Context, id int64) error {
 	if id <= 0 {
@@ -155,6 +161,9 @@ func (s *Service) DeleteSpace(ctx context.Context, id int64) error {
 		return fmt.Errorf("failed to delete space: %w", err)
 	}
 	s.usageCache.Delete(id)
+	for _, cleanup := range s.onDeleted {
+		cleanup(id)
+	}
 
 	return nil
 }

@@ -20,8 +20,8 @@ import (
 type Service struct {
 	spaceService   *space.Service
 	accountService *account.Service
-	lockSystems    map[string]webdav.LockSystem
-	mu             sync.Mutex
+	lockSystems    map[int64]webdav.LockSystem
+	mu             sync.RWMutex
 	rootHandler    http.Handler
 	fs             *SpaceFS
 }
@@ -32,11 +32,11 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 		Writes: protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
 		Audit:  protocolfs.Audit{Protocol: "webdav"},
 	}}
-	return &Service{
+	svc := &Service{
 		fs:             rootFS,
 		spaceService:   spaceService,
 		accountService: accountService,
-		lockSystems:    make(map[string]webdav.LockSystem),
+		lockSystems:    make(map[int64]webdav.LockSystem),
 		rootHandler: &webdav.Handler{
 			Prefix:     "/dav",
 			FileSystem: rootFS,
@@ -48,6 +48,14 @@ func NewService(spaceService *space.Service, accountService *account.Service) *S
 			},
 		},
 	}
+	if spaceService != nil {
+		spaceService.OnDeleted(func(id int64) {
+			svc.mu.Lock()
+			delete(svc.lockSystems, id)
+			svc.mu.Unlock()
+		})
+	}
+	return svc
 }
 
 func (s *Service) SetIndex(index protocolfs.Index)    { s.fs.Index = index }
@@ -67,21 +75,17 @@ func (s *Service) GetSpaceByName(ctx context.Context, spaceName string) (*space.
 
 func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.Handler, error) {
 
-	// 해당 이름의 Space 조회
-	spaceObj, err := s.GetSpaceByName(ctx, spaceName)
+	spaceObj, ls, err := s.lookup(ctx, spaceName)
 	if err != nil {
 		return nil, err
 	}
-
-	// LockSystem 가져오기
-	ls := s.getLockSystem(spaceName)
 
 	// WebDAV 핸들러 생성
 	fs := &SpaceFS{Spaces: s.fs.Spaces, scope: spaceObj.SpaceName, scopeID: spaceObj.ID}
 	handler := &webdav.Handler{
 		Prefix:     "/dav",
 		FileSystem: fs,
-		LockSystem: ls,
+		LockSystem: scopedLocks{LockSystem: ls, name: spaceObj.SpaceName},
 		Logger: func(r *http.Request, err error) {
 			if err != nil {
 				log.Error().Err(err).Msgf("WebDAV error: %s %s", r.Method, r.URL.Path)
@@ -102,19 +106,28 @@ func (s *Service) GetWebDAVHandler(ctx context.Context, spaceName string) (http.
 	}), nil
 }
 
-/*
- * spaceName에 해당하는 LockSystem을 반환한다.
- * LockSystem이 존재하지 않으면 새로 생성하여 저장한 후 반환한다.
- */
-func (s *Service) getLockSystem(spaceName string) webdav.LockSystem {
+func (s *Service) lookup(ctx context.Context, name string) (*space.Space, webdav.LockSystem, error) {
+	s.mu.RLock()
+	sp, err := s.GetSpaceByName(ctx, name)
+	if err != nil {
+		s.mu.RUnlock()
+		return nil, nil, err
+	}
+	ls := s.lockSystems[sp.ID]
+	s.mu.RUnlock()
+	if ls != nil {
+		return sp, ls, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if ls, exists := s.lockSystems[spaceName]; exists {
-		return ls
+	sp, err = s.GetSpaceByName(ctx, name)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	ls := webdav.NewMemLS()
-	s.lockSystems[spaceName] = ls
-	return ls
+	ls = s.lockSystems[sp.ID]
+	if ls == nil {
+		ls = webdav.NewMemLS()
+		s.lockSystems[sp.ID] = ls
+	}
+	return sp, ls, nil
 }

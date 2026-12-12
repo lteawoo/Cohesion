@@ -30,10 +30,18 @@ func TestLockSystemLifetime(t *testing.T) {
 	if n := len(svc.lockSystems); n != 1 {
 		t.Errorf("lock systems after rename = %d", n)
 	}
+	original := svc.lockSystems[1]
 	if err := spaces.DeleteSpace(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(svc.lockSystems); n != 0 {
 		t.Errorf("lock systems after deletion = %d", n)
 	}
+	if _, err := svc.GetWebDAVHandler(t.Context(), "999"); err != nil {
+		t.Fatal(err)
+	}
+	if svc.lockSystems[2] == nil || svc.lockSystems[2] == original {
+		t.Fatal("replacement space inherited a lock system")
+	}
+
 }
