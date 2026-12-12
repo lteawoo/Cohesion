@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,9 +67,10 @@ var (
 )
 
 type Manager struct {
-	db     *sql.DB
-	key    cipher.AEAD
-	google *googleClient
+	db          *sql.DB
+	key         cipher.AEAD
+	google      atomic.Pointer[googleClient]
+	googleSetup sync.Mutex
 }
 
 func New(db *sql.DB, secret string) (*Manager, error) {
@@ -89,18 +92,26 @@ func (m *Manager) seal(value string) []byte {
 	return m.key.Seal(nonce, nonce, []byte(value), nil)
 }
 
-func (m *Manager) config(connection Connection) (Config, error) {
+func (m *Manager) unseal(value []byte) (string, error) {
 	n := m.key.NonceSize()
-	if len(connection.secret) < n {
-		return Config{}, ErrAuth
+	if len(value) < n {
+		return "", ErrAuth
 	}
-	secret, err := m.key.Open(nil, connection.secret[:n], connection.secret[n:], nil)
+	plain, err := m.key.Open(nil, value[:n], value[n:], nil)
 	if err != nil {
-		return Config{}, ErrAuth
+		return "", ErrAuth
+	}
+	return string(plain), nil
+}
+
+func (m *Manager) config(connection Connection) (Config, error) {
+	secret, err := m.unseal(connection.secret)
+	if err != nil {
+		return Config{}, err
 	}
 	return Config{
 		Name: connection.Name, Host: connection.Host, Share: connection.Share,
-		Username: connection.Username, Domain: connection.Domain, Password: string(secret),
+		Username: connection.Username, Domain: connection.Domain, Password: secret,
 	}, nil
 }
 
@@ -321,10 +332,11 @@ func (m *Manager) list(ctx context.Context, c Connection, relative, root string)
 	}
 	var entries []Entry
 	if c.Kind == GoogleDrive {
-		if m.google == nil {
+		google := m.google.Load()
+		if google == nil {
 			return nil, ErrUnavailable
 		}
-		entries, err = m.google.list(ctx, config.Password, root, relative)
+		entries, err = google.list(ctx, config.Password, root, relative)
 	} else {
 		entries, err = listSMB(ctx, config, root, relative)
 	}
@@ -364,10 +376,11 @@ func (m *Manager) Open(ctx context.Context, spaceID int64, relative string) (*Re
 		return nil, err
 	}
 	if c.Kind == GoogleDrive {
-		if m.google == nil {
+		google := m.google.Load()
+		if google == nil {
 			return nil, ErrUnavailable
 		}
-		return m.google.open(ctx, config.Password, source.Root, relative)
+		return google.open(ctx, config.Password, source.Root, relative)
 	}
 	return openSMB(ctx, config, source.Root, relative)
 }

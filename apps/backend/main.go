@@ -306,7 +306,7 @@ func createServer(db *sql.DB, restartChan chan system.RestartRequest, shutdownCh
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("load Google Drive OAuth configuration: %w", err)
 	}
-	if err := storage.ConfigureGoogle(driveConfig); err != nil {
+	if err := storage.InitializeGoogle(context.Background(), driveConfig); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("configure Google Drive OAuth: %w", err)
 	}
 	spaceHandler.SetExternalStorage(storage)

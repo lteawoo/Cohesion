@@ -48,7 +48,7 @@ vi.mock('@/stores/spaceStore', () => ({
   useSpaceStore: (selector: (state: typeof h.spaceState) => unknown) => selector(h.spaceState),
 }));
 
-vi.mock('@/features/externalStorage/api', () => ({ externalStorageAPI: { capabilities: () => Promise.resolve({ googleDrive: false }) } }));
+vi.mock('@/features/externalStorage/GoogleDriveSetupGate', () => ({ default: () => <div data-testid="google-setup" /> }));
 vi.mock('@/features/externalStorage/RemoteSpaceModal', () => ({ default: () => <div data-testid="smb-setup-modal" /> }));
 
 vi.mock('@/features/space/components/DirectorySetupModal', () => ({
@@ -88,6 +88,7 @@ vi.mock('@ant-design/icons', () => ({
   StarOutlined: () => null,
   FolderOutlined: () => null,
   ApartmentOutlined: () => null,
+  CloudOutlined: () => null,
 }));
 
 vi.mock('antd', () => ({
@@ -148,6 +149,7 @@ describe('MainSider space write policy', () => {
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('false');
     await user.click(addButton);
     expect(view.queryByRole('button', { name: 'SMB' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Google Drive' })).toBeNull();
     await user.click(view.getByRole('button', { name: 'Local' }));
     expect(view.getByTestId('directory-setup-modal').getAttribute('data-open')).toBe('true');
   });
@@ -161,6 +163,17 @@ describe('MainSider space write policy', () => {
     await user.click(view.getByRole('button', { name: 'mainSider.addSpace' }));
     await user.click(view.getByRole('button', { name: 'SMB' }));
     expect(view.getByTestId('smb-setup-modal')).toBeTruthy();
+  });
+
+  it('shows Google Drive and opens its setup entry point for administrators', async () => {
+    h.permissionsState.permissions = ['space.write'];
+    h.permissionsState.role = 'admin';
+    const user = userEvent.setup();
+    const view = render(<MainSider />);
+
+    await user.click(view.getByRole('button', { name: 'mainSider.addSpace' }));
+    await user.click(view.getByRole('button', { name: 'Google Drive' }));
+    expect(view.getByTestId('google-setup')).toBeTruthy();
   });
 
   it('hides add-space action and keeps modal closed without space.write', async () => {

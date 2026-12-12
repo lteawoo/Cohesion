@@ -68,9 +68,14 @@ Members with read access can browse and download individual files. In **Settings
 
 ## Connect Google Drive
 
-Create a Web application OAuth client in a Google Cloud project with the Google Drive API enabled. Register the Cohesion callback ending in `/api/external-storage/google/callback` as its authorized redirect URI. Set `COHESION_GOOGLE_DRIVE_OAUTH_FILE` to the downloaded web client JSON file and `COHESION_GOOGLE_DRIVE_REDIRECT_URI` to the full callback address before starting Cohesion. Keep the client file in server storage with restricted access. During local development, `http://localhost:31818/api/external-storage/google/callback` is one option if Cohesion listens on that port.
+1. As a server administrator, choose **+** in **Spaces**, then **Google Drive**. If setup is required, copy the callback address shown by Cohesion.
+2. In a Google Cloud project, enable the Google Drive API and create a **Web application** OAuth client. Add the callback address under **Authorized redirect URIs**, then download the client JSON.
+3. In Cohesion, select the JSON and choose **Save and continue**. The callback must use the server's public HTTPS address or HTTP on localhost.
+4. Choose **Google account connection**, complete Google's consent flow and select the folder to add.
 
-A server administrator can choose **Google Drive** when adding a space. Sign in to Google, choose a folder in My Drive, and add the space. Cohesion requests the Google Drive read-only scope. Space members can browse and download ordinary files in the selected folder. Manage or reauthorize the connection in **Settings → External storage**. Reauthorization uses the same Google account as the original connection.
+Cohesion requests read access to the files your Google account can see. Space members can browse and download ordinary files within the selected folder. Manage or reauthorize the connection in **Settings → External storage**. Reauthorization uses the original Google account.
+
+For server-managed installations, set `COHESION_GOOGLE_DRIVE_OAUTH_FILE` to the Web client JSON path and `COHESION_GOOGLE_DRIVE_REDIRECT_URI` to the registered callback before starting Cohesion. Keep that file in server storage with restricted access. Cohesion uses these settings when present. For UI-managed setup, keep the database and external storage encryption key together in server backups.
 
 ## Browse a space
 

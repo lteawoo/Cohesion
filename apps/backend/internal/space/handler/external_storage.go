@@ -24,8 +24,14 @@ func (h *Handler) SetExternalStorage(storage *externalstorage.Manager) {
 
 func externalStorageError(err error) *web.Error {
 	switch {
+	case errors.Is(err, externalstorage.ErrGoogleOAuthFile), errors.Is(err, externalstorage.ErrGoogleOAuthCallback):
+		return &web.Error{Code: http.StatusBadRequest, Message: err.Error()}
+	case errors.Is(err, externalstorage.ErrGoogleOAuthConfigured):
+		return &web.Error{Code: http.StatusConflict, Message: "google_oauth_already_configured"}
 	case errors.Is(err, externalstorage.ErrOAuthPending):
 		return &web.Error{Code: http.StatusConflict, Message: "storage_oauth_pending"}
+	case errors.Is(err, externalstorage.ErrOAuthCompleted):
+		return &web.Error{Code: http.StatusConflict, Message: "storage_oauth_completed"}
 	case errors.Is(err, externalstorage.ErrInvalid):
 		return &web.Error{Code: http.StatusBadRequest, Message: "invalid_storage_selection"}
 	case errors.Is(err, externalstorage.ErrConflict):
@@ -263,6 +269,24 @@ func (h *Handler) handleGoogleStorage(w http.ResponseWriter, r *http.Request, re
 	service := h.externalStorage
 	ctx := r.Context()
 	switch {
+	case resource == "google/configuration" && r.Method == http.MethodGet:
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, http.StatusOK, service.GoogleSetup())
+	case resource == "google/configuration" && r.Method == http.MethodPost:
+		var req struct {
+			WebClient   json.RawMessage `json:"webClient"`
+			CallbackURL string          `json:"callbackUrl"`
+		}
+		if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
+			return externalStorageError(externalstorage.ErrGoogleOAuthFile)
+		}
+		setup, err := service.SaveGoogleSetup(ctx, req.WebClient, req.CallbackURL)
+		h.auditStorage(r, "storage.google.configuration.create", 0, err)
+		if err != nil {
+			return externalStorageError(err)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, http.StatusCreated, setup)
 	case resource == "google/start" && r.Method == http.MethodPost:
 		var req struct {
 			Name         string `json:"name"`
@@ -277,6 +301,18 @@ func (h *Handler) handleGoogleStorage(w http.ResponseWriter, r *http.Request, re
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		return writeJSON(w, http.StatusOK, map[string]string{"state": state, "url": loginURL})
+	case resource == "google/cancel" && r.Method == http.MethodPost:
+		var req struct {
+			State string `json:"state"`
+		}
+		if decoder.Decode(&req) != nil {
+			return &web.Error{Code: http.StatusBadRequest, Message: "Invalid request body"}
+		}
+		if err := service.CancelGoogle(actor, req.State); err != nil {
+			return externalStorageError(err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
 	case resource == "google/callback" && r.Method == http.MethodGet:
 		query := r.URL.Query()
 		err := service.CompleteGoogle(ctx, actor, query.Get("state"), query.Get("code"))

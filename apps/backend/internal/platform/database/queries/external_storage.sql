@@ -16,3 +16,10 @@ CREATE TABLE IF NOT EXISTS external_space_sources (
     root TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS external_space_sources_connection ON external_space_sources(connection_id);
+
+CREATE TABLE IF NOT EXISTS external_storage_google_oauth (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    client_id TEXT NOT NULL,
+    client_secret BLOB NOT NULL,
+    callback_url TEXT NOT NULL
+);

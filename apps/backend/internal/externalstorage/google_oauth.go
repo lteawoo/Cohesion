@@ -6,12 +6,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +20,7 @@ const GoogleCallback = "/api/external-storage/google/callback"
 const googleScope = "https://www.googleapis.com/auth/drive.readonly"
 
 var ErrOAuthPending = errors.New("storage_oauth_pending")
+var ErrOAuthCompleted = errors.New("storage_oauth_completed")
 
 type GoogleOAuthConfig struct {
 	ClientID     string `json:"client_id"`
@@ -31,6 +30,7 @@ type GoogleOAuthConfig struct {
 
 type googleClient struct {
 	config   GoogleOAuthConfig
+	setup    GoogleSetupStatus
 	http     *http.Client
 	tokenURL string
 	apiURL   string
@@ -60,50 +60,6 @@ type googleToken struct {
 	Scope   string `json:"scope"`
 }
 
-func GoogleConfigFromFile(path, redirectURI string) (GoogleOAuthConfig, error) {
-	var config GoogleOAuthConfig
-	if path == "" {
-		return config, nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return config, err
-	}
-	var file struct {
-		Web GoogleOAuthConfig `json:"web"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return config, err
-	}
-	config = file.Web
-	config.RedirectURI = redirectURI
-	return config, nil
-}
-
-func (m *Manager) ConfigureGoogle(config GoogleOAuthConfig) error {
-	if config == (GoogleOAuthConfig{}) {
-		return nil
-	}
-	callback, err := url.Parse(config.RedirectURI)
-	if err != nil || config.ClientID == "" || config.ClientSecret == "" || callback.User != nil ||
-		callback.Host == "" || callback.Path != GoogleCallback || callback.RawQuery != "" || callback.Fragment != "" ||
-		(callback.Scheme != "https" && !(callback.Scheme == "http" && callback.Hostname() == "localhost")) {
-		return ErrInvalid
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 15 * time.Second
-	m.google = &googleClient{
-		config: config, http: &http.Client{Transport: transport, Timeout: 20 * time.Second},
-		tokenURL: "https://oauth2.googleapis.com/token", apiURL: "https://www.googleapis.com/drive/v3",
-		flows: make(map[string]googleFlow),
-	}
-	return nil
-}
-
-func (m *Manager) GoogleEnabled() bool {
-	return m.google != nil
-}
-
 func randomURLToken() string {
 	var value [32]byte
 	rand.Read(value[:])
@@ -111,7 +67,7 @@ func randomURLToken() string {
 }
 
 func (m *Manager) StartGoogle(ctx context.Context, actor, connectionID int64, name string) (string, string, error) {
-	g := m.google
+	g := m.google.Load()
 	if g == nil {
 		return "", "", ErrUnavailable
 	}
@@ -163,8 +119,29 @@ func (g *googleClient) readFlow(state string, actor int64) (googleFlow, error) {
 	return f, nil
 }
 
+func (m *Manager) CancelGoogle(actor int64, state string) error {
+	g := m.google.Load()
+	if g == nil {
+		return ErrUnavailable
+	}
+	if state == "" {
+		return ErrInvalid
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	flow, ok := g.flows[state]
+	if !ok || flow.actor != actor {
+		return nil
+	}
+	if flow.connectionID > 0 && flow.refresh != "" && flow.failure == nil {
+		return ErrOAuthCompleted
+	}
+	delete(g.flows, state)
+	return nil
+}
+
 func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code string) error {
-	g := m.google
+	g := m.google.Load()
 	if g == nil {
 		return ErrUnavailable
 	}
@@ -196,6 +173,12 @@ func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code s
 			flow.account, flow.failure = g.account(ctx, token.Access)
 		}
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// Keep cancellation and publishing the result (including reauthorization) mutually exclusive.
+	if _, ok := g.flows[state]; !ok || !flow.expires.After(time.Now()) {
+		return ErrInvalid
+	}
 	if flow.failure == nil && flow.connectionID > 0 {
 		result, err := m.db.ExecContext(ctx, `UPDATE external_storage_connections SET secret = ?, username = ?, last_success = ?
 			WHERE id = ? AND kind = ? AND domain = ?`,
@@ -209,30 +192,27 @@ func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code s
 		}
 		flow.failure = err
 	}
-	g.mu.Lock()
-	if _, ok := g.flows[state]; ok {
-		g.flows[state] = flow
-	}
-	g.mu.Unlock()
+	g.flows[state] = flow
 	return flow.failure
 }
 
 func (m *Manager) GoogleStatus(actor int64, state string) (bool, error) {
-	if m.google == nil {
+	g := m.google.Load()
+	if g == nil {
 		return false, ErrUnavailable
 	}
-	flow, err := m.google.readFlow(state, actor)
+	flow, err := g.readFlow(state, actor)
 	if err != nil {
 		return false, err
 	}
 	return flow.refresh != "" && flow.failure == nil, flow.failure
 }
 
-func (m *Manager) googleDraft(actor int64, state string) (googleFlow, error) {
-	if m.google == nil {
+func (g *googleClient) draft(actor int64, state string) (googleFlow, error) {
+	if g == nil {
 		return googleFlow{}, ErrUnavailable
 	}
-	flow, err := m.google.readFlow(state, actor)
+	flow, err := g.readFlow(state, actor)
 	if err != nil {
 		return googleFlow{}, err
 	}
@@ -246,11 +226,12 @@ func (m *Manager) googleDraft(actor int64, state string) (googleFlow, error) {
 }
 
 func (m *Manager) BrowseGoogleDraft(ctx context.Context, actor int64, state, path string) ([]Entry, error) {
-	flow, err := m.googleDraft(actor, state)
+	g := m.google.Load()
+	flow, err := g.draft(actor, state)
 	if err != nil {
 		return nil, err
 	}
-	return m.google.list(ctx, flow.refresh, "root", path)
+	return g.list(ctx, flow.refresh, "root", path)
 }
 
 func (m *Manager) insertGoogle(ctx context.Context, tx *sql.Tx, flow googleFlow) (int64, error) {
@@ -262,30 +243,31 @@ func (m *Manager) insertGoogle(ctx context.Context, tx *sql.Tx, flow googleFlow)
 	return result.LastInsertId()
 }
 
-func (m *Manager) consumeGoogleDraft(actor int64, state string) (googleFlow, error) {
-	flow, err := m.googleDraft(actor, state)
+func (g *googleClient) consumeDraft(actor int64, state string) (googleFlow, error) {
+	flow, err := g.draft(actor, state)
 	if err != nil {
 		return googleFlow{}, err
 	}
-	m.google.mu.Lock()
-	defer m.google.mu.Unlock()
-	if stored, ok := m.google.flows[state]; !ok || stored.refresh != flow.refresh {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if stored, ok := g.flows[state]; !ok || stored.refresh != flow.refresh {
 		return googleFlow{}, ErrInvalid
 	}
-	delete(m.google.flows, state)
+	delete(g.flows, state)
 	return flow, nil
 }
 
 func (m *Manager) saveGoogleDraft(ctx context.Context, actor int64, state string, commit func(*sql.Tx, int64) (int64, error)) (int64, error) {
-	flow, err := m.consumeGoogleDraft(actor, state)
+	g := m.google.Load()
+	flow, err := g.consumeDraft(actor, state)
 	if err != nil {
 		return 0, err
 	}
 	defer func() {
 		if err != nil && flow.expires.After(time.Now()) {
-			m.google.mu.Lock()
-			m.google.flows[state] = flow
-			m.google.mu.Unlock()
+			g.mu.Lock()
+			g.flows[state] = flow
+			g.mu.Unlock()
 		}
 	}()
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -308,18 +290,19 @@ func (m *Manager) CreateGoogleConnection(ctx context.Context, actor int64, state
 }
 
 func (m *Manager) CreateGoogleSpace(ctx context.Context, actor int64, name, selected, state string, id int64) (int64, error) {
-	if m.google == nil {
+	g := m.google.Load()
+	if g == nil {
 		return 0, ErrUnavailable
 	}
 	if (id > 0) == (state != "") {
 		return 0, ErrInvalid
 	}
 	if state != "" {
-		flow, err := m.googleDraft(actor, state)
+		flow, err := g.draft(actor, state)
 		if err != nil {
 			return 0, err
 		}
-		root, err := m.google.resolveFolder(ctx, flow.refresh, selected)
+		root, err := g.resolveFolder(ctx, flow.refresh, selected)
 		if err != nil {
 			return 0, err
 		}
@@ -341,7 +324,7 @@ func (m *Manager) CreateGoogleSpace(ctx context.Context, actor int64, name, sele
 	if err != nil {
 		return 0, err
 	}
-	root, err := m.google.resolveFolder(ctx, credentials.Password, selected)
+	root, err := g.resolveFolder(ctx, credentials.Password, selected)
 	if err != nil {
 		return 0, err
 	}
