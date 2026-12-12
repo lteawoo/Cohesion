@@ -161,7 +161,11 @@ func sampleMemory(t *testing.T, out string, start time.Time, i int) {
 	runtime.GC()
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	fds, err := os.ReadDir("/dev/fd")
+	// Read names only: descriptors can close before ReadDir stats them.
+	dir, err := os.Open("/dev/fd")
+	must(t, err)
+	fds, err := dir.Readdirnames(-1)
+	must(t, dir.Close())
 	must(t, err)
 	t.Logf("sample %d %.3f %d %d %d %d", i, time.Since(start).Seconds(), m.HeapAlloc, m.HeapObjects, runtime.NumGoroutine(), len(fds))
 	for _, name := range []string{"heap", "goroutine"} {

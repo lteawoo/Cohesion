@@ -18,13 +18,19 @@ func openCopies(t *testing.T, path string) int {
 	if err := unix.Stat(path, &file); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir("/dev/fd")
+	// ReadDir may lstat a descriptor that closed during enumeration.
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	entries, err := dir.Readdirnames(-1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	count := 0
 	for _, entry := range entries {
-		fd, err := strconv.Atoi(entry.Name())
+		fd, err := strconv.Atoi(entry)
 		if err != nil {
 			continue
 		}
