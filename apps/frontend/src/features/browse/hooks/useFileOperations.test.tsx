@@ -127,6 +127,46 @@ describe('useFileOperations transfer states', () => {
     ];
   });
 
+  it('retries only conflicting trash IDs and ignores a late dialog close', async () => {
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({
+      succeeded: [{ id: 1 }], failed: [{ id: 2, code: 'destination_exists' }],
+    })).mockResolvedValueOnce(jsonResponse({ succeeded: [{ id: 2 }] }));
+    const { result } = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    const pending = result.current.handleTrashRestore([1, 2]);
+    await waitFor(() => expect(h.modal.confirm).toHaveBeenCalledOnce());
+    const dialog = h.modal.confirm.mock.calls[0][0];
+    dialog.onOk();
+    dialog.afterClose();
+    await pending;
+    expect(h.apiFetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(h.apiFetch.mock.calls[1][1].body)).toEqual({ ids: [2], conflictPolicy: 'overwrite' });
+  });
+
+  it('dismisses a pending trash conflict without retrying after a space change', async () => {
+    const destroy = vi.fn();
+    h.modal.confirm.mockReturnValueOnce({ destroy });
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ failed: [{ id: 2, code: 'destination_exists' }] }));
+    const { result, rerender } = renderHook((id) => useFileOperations('/', { id } as never), { initialProps: 1 });
+    const pending = result.current.handleTrashRestore([2]);
+    await waitFor(() => expect(h.modal.confirm).toHaveBeenCalledOnce());
+    rerender(2);
+    await pending;
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+  });
+
+  it('ignores conflicts received after leaving the trash view', async () => {
+    const response = createDeferred<Response>();
+    h.apiFetch.mockReturnValueOnce(response.promise);
+    const { result, unmount } = renderHook(() => useFileOperations('/', { id: 1 } as never));
+    const pending = result.current.handleTrashRestore([2]);
+    unmount();
+    response.resolve(jsonResponse({ failed: [{ id: 2, code: 'destination_exists' }] }));
+    await pending;
+    expect(h.modal.confirm).not.toHaveBeenCalled();
+    expect(h.apiFetch).toHaveBeenCalledOnce();
+  });
+
   it('expires only missing upload sessions and preserves resumable work on temporary errors', async () => {
     setTransferAccount(17);
     for (const id of ['gone', 'offline', 'live', 'done']) {

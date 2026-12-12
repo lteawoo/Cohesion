@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Empty, Radio, Space as AntSpace, Table, Typography } from 'antd';
+import { App, Button, Empty, Space as AntSpace, Table, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { DeleteOutlined, FolderFilled, RollbackOutlined } from '@ant-design/icons';
 import { apiFetch } from '@/api/client';
@@ -9,8 +9,8 @@ import { useSpaceStore } from '@/stores/spaceStore';
 import { formatDate, formatSize } from '../constants';
 import { FileTypeIcon } from './FileTypeIcon';
 import { useTranslation } from 'react-i18next';
-
-type TrashConflictPolicy = 'overwrite' | 'rename' | 'skip';
+import type { TrashConflictPolicy } from '../hooks/transferOperationsShared';
+import { useTrashConflictPolicy } from '../hooks/useTrashConflictPolicy';
 
 interface TrashItem {
   id: number;
@@ -109,9 +109,8 @@ const TrashExplorer: React.FC = () => {
   const spaces = useMemo(() => allSpaces.filter(space => space.can_write_files), [allSpaces]);
   const writableSpaceIds = spaces.map(space => space.id).join(',');
   const confirmDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
-  const conflictDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
+  const promptTrashConflictPolicy = useTrashConflictPolicy(writableSpaceIds);
   useEffect(() => () => {
-    conflictDialog.current?.destroy();
     confirmDialog.current?.destroy();
   }, [writableSpaceIds]);
   const selectedPath = useBrowseStore((state) => state.selectedPath);
@@ -251,55 +250,6 @@ const TrashExplorer: React.FC = () => {
     }
     return (await response.json()) as TrashEmptyResponsePayload;
   }, [t]);
-
-  const promptTrashConflictPolicy = useCallback((conflictCount: number): Promise<TrashConflictPolicy | null> => {
-    return new Promise((resolve) => {
-      let selectedPolicy: TrashConflictPolicy = 'overwrite';
-      let settled = false;
-      const settle = (value: TrashConflictPolicy | null) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        resolve(value);
-      };
-
-      conflictDialog.current = modal.confirm({
-        afterClose: () => settle(null),
-        title: t('trashExplorer.conflictPolicyTitle'),
-        content: (
-          <AntSpace direction="vertical" size={12} style={{ width: '100%' }}>
-            <Typography.Text>
-              {t('trashExplorer.conflictDetected', { count: conflictCount })}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {t('trashExplorer.conflictPolicyDescription')}
-            </Typography.Text>
-            <Radio.Group
-              defaultValue="overwrite"
-              onChange={(event) => {
-                selectedPolicy = event.target.value as TrashConflictPolicy;
-              }}
-            >
-              <AntSpace direction="vertical" size={8}>
-                <Radio value="overwrite">{t('trashExplorer.overwrite')}</Radio>
-                <Radio value="rename">{t('trashExplorer.rename')}</Radio>
-                <Radio value="skip">{t('trashExplorer.skip')}</Radio>
-              </AntSpace>
-            </Radio.Group>
-          </AntSpace>
-        ),
-        okText: t('trashExplorer.apply'),
-        cancelText: t('trashExplorer.stopRestore'),
-        onOk: () => {
-          settle(selectedPolicy);
-        },
-        onCancel: () => {
-          settle(null);
-        },
-      });
-    });
-  }, [modal, t]);
 
   const handleRestoreConfirm = useCallback(() => {
     if (selectedItems.length === 0) {

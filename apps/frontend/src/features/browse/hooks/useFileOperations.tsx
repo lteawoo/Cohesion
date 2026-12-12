@@ -10,6 +10,7 @@ import type { Space } from '@/features/space/types';
 import type { FileNode } from '../types';
 import { apiFetch } from '@/api/client';
 import { useTranslation } from 'react-i18next';
+import { useTrashConflictPolicy } from './useTrashConflictPolicy';
 import { useArchiveTransfers } from './useArchiveTransfers';
 import { useDirectDownloadTransfers } from './useDirectDownloadTransfers';
 import {
@@ -68,6 +69,9 @@ interface UseFileOperationsReturn {
 export function useFileOperations(selectedPath: string, selectedSpace?: Space): UseFileOperationsReturn {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
+  const promptTrashConflictPolicy = useTrashConflictPolicy(
+    `${selectedSpace?.id}:${selectedSpace?.can_write_files}:${selectedPath}`
+  );
   const deleteDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
   useEffect(() => () => deleteDialog.current?.destroy(), [selectedPath, selectedSpace?.id, selectedSpace?.can_write_files]);
   const content = useBrowseStore((state) => state.content);
@@ -446,54 +450,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
         cancelText: t('fileOperations.stopAction', { mode: transferVerb }),
         onOk: () => {
           settle({ policy: selectedPolicy, applyToRemaining });
-        },
-        onCancel: () => {
-          settle(null);
-        },
-      });
-    });
-  }, [modal, t]);
-
-  const promptTrashConflictPolicy = useCallback((conflictCount: number): Promise<TrashConflictPolicy | null> => {
-    return new Promise((resolve) => {
-      let selectedPolicy: TrashConflictPolicy = 'overwrite';
-      let settled = false;
-      const settle = (value: TrashConflictPolicy | null) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        resolve(value);
-      };
-
-      modal.confirm({
-        title: t('trashExplorer.conflictPolicyTitle'),
-        content: (
-          <AntSpace direction="vertical" size={12} style={{ width: '100%' }}>
-            <Typography.Text>
-              {t('trashExplorer.conflictDetected', { count: conflictCount })}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {t('trashExplorer.conflictPolicyDescription')}
-            </Typography.Text>
-            <Radio.Group
-              defaultValue="overwrite"
-              onChange={(event) => {
-                selectedPolicy = event.target.value as TrashConflictPolicy;
-              }}
-            >
-              <AntSpace direction="vertical" size={8}>
-                <Radio value="overwrite">{t('trashExplorer.overwrite')}</Radio>
-                <Radio value="rename">{t('trashExplorer.rename')}</Radio>
-                <Radio value="skip">{t('trashExplorer.skip')}</Radio>
-              </AntSpace>
-            </Radio.Group>
-          </AntSpace>
-        ),
-        okText: t('trashExplorer.apply'),
-        cancelText: t('trashExplorer.stopRestore'),
-        onOk: () => {
-          settle(selectedPolicy);
         },
         onCancel: () => {
           settle(null);
