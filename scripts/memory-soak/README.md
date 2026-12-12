@@ -1,0 +1,33 @@
+# 스페이스와 전송 기록의 메모리 회귀 검사
+
+macOS 또는 Linux에서 저장소의 Go, Node.js, pnpm과 Python 3, lsof, Playwright Chromium 및 WebM 썸네일용 ffmpeg를 준비한다. 루트에서 실행한다. 두 검사는 각각 임시 DB와 임시 폴더를 사용한다. 브라우저 검사는 빌드한 서버를 빈 포트로 실행한다. 힙에는 세션 정보가 남을 수 있으므로 결과는 로컬에서만 확인한다.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm build
+out=$(mktemp -d)
+echo "$out"
+(cd apps/backend && COHESION_SOAK_OUTPUT="$out/go" go test -count=1 -timeout=90m -v -run '^TestMemorySoak$' .) >"$out/go.log" 2>&1
+node scripts/memory-soak/browser.cjs "$out/browser" >"$out/browser.jsonl"
+```
+
+각 검사는 약 한 시간 걸린다. 준비 상태만 확인하려면 Go 명령에 `-short`, 브라우저 명령 끝에 `--short`를 추가한다. 새 실행마다 빈 상위 폴더를 사용한다. 일반 테스트에서는 출력 경로를 지정하지 않아 장시간 검사가 생략된다.
+
+## 서버
+
+1,000회에 걸쳐 스페이스 10,000개를 생성하고 목록과 사용량을 조회한 뒤 삭제한다. 매 회차 업로드 세션을 취소하고 WebDAV로 파일을 쓰고 읽어 내용을 비교한다. 별도 인덱싱 워커는 실행하지 않는다.
+
+```sh
+grep 'sample ' "$out/go.log"
+go tool pprof -top -inuse_space -base "$out/go/heap-0100.pb.gz" "$out/go/heap-1000.pb.gz"
+go tool pprof -top "$out/go/goroutine-1000.pb.gz"
+```
+
+각 행은 회차, 경과 초, GC 후 힙 바이트와 객체 수, 고루틴 수, 열린 파일 수 순이다. 처음 100회로 유휴 범위를 정한다. 이후 50회 간격으로 고루틴과 열린 파일 수가 이 범위에서 한 개 이상 계속 벗어나는지 확인한다. 힙과 객체 수가 삭제된 ID 수에 비례해 계속 늘면 프로파일에서 할당 지점을 찾는다.
+
+## 브라우저
+
+폴더를 500회 왕복하고 이미지 500회와 동영상 100회를 열고 닫는다. 소형 업로드 1,000건에 Playwright가 HTTP 500을 반환한다. 브라우저 오류가 없어야 하고 마지막 전송 기록은 24건이어야 한다. 서버가 실제로 실패하는 상황은 이 검사에서 다루지 않는다.
+
+10회마다 GC 후 힙과 DOM 노드, 리스너 수를 기록한다. Chromium 개발자 도구의 Memory에서 50·250·500회 힙 스냅샷을 불러와 Blob과 전송 파일명(probe-로 시작하는 txt 파일)의 잔존 수를 비교한다. 준비 구간 이후에도 같은 객체가 회차에 비례해 늘면 보유 경로를 확인한다. 시작과 끝의 힙 차이가 10%를 넘으면 중간 표본에서 증가가 지속되는지도 확인한다.
