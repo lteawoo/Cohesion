@@ -91,6 +91,8 @@ it('honors turning subtitles off while loading and through quality changes, then
   const view = render(<Player name="movie" />);
   const select = await view.findByRole('combobox') as HTMLSelectElement;
   expect(select.value).toBe('loading');
+  // The selector can render before the effect starts the first subtitle request.
+  await vi.waitFor(() => expect(fetchPreview).toHaveBeenCalledTimes(2));
 
   await act(async () => {
     select.value = '';
