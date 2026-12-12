@@ -107,9 +107,9 @@ func TestGoogleOAuthAndReadOnlySpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.InitializeGoogle(ctx, GoogleOAuthConfig{
-		ClientID: "test-client", ClientSecret: "test-secret", RedirectURI: "http://localhost:31818" + GoogleCallback,
-	}); err != nil {
+	const callback = "http://localhost:31818" + GoogleCallback
+	document := []byte(`{"web":{"client_id":"test-client","client_secret":"test-secret","redirect_uris":["http://localhost:31818/api/external-storage/google/callback"]}}`)
+	if _, err := storage.SaveGoogleSetup(ctx, document, callback); err != nil {
 		t.Fatal(err)
 	}
 	google := storage.google.Load()
