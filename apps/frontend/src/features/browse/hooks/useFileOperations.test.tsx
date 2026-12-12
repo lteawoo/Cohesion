@@ -104,6 +104,7 @@ function createDeferred<T>() {
 describe('useFileOperations transfer states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.apiFetch.mockReset();
     vi.useRealTimers();
     window.sessionStorage.clear();
     useTransferCenterStore.persist.clearStorage();
@@ -124,6 +125,22 @@ describe('useFileOperations transfer states', () => {
         modTime: '2026-03-01T00:00:00.000Z',
       },
     ];
+  });
+
+  it('expires only missing upload sessions and preserves resumable work on temporary errors', async () => {
+    setTransferAccount(17);
+    for (const id of ['gone', 'offline', 'live']) {
+      useTransferCenterStore.getState().upsertTransfer({
+        kind: 'upload', id, name: id, total: 100, loaded: 10, progressPercent: 10, spaceId: 1,
+        status: 'failed', resume: { sessionId: id, targetPath: 'inbox', lastModified: 7 },
+      });
+    }
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ id: 'live', status: 'active', offset: 10 }))
+      .mockResolvedValueOnce(jsonResponse({}, 503)).mockResolvedValueOnce(jsonResponse({}, 404));
+    renderHook(() => useFileOperations('/', { id: 1 } as never));
+    const item = (id: string) => useTransferCenterStore.getState().transfers.find(row => row.id === id);
+    await waitFor(() => expect(item('gone')).toMatchObject({ status: 'expired', resume: undefined }));
+    for (const id of ['live', 'offline']) expect(item(id)).toMatchObject({ status: 'failed', resume: { sessionId: id } });
   });
 
   it('uses the newly selected space for a queued small upload', async () => {
