@@ -16,7 +16,13 @@ node scripts/memory-soak/browser.cjs "$out/browser" >"$out/browser.jsonl"
 
 ## 서버
 
-1,000회에 걸쳐 스페이스 10,000개를 생성하고 목록과 사용량을 조회한 뒤 삭제한다. 매 회차 업로드 세션을 취소하고 WebDAV로 파일을 쓰고 읽어 내용을 비교한다. 별도 인덱싱 워커는 실행하지 않는다.
+1,000회에 걸쳐 스페이스 10,000개를 생성하고 목록과 사용량을 조회한 뒤 삭제한다. 매 회차 업로드 세션을 취소하고 WebDAV로 파일을 쓰고 읽어 내용을 비교한다. 기본 실행에서는 인덱싱 워커가 꺼져 있어 변경 알림이 대기열에 남는다.
+
+감시 핸들과 인덱스 갱신을 함께 검사할 때는 아래 명령으로 실행한다. 수정 전후에 같은 모드를 사용한다. macOS에서는 공유 폴더의 상위 경로를 감시할 때 같은 경로에 있는 파일도 열릴 수 있다. 유휴 시 파일 수가 늘면 `lsof -nP -p <테스트 프로세스 PID>`로 파일 경로를 확인한다.
+
+```sh
+(cd apps/backend && COHESION_SOAK_INDEX=1 COHESION_SOAK_OUTPUT="$out/index" go test -count=1 -timeout=90m -v -run '^TestMemorySoak$' .) >"$out/index.log" 2>&1
+```
 
 ```sh
 grep 'sample ' "$out/go.log"
@@ -27,6 +33,17 @@ go tool pprof -top "$out/go/goroutine-1000.pb.gz"
 각 행은 회차, 경과 초, GC 후 힙 바이트와 객체 수, 고루틴 수, 열린 파일 수 순이다. 처음 100회로 유휴 범위를 정한다. 이후 50회 간격으로 고루틴과 열린 파일 수가 이 범위에서 한 개 이상 계속 벗어나는지 확인한다. 힙과 객체 수가 삭제된 ID 수에 비례해 계속 늘면 프로파일에서 할당 지점을 찾는다.
 
 ## 브라우저
+
+그리드 선택 상태가 미리보기를 닫을 때마다 남는지 확인하려면 같은 이미지를 100회 열고 닫는다. 각 명령은 별도 브라우저를 사용한다.
+
+```sh
+node scripts/memory-soak/browser.cjs "$out/esc" --preview-esc
+node scripts/memory-soak/browser.cjs "$out/click" --preview-click
+```
+
+10·50·100회에 출력하는 `sets`는 GC 후 페이지 전체의 Set 개수다. Esc에서만 반복 횟수에 비례해 늘면 두 모드의 힙 스냅샷에서 이전 선택 객체를 잡고 있는 이벤트 리스너와 콜백을 비교한다.
+
+### 60분 혼합 검사
 
 폴더를 500회 왕복하고 이미지 500회와 동영상 100회를 열고 닫는다. 소형 업로드 1,000건에 Playwright가 HTTP 500을 반환한다. 브라우저 오류가 없어야 하고 마지막 전송 기록은 24건이어야 한다. 서버가 실제로 실패하는 상황은 이 검사에서 다루지 않는다.
 

@@ -9,11 +9,13 @@ const { chromium } = require('playwright');
 
 const output = process.argv[2];
 const short = process.argv.includes('--short');
+const previewMode = process.argv.find(arg => arg.startsWith('--preview-'));
 const secret = () => randomBytes(24).toString('hex');
 const report = data => console.log(JSON.stringify({ at: new Date(), ...data }));
 
 async function run() {
   assert(output && !output.startsWith('-'), 'Specify a new output directory');
+  if (previewMode) assert(['--preview-esc', '--preview-click'].includes(previewMode) && !short);
   fs.mkdirSync(output, { mode: 0o700 });
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cohesion-memory-'));
   const space = path.join(root, 'shared');
@@ -93,8 +95,25 @@ async function workload(page) {
       return isVideo ? el?.readyState >= 1 : el?.naturalWidth > 0;
     }, video);
     stats[video ? 'videos' : 'images']++;
-    await page.keyboard.press('Escape');
+    if (previewMode === '--preview-click') {
+      await panel.locator('.file-preview-header button').first().click();
+    } else {
+      await page.keyboard.press('Escape');
+    }
     await panel.waitFor({ state: 'detached' });
+  }
+
+  if (previewMode) {
+    for (let i = 1; i <= 100; i++) {
+      await preview(false);
+      if (![10, 50, 100].includes(i)) continue;
+      await sleep(500);
+      await cdp.send('HeapProfiler.collectGarbage');
+      await snapshot(cdp, i);
+      report({ i, previewMode, sets: countSets(i), ...await cdp.send('Memory.getDOMCounters') });
+    }
+    assert.equal(stats.errors, 0);
+    return;
   }
 
   const records = () => JSON.parse(sessionStorage.getItem('cohesion-transfer-center-v1')).state.transfers.length;
@@ -128,6 +147,18 @@ async function workload(page) {
   assert.equal(stats.blocked, loops * 2);
   assert.equal(stats.errors, 0);
   assert.equal(await page.evaluate(records), Math.min(24, loops * 2));
+}
+
+function countSets(step) {
+  const { snapshot, nodes, strings } = JSON.parse(fs.readFileSync(path.join(output, 'heap-' + step + '.heapsnapshot'), 'utf8'));
+  const { node_fields: fields, node_types: types } = snapshot.meta;
+  const name = fields.indexOf('name');
+  const type = fields.indexOf('type');
+  let count = 0;
+  for (let i = 0; i < nodes.length; i += fields.length) {
+    if (types[type][nodes[i + type]] === 'object' && strings[nodes[i + name]] === 'Set') count++;
+  }
+  return count;
 }
 
 async function snapshot(cdp, step) {

@@ -59,6 +59,16 @@ func TestMemorySoak(t *testing.T) {
 	t.Cleanup(func() { server.Shutdown(ctx); audit.Close(ctx) })
 	httpServer := httptest.NewServer(server.Handler)
 	t.Cleanup(httpServer.Close)
+	if os.Getenv("COHESION_SOAK_INDEX") == "1" {
+		library.SetFavoriteWriteLock(spaces.LockWrites)
+		indexCtx, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			library.Run(indexCtx)
+		}()
+		t.Cleanup(func() { stop(); <-done })
+	}
 	jar, err := cookiejar.New(nil)
 	must(t, err)
 	client := &http.Client{Jar: jar, Timeout: 5 * time.Second}

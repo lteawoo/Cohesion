@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useEffectEvent, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { SelectionBox } from '../types';
 
@@ -121,7 +121,7 @@ export function useBoxSelection({
   );
 
 
-  const computeSelectionFromIntersected = useCallback((intersected: string[]) => {
+  const computeSelectionFromIntersected = (intersected: string[]) => {
     const intersectedSet = new Set(intersected);
 
     if (modifierKeys.ctrl) {
@@ -144,10 +144,10 @@ export function useBoxSelection({
 
     // 기본: 현재 교차 항목만 선택
     return intersectedSet;
-  }, [modifierKeys]);
+  };
 
   // 마우스 다운: 박스 선택 시작 (컨테이너 내부의 빈 영역만)
-  const handleMouseDown = useCallback(
+  const handleMouseDown = useEffectEvent(
     (e: MouseEvent) => {
       if (!enabled) return;
 
@@ -213,12 +213,11 @@ export function useBoxSelection({
 
       // 초기 선택 상태 저장 (Ctrl/Shift 처리용)
       initialSelection.current = new Set(selectedItems);
-    },
-    [enabled, selectedItems, startAreaRef, startAreaOutsetPx, containerRef, toContentPoint]
+    }
   );
 
   // 마우스 무브: requestAnimationFrame으로 최적화
-  const handleMouseMove = useCallback(
+  const handleMouseMove = useEffectEvent(
     (e: MouseEvent) => {
       if (!isSelecting || !selectionBox) return;
 
@@ -244,12 +243,14 @@ export function useBoxSelection({
         const intersected = getIntersectedItems(newBox);
         onSelectionChange(computeSelectionFromIntersected(intersected));
       });
-    },
-    [isSelecting, selectionBox, getIntersectedItems, onSelectionChange, computeSelectionFromIntersected, toContentPoint]
+    }
   );
 
   // 마우스 업: 선택 완료
-  const handleMouseUp = useCallback(() => {
+  const handleMouseUp = useEffectEvent(() => {
+    if (scrollAnimationFrameId.current) {
+      cancelAnimationFrame(scrollAnimationFrameId.current);
+    }
     if (animationFrameId.current) {
       cancelAnimationFrame(animationFrameId.current);
     }
@@ -268,10 +269,10 @@ export function useBoxSelection({
     setIsSelecting(false);
     setSelectionBox(null);
     pointerPositionRef.current = null;
-  }, [selectionBox, getIntersectedItems, onSelectionChange, computeSelectionFromIntersected]);
+  });
 
   // 스크롤: 박스 선택 중 스크롤 시 교차 판정 재계산
-  const handleScroll = useCallback(() => {
+  const handleScroll = useEffectEvent(() => {
     if (!isSelecting || !selectionBox || !pointerPositionRef.current) return;
 
     if (scrollAnimationFrameId.current) {
@@ -297,7 +298,7 @@ export function useBoxSelection({
       const intersected = getIntersectedItems(newBox);
       onSelectionChange(computeSelectionFromIntersected(intersected));
     });
-  }, [isSelecting, selectionBox, getIntersectedItems, onSelectionChange, computeSelectionFromIntersected, toContentPoint]);
+  });
 
   // 이벤트 리스너 등록 (window에 등록하되 handleMouseDown에서 범위 체크)
   useEffect(() => {
@@ -315,7 +316,7 @@ export function useBoxSelection({
         cancelAnimationFrame(animationFrameId.current);
       }
     };
-  }, [enabled, handleMouseDown, handleMouseMove, handleMouseUp]);
+  }, [enabled]);
 
   // 스크롤 이벤트 리스너 등록 (컨테이너에 등록)
   useEffect(() => {
@@ -332,7 +333,7 @@ export function useBoxSelection({
         cancelAnimationFrame(scrollAnimationFrameId.current);
       }
     };
-  }, [enabled, handleScroll, containerRef]);
+  }, [enabled, containerRef]);
 
   return {
     isSelecting,
