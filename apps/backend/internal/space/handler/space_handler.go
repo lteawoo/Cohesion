@@ -39,7 +39,6 @@ type SpaceMembershipService interface {
 }
 
 type SearchIndexService interface {
-	Bootstrap(ctx context.Context) error
 	Search(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]space.SearchIndexResult, error)
 	MarkSpaceDirty(ctx context.Context, spaceID int64) error
 	MarkAllDirty(ctx context.Context) error
@@ -117,13 +116,9 @@ func (h *Handler) SetAuditRecorder(recorder audit.Recorder) {
 	h.auditRecorder = recorder
 }
 
-func (h *Handler) SetSearchIndexer(indexer SearchIndexService) {
-	h.searchIndexer = indexer
-}
-
 func (h *Handler) SetLibraryIndex(index *libraryindex.Service) {
 	h.libraryIndex = index
-	h.SetSearchIndexer(index)
+	h.searchIndexer = index
 }
 
 func newSpaceResponse(item *space.Space) spaceResponse {

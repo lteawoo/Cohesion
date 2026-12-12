@@ -25,22 +25,6 @@ export interface SortConfig {
   sortOrder: 'ascend' | 'descend';
 }
 
-export interface RenameModalState {
-  visible: boolean;
-  record?: FileNode;
-  newName: string;
-}
-
-export interface CreateFolderModalState {
-  visible: boolean;
-  folderName: string;
-}
-
-export interface DestinationModalState {
-  visible: boolean;
-  mode: 'move' | 'copy';
-}
-
 export interface DragData {
   type: 'cohesion-internal';
   spaceId: number;

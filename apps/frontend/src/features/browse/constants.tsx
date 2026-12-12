@@ -1,9 +1,6 @@
-import { Space as AntSpace } from 'antd';
-import type { TableColumnsType, MenuProps } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   FolderOpenOutlined,
-  FolderFilled,
-  FileOutlined,
   DownloadOutlined,
   ShareAltOutlined,
   DeleteOutlined,
@@ -31,58 +28,6 @@ export const formatDate = (dateString: string): string => {
   const date = new Date(dateString);
   return date.toLocaleString();
 };
-
-// Table columns builder
-export function buildTableColumns(
-  onNavigate: (path: string) => void,
-  sortConfig: { sortBy: string; sortOrder: 'ascend' | 'descend' },
-  t?: TranslateFn
-): TableColumnsType<FileNode> {
-  const translate = t ?? ((key: string) => {
-    if (key === 'browseTable.name') return 'Name';
-    if (key === 'browseTable.modifiedAt') return 'Modified';
-    if (key === 'browseTable.size') return 'Size';
-    return key;
-  });
-
-  return [
-    {
-      title: translate('browseTable.name'),
-      dataIndex: 'name',
-      key: 'name',
-      sorter: true, // Enable sorting UI
-      sortOrder: sortConfig.sortBy === 'name' ? sortConfig.sortOrder : null,
-      render: (text: string, record: FileNode) => (
-        <AntSpace>
-          {record.isDir ? <FolderFilled style={{ color: 'var(--app-folder-icon-color, #415a77)' }} /> : <FileOutlined />}
-          {record.isDir ? (
-            <a onClick={() => onNavigate(record.path)}>{text}</a>
-          ) : (
-            <span>{text}</span>
-          )}
-        </AntSpace>
-      ),
-    },
-    {
-      title: translate('browseTable.modifiedAt'),
-      dataIndex: 'modTime',
-      key: 'modTime',
-      width: 200,
-      sorter: true,
-      sortOrder: sortConfig.sortBy === 'modTime' ? sortConfig.sortOrder : null,
-      render: (date: string) => formatDate(date),
-    },
-    {
-      title: translate('browseTable.size'),
-      dataIndex: 'size',
-      key: 'size',
-      width: 120,
-      sorter: true,
-      sortOrder: sortConfig.sortBy === 'size' ? sortConfig.sortOrder : null,
-      render: (size: number, record: FileNode) => (record.isDir ? '-' : formatSize(size)),
-    },
-  ];
-}
 
 // Context menu builders
 export interface FavoriteAction {

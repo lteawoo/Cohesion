@@ -2,8 +2,8 @@ import { apiFetch } from '@/api/client';
 import { toApiError } from '@/api/error';
 
 export type ShareView = 'active' | 'history';
-export type ShareKind = 'download' | 'request';
-export type ShareEndReason = 'revoked' | 'expired';
+type ShareKind = 'download' | 'request';
+type ShareEndReason = 'revoked' | 'expired';
 
 interface ShareSummary {
   id: number;

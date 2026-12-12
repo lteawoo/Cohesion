@@ -34,7 +34,7 @@ func setupConfigHandlerState(t *testing.T) string {
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
 	Conf = testConfigState()
 	configFilePath = configPath
-	if err := SaveConfig(); err != nil {
+	if err := saveConfig(Conf); err != nil {
 		t.Fatalf("save config: %v", err)
 	}
 

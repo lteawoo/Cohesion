@@ -1,4 +1,4 @@
-package space_test
+package libraryindex
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	spaceStore "taeu.kr/cohesion/internal/space/store"
 )
 
-func setupSearchIndexManager(t *testing.T) (*space.SearchIndexManager, *space.Service, *sql.DB) {
+func setupSearchCatalog(t *testing.T) (*Service, *space.Service, *sql.DB) {
 	t.Helper()
 
 	db, err := sql.Open("sqlite3", ":memory:")
@@ -29,7 +29,10 @@ func setupSearchIndexManager(t *testing.T) (*space.SearchIndexManager, *space.Se
 	}
 
 	service := space.NewService(spaceStore.NewStore(db))
-	manager := space.NewSearchIndexManager(service, spaceStore.NewSearchIndexStore(db))
+	manager, err := New(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return manager, service, db
 }
 
@@ -47,8 +50,8 @@ func insertSearchSpace(t *testing.T, db *sql.DB, name, root string) int64 {
 	return spaceID
 }
 
-func TestSearchIndexManager_BootstrapAndSearch(t *testing.T) {
-	manager, _, db := setupSearchIndexManager(t)
+func TestSearchCatalog_BootstrapAndSearch(t *testing.T) {
+	manager, _, db := setupSearchCatalog(t)
 	defer db.Close()
 
 	root := t.TempDir()
@@ -67,7 +70,7 @@ func TestSearchIndexManager_BootstrapAndSearch(t *testing.T) {
 
 	spaceID := insertSearchSpace(t, db, "Design", root)
 
-	if err := manager.Bootstrap(context.Background()); err != nil {
+	if err := manager.reconcile(t.Context()); err != nil {
 		t.Fatalf("bootstrap index: %v", err)
 	}
 
@@ -85,14 +88,14 @@ func TestSearchIndexManager_BootstrapAndSearch(t *testing.T) {
 	}
 }
 
-func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
-	manager, _, db := setupSearchIndexManager(t)
+func TestSearchCatalog_ReindexesNotifiedSpaces(t *testing.T) {
+	manager, _, db := setupSearchCatalog(t)
 	defer db.Close()
 
 	root := t.TempDir()
 	spaceID := insertSearchSpace(t, db, "Docs", root)
 
-	if err := manager.Bootstrap(context.Background()); err != nil {
+	if err := manager.reconcile(t.Context()); err != nil {
 		t.Fatalf("bootstrap index: %v", err)
 	}
 
@@ -120,6 +123,9 @@ func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
 		t.Fatalf("mark space dirty: %v", err)
 	}
 
+	if err := manager.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	reindexedResults, err := manager.Search(context.Background(), []int64{spaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("reindexed search: %v", err)
@@ -132,8 +138,8 @@ func TestSearchIndexManager_ReindexesDirtySpacesOnSearch(t *testing.T) {
 	}
 }
 
-func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
-	manager, _, db := setupSearchIndexManager(t)
+func TestSearchCatalog_SearchSkipsBrokenDirtySpace(t *testing.T) {
+	manager, _, db := setupSearchCatalog(t)
 	defer db.Close()
 
 	goodRoot := t.TempDir()
@@ -148,7 +154,7 @@ func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
 	}
 	badSpaceID := insertSearchSpace(t, db, "Bad", badRoot)
 
-	if err := manager.Bootstrap(context.Background()); err != nil {
+	if err := manager.reconcile(t.Context()); err != nil {
 		t.Fatalf("bootstrap index: %v", err)
 	}
 
@@ -159,6 +165,9 @@ func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
 		t.Fatalf("mark bad space dirty: %v", err)
 	}
 
+	if err := manager.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	results, err := manager.Search(context.Background(), []int64{goodSpaceID, badSpaceID}, "report", 100)
 	if err != nil {
 		t.Fatalf("search with broken dirty space: %v", err)
@@ -188,7 +197,7 @@ func TestSearchIndexManager_SearchSkipsBrokenDirtySpace(t *testing.T) {
 }
 
 func TestSearchLiteralRankAndQuotaAtLinkedRoot(t *testing.T) {
-	manager, service, db := setupSearchIndexManager(t)
+	manager, service, db := setupSearchCatalog(t)
 	defer db.Close()
 	target := t.TempDir()
 	root := target
@@ -204,6 +213,9 @@ func TestSearchLiteralRankAndQuotaAtLinkedRoot(t *testing.T) {
 		}
 	}
 	id := insertSearchSpace(t, db, "Reports", root)
+	if err := manager.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		query string
 		limit int

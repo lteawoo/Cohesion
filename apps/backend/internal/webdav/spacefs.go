@@ -21,13 +21,6 @@ type SpaceFS struct {
 	scope string
 }
 
-func NewSpaceFS(spaceService *space.Service, accountService *account.Service) webdav.FileSystem {
-	return &SpaceFS{Spaces: protocolfs.Spaces{
-		Service: spaceService, Accounts: accountService,
-		Writes: protocolfs.NewWrites(space.NewQuotaService(spaceService), nil),
-	}}
-}
-
 func (sfs *SpaceFS) entry(ctx context.Context, name string, permission account.Permission) (*protocolfs.Entry, error) {
 	sp, _, _ := protocolfs.SplitPath(name)
 	if sp == "" || (sfs.scope != "" && sp != sfs.scope) {

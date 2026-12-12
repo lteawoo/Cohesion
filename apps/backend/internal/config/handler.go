@@ -200,13 +200,6 @@ func ConfigDir() string {
 	return filepath.Dir(configFilePath)
 }
 
-// SaveConfig는 설정을 YAML 파일에 저장합니다
-func SaveConfig() error {
-	configMu.Lock()
-	defer configMu.Unlock()
-	return saveConfig(Conf)
-}
-
 func saveConfig(next Config) error {
 	data, err := yaml.Marshal(&next)
 	if err != nil {

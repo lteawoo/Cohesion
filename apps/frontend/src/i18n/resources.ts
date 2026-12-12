@@ -1,4 +1,4 @@
-export const koTranslations = {
+const koTranslations = {
   externalStorage: {
     title: "외부 저장소",
     connections: "등록된 연결",
@@ -667,7 +667,6 @@ export const koTranslations = {
     authUnauthorized: "인증되지 않은 요청입니다",
     accountManagementForbidden: "이 작업을 수행할 권한이 없습니다.",
     invalidRequestBody: "요청 데이터가 올바르지 않습니다.",
-    authRefreshFailed: "세션 갱신에 실패했습니다",
     authLogoutFailed: "로그아웃에 실패했습니다",
     authProfileUpdateFailed: "프로필 저장에 실패했습니다",
     setupStatusFailed: "초기 설정 상태 조회에 실패했습니다",
@@ -1110,7 +1109,7 @@ export const koTranslations = {
   },
 } as const;
 
-export const enTranslations = {
+const enTranslations = {
   externalStorage: {
     title: "External storage",
     connections: "Saved connections",
@@ -1779,7 +1778,6 @@ export const enTranslations = {
     authUnauthorized: "Unauthorized request.",
     accountManagementForbidden: "You do not have permission to perform this action.",
     invalidRequestBody: "The request data is invalid.",
-    authRefreshFailed: "Failed to refresh session.",
     authLogoutFailed: "Failed to log out.",
     authProfileUpdateFailed: "Failed to save profile.",
     setupStatusFailed: "Failed to check setup status.",

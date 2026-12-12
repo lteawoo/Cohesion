@@ -1,9 +1,3 @@
-export interface FileInfo {
-  name: string;
-  path: string;
-  isDir: boolean;
-}
-
 // Space 관련 타입
 export interface Space {
   id: number;
@@ -21,19 +15,6 @@ export interface Space {
   updated_user_id?: string;
 }
 
-export interface CreateSpaceRequest {
-  space_name: string;
-  space_path: string;
-  icon?: string;
-  space_category?: string;
-}
-
-export interface CreateSpaceResponse {
-  id: number;
-  space_name: string;
-  message: string;
-}
-
 export type SpaceRootValidationCode =
   | 'valid'
   | 'not_found'
@@ -45,12 +26,4 @@ export interface SpaceRootValidationResult {
   valid: boolean;
   code: SpaceRootValidationCode;
   message?: string;
-}
-
-export interface SpaceApiError {
-  error: string;
-}
-
-export interface DeleteSpaceResponse {
-  message: string;
 }

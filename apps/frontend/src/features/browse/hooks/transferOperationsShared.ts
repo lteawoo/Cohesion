@@ -5,7 +5,7 @@ export type UploadConflictPolicy = 'overwrite' | 'rename' | 'skip';
 export type TransferMode = 'move' | 'copy';
 export type TransferConflictPolicy = 'overwrite' | 'rename' | 'skip';
 export type UploadSource = File | File[] | FileList;
-export type UploadStatus = 'uploaded' | 'skipped';
+type UploadStatus = 'uploaded' | 'skipped';
 export type TrashConflictPolicy = 'overwrite' | 'rename' | 'skip';
 
 export interface TrashItem {
@@ -90,7 +90,7 @@ export interface UploadSummary {
   failed: number;
 }
 
-export interface TransferFailurePayload {
+interface TransferFailurePayload {
   path?: string;
   reason?: string;
   code?: string;
@@ -124,7 +124,7 @@ export interface TrashListResponsePayload {
   items?: TrashItem[];
 }
 
-export interface TrashRestoreSuccessPayload {
+interface TrashRestoreSuccessPayload {
   id?: number;
   originalPath?: string;
 }
@@ -142,11 +142,11 @@ export interface TrashRestoreResponsePayload {
   failed?: TrashRestoreFailurePayload[];
 }
 
-export interface TrashDeleteSuccessPayload {
+interface TrashDeleteSuccessPayload {
   id?: number;
 }
 
-export interface TrashDeleteFailurePayload {
+interface TrashDeleteFailurePayload {
   id?: number;
   reason?: string;
 }
@@ -156,7 +156,7 @@ export interface TrashDeleteResponsePayload {
   failed?: TrashDeleteFailurePayload[];
 }
 
-export interface TrashEmptyFailurePayload {
+interface TrashEmptyFailurePayload {
   id?: number;
   reason?: string;
 }
