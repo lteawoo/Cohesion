@@ -80,17 +80,6 @@ export async function me(options?: { skipAuthHandling: boolean }): Promise<AuthU
   return response.json();
 }
 
-export async function refreshAuth(): Promise<AuthUser> {
-  const response = await apiFetch('/api/auth/refresh', {
-    method: 'POST',
-  });
-  if (!response.ok) {
-    throw new Error(await readErrorMessage(response, i18n.t('apiErrors.authRefreshFailed')));
-  }
-  const data = await response.json() as { user: AuthUser };
-  return data.user;
-}
-
 export async function logout(): Promise<void> {
   const response = await apiFetch('/api/auth/logout', {
     method: 'POST',

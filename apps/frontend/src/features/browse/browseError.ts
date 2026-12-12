@@ -10,7 +10,7 @@ function isBrowsePermissionDeniedError(error: Error): error is ApiError {
     && error.message.trim().toLowerCase() === BROWSE_PERMISSION_DENIED_MESSAGE;
 }
 
-export function buildBrowsePermissionGuidanceMessage(t: Translate): string {
+function buildBrowsePermissionGuidanceMessage(t: Translate): string {
   return `${t('browseApi.permissionDeniedReason')} ${t('directorySetup.validation.permissionDeniedHint')}`.trim();
 }
 

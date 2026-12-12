@@ -1,7 +1,7 @@
 import type { ThemeConfig } from 'antd';
 import { theme } from 'antd';
 
-export const cohesionPalette = {
+const cohesionPalette = {
   ink_black: {
     DEFAULT: '#0d1b2a',
     100: '#030609',

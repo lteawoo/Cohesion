@@ -56,10 +56,6 @@ async function readApiErrorPayload(response: Response, fallback: string): Promis
   return { message: `${fallback} (status: ${response.status})` };
 }
 
-export async function readApiErrorMessage(response: Response, fallback: string): Promise<string> {
-  return (await readApiErrorPayload(response, fallback)).message;
-}
-
 export async function toApiError(response: Response, fallback: string): Promise<Error> {
   const payload = await readApiErrorPayload(response, fallback);
   return new ApiError(payload.message, {

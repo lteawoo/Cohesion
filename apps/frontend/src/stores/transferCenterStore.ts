@@ -14,7 +14,7 @@ export type BrowserTransferStatus =
   | 'expired'
   | 'canceled';
 
-export type BrowserTransferKind = 'upload' | 'archive' | 'download';
+type BrowserTransferKind = 'upload' | 'archive' | 'download';
 interface BaseTransferItem {
   id: string;
   kind: BrowserTransferKind;
@@ -25,7 +25,7 @@ interface BaseTransferItem {
   spaceId?: number;
 }
 
-export interface UploadResumeInfo {
+interface UploadResumeInfo {
   sessionId: string;
   targetPath: string;
   lastModified: number;

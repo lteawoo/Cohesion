@@ -1,7 +1,7 @@
 import { apiFetch } from './client';
 import i18n from '@/i18n';
 
-export interface ServerConfig {
+interface ServerConfig {
   port: string;
   webdavEnabled: boolean;
   ftpEnabled: boolean;
@@ -127,7 +127,7 @@ export async function getSelfUpdateStatus(): Promise<SelfUpdateStatus> {
  * 서버 health check
  * 개발 모드에서는 상대 경로 사용 (Vite proxy를 통해 백엔드로 전달)
  */
-export async function healthCheck(): Promise<boolean> {
+async function healthCheck(): Promise<boolean> {
   try {
     const response = await apiFetch('/api/health', {
       method: 'GET',

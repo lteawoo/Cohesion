@@ -2,16 +2,16 @@ import { useState, useCallback } from 'react';
 import type { FileNode } from '../types';
 
 // Modal 타입 정의
-export interface RenameModalData {
+interface RenameModalData {
   record?: FileNode;
   newName: string;
 }
 
-export interface CreateFolderModalData {
+interface CreateFolderModalData {
   folderName: string;
 }
 
-export interface DestinationModalData {
+interface DestinationModalData {
   mode: 'move' | 'copy';
   sources: string[];
 }

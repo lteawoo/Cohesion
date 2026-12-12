@@ -6,7 +6,7 @@ import { changeMyShare } from './api';
 import type { MyShare, ShareChange } from './api';
 import { dateTimeInputValue, minuteMs, readFutureExpiration, shareDeadline } from './shareTime';
 
-export type ShareDialogAction = 'manage' | 'edit' | 'end' | 'remove' | 'copy';
+type ShareDialogAction = 'manage' | 'edit' | 'end' | 'remove' | 'copy';
 export interface ShareDialogSelection {
   item: MyShare;
   name: string;

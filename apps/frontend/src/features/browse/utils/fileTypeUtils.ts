@@ -1,5 +1,5 @@
 // 이미지 확장자 목록
-export const IMAGE_EXTENSIONS = [
+const IMAGE_EXTENSIONS = [
   'jpg',
   'jpeg',
   'png',
@@ -45,7 +45,7 @@ export const getFileExtension = (filename: string): string => {
   return ext ?? '';
 };
 
-export const isVideoFile = (filename: string) => VIDEO_EXTENSIONS.includes(getFileExtension(filename));
+const isVideoFile = (filename: string) => VIDEO_EXTENSIONS.includes(getFileExtension(filename));
 
 export function supportsFileProgress(filename: string) {
   const extension = getFileExtension(filename);
@@ -63,12 +63,6 @@ export function getThumbnailKind(filename: string) {
   if (AUDIO_EXTENSIONS.has(extension) || thumbnailDocuments.has(extension)) return 'cover';
   if (isVideoFile(filename)) return 'poster';
 }
-
-// 이미지 파일 여부 확인
-export const isImageFile = (filename: string): boolean => {
-  const ext = getFileExtension(filename);
-  return ext !== '' && IMAGE_EXTENSIONS.includes(ext);
-};
 
 export const getFileCategory = (filename: string): FileCategory => {
   const ext = getFileExtension(filename);
@@ -88,21 +82,3 @@ export const getFileCategory = (filename: string): FileCategory => {
 
   return 'default';
 };
-
-// MIME 타입 추론 (향후 백엔드 연동 대비)
-export const getImageMimeType = (filename: string): string | null => {
-  const ext = getFileExtension(filename);
-  const mimeMap: Record<string, string> = {
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    png: 'image/png',
-    gif: 'image/gif',
-    webp: 'image/webp',
-    svg: 'image/svg+xml',
-    bmp: 'image/bmp',
-  };
-  return ext && mimeMap[ext] ? mimeMap[ext] : null;
-};
-
-// 타입 정의
-export type ImageExtension = (typeof IMAGE_EXTENSIONS)[number];
