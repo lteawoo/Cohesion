@@ -204,65 +204,110 @@ func TestTrash_DeleteAndRestore(t *testing.T) {
 }
 
 func TestTrash_RestoreConflictPolicy(t *testing.T) {
-	handler, root := setupTrashHandler(t)
+	for _, policy := range []string{"cancel", "skip", "rename", "overwrite"} {
+		t.Run(policy, func(t *testing.T) {
+			handler, root := setupTrashHandler(t)
 
-	if err := os.WriteFile(filepath.Join(root, "conflict.txt"), []byte("from-trash"), 0o644); err != nil {
-		t.Fatalf("failed to create source file: %v", err)
-	}
-	deleteReq := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/delete", map[string]string{
-		"path": "conflict.txt",
-	})
-	deleteRec := httptest.NewRecorder()
-	if webErr := handler.handleFileDelete(deleteRec, deleteReq, 1); webErr != nil {
-		t.Fatalf("delete failed: %+v", webErr)
-	}
+			if err := os.WriteFile(filepath.Join(root, "conflict.txt"), []byte("from-trash"), 0o644); err != nil {
+				t.Fatalf("failed to create source file: %v", err)
+			}
+			deleteReq := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/delete", map[string]string{
+				"path": "conflict.txt",
+			})
+			deleteRec := httptest.NewRecorder()
+			if webErr := handler.handleFileDelete(deleteRec, deleteReq, 1); webErr != nil {
+				t.Fatalf("delete failed: %+v", webErr)
+			}
 
-	if err := os.WriteFile(filepath.Join(root, "conflict.txt"), []byte("existing"), 0o644); err != nil {
-		t.Fatalf("failed to create destination conflict file: %v", err)
-	}
+			if err := os.WriteFile(filepath.Join(root, "conflict.txt"), []byte("existing"), 0o644); err != nil {
+				t.Fatalf("failed to create destination conflict file: %v", err)
+			}
 
-	listReq := newJSONRequestWithClaims(t, http.MethodGet, "/api/spaces/1/files/trash", nil)
-	listRec := httptest.NewRecorder()
-	if webErr := handler.handleTrashList(listRec, listReq, 1); webErr != nil {
-		t.Fatalf("trash list failed: %+v", webErr)
-	}
-	listPayload := decodeJSONBody(t, listRec)
-	items := listPayload["items"].([]interface{})
-	if len(items) != 1 {
-		t.Fatalf("expected one trash item, got %d", len(items))
-	}
-	trashID := int64(items[0].(map[string]interface{})["id"].(float64))
+			listReq := newJSONRequestWithClaims(t, http.MethodGet, "/api/spaces/1/files/trash", nil)
+			listRec := httptest.NewRecorder()
+			if webErr := handler.handleTrashList(listRec, listReq, 1); webErr != nil {
+				t.Fatalf("trash list failed: %+v", webErr)
+			}
+			listPayload := decodeJSONBody(t, listRec)
+			items := listPayload["items"].([]interface{})
+			if len(items) != 1 {
+				t.Fatalf("expected one trash item, got %d", len(items))
+			}
+			trashID := int64(items[0].(map[string]interface{})["id"].(float64))
 
-	restoreWithoutPolicyReq := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/trash-restore", map[string]interface{}{
-		"ids": []int64{trashID},
-	})
-	restoreWithoutPolicyRec := httptest.NewRecorder()
-	if webErr := handler.handleTrashRestore(restoreWithoutPolicyRec, restoreWithoutPolicyReq, 1); webErr != nil {
-		t.Fatalf("restore request should succeed with failed payload, got %+v", webErr)
-	}
-	restoreWithoutPolicyPayload := decodeJSONBody(t, restoreWithoutPolicyRec)
-	failed := restoreWithoutPolicyPayload["failed"].([]interface{})
-	if len(failed) != 1 {
-		t.Fatalf("expected one failed restore without policy, got %d", len(failed))
-	}
-	if failed[0].(map[string]interface{})["code"] != fileConflictCodeDestinationExists {
-		t.Fatalf("expected destination_exists code, got %v", failed[0])
-	}
+			restoreWithoutPolicyReq := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/trash-restore", map[string]interface{}{
+				"ids": []int64{trashID},
+			})
+			restoreWithoutPolicyRec := httptest.NewRecorder()
+			if webErr := handler.handleTrashRestore(restoreWithoutPolicyRec, restoreWithoutPolicyReq, 1); webErr != nil {
+				t.Fatalf("restore request should succeed with failed payload, got %+v", webErr)
+			}
+			restoreWithoutPolicyPayload := decodeJSONBody(t, restoreWithoutPolicyRec)
+			failed := restoreWithoutPolicyPayload["failed"].([]interface{})
+			if len(failed) != 1 {
+				t.Fatalf("expected one failed restore without policy, got %d", len(failed))
+			}
+			if failed[0].(map[string]interface{})["code"] != fileConflictCodeDestinationExists {
+				t.Fatalf("expected destination_exists code, got %v", failed[0])
+			}
 
-	restoreOverwriteReq := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/trash-restore", map[string]interface{}{
-		"ids":            []int64{trashID},
-		"conflictPolicy": "overwrite",
-	})
-	restoreOverwriteRec := httptest.NewRecorder()
-	if webErr := handler.handleTrashRestore(restoreOverwriteRec, restoreOverwriteReq, 1); webErr != nil {
-		t.Fatalf("restore overwrite failed: %+v", webErr)
-	}
-	content, err := os.ReadFile(filepath.Join(root, "conflict.txt"))
-	if err != nil {
-		t.Fatalf("restored file should exist after overwrite: %v", err)
-	}
-	if string(content) != "from-trash" {
-		t.Fatalf("expected overwrite restore content from trash, got %q", string(content))
+			item, err := handler.trashService.GetTrashItem(t.Context(), trashID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			storage, err := resolveAbsPath(root, item.StoragePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if policy != "cancel" {
+				req := newJSONRequestWithClaims(t, http.MethodPost, "/api/spaces/1/files/trash-restore", map[string]any{"ids": []int64{trashID}, "conflictPolicy": policy})
+				rec := httptest.NewRecorder()
+				if webErr := handler.handleTrashRestore(rec, req, 1); webErr != nil {
+					t.Fatal(webErr)
+				}
+				key := "succeeded"
+				if policy == "skip" {
+					key = "skipped"
+				}
+				payload := decodeJSONBody(t, rec)
+				results := payload[key].([]any)
+				if len(results) != 1 || int64(results[0].(map[string]any)["id"].(float64)) != trashID {
+					t.Fatalf("unexpected result %v", payload)
+				}
+			}
+			check := func(path, want string) {
+				t.Helper()
+				content, err := os.ReadFile(path)
+				if err != nil || string(content) != want {
+					t.Fatalf("%s = %q, want %q, error %v", path, content, want, err)
+				}
+			}
+			want := "existing"
+			if policy == "overwrite" {
+				want = "from-trash"
+			}
+			check(filepath.Join(root, "conflict.txt"), want)
+			if policy == "rename" {
+				check(filepath.Join(root, "conflict (1).txt"), "from-trash")
+			}
+			remaining, err := handler.trashService.ListTrashItems(t.Context(), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if policy == "cancel" || policy == "skip" {
+				if len(remaining) != 1 || remaining[0].ID != trashID {
+					t.Fatalf("trash changed %v", remaining)
+				}
+				check(storage, "from-trash")
+			} else {
+				if len(remaining) != 0 {
+					t.Fatalf("trash retained %v", remaining)
+				}
+				if _, err := os.Stat(storage); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("storage retained: %v", err)
+				}
+			}
+		})
 	}
 }
 
