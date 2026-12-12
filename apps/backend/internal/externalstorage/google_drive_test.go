@@ -107,14 +107,15 @@ func TestGoogleOAuthAndReadOnlySpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.ConfigureGoogle(GoogleOAuthConfig{
+	if err := storage.InitializeGoogle(ctx, GoogleOAuthConfig{
 		ClientID: "test-client", ClientSecret: "test-secret", RedirectURI: "http://localhost:31818" + GoogleCallback,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	storage.google.http = api.Client()
-	storage.google.tokenURL = api.URL + "/token"
-	storage.google.apiURL = api.URL
+	google := storage.google.Load()
+	google.http = api.Client()
+	google.tokenURL = api.URL + "/token"
+	google.apiURL = api.URL
 
 	state, consentURL, err := storage.StartGoogle(ctx, 1, 0, "Drive fixture")
 	if err != nil {
