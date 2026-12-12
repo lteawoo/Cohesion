@@ -373,6 +373,37 @@ func TestProtocolClients(t *testing.T) {
 			}
 		})
 	}
+	t.Run("WebDAV_lock_across_rename", func(t *testing.T) {
+		const info = `<lockinfo xmlns="DAV:"><lockscope><exclusive/></lockscope><locktype><write/></locktype></lockinfo>`
+		const old = "/dav/Visible/seed.txt"
+		code, body, headers := req(t, "LOCK", old, "writer", password, info, nil)
+		token := headers.Get("Lock-Token")
+		if code != 200 || token == "" {
+			t.Fatalf("LOCK %d %s", code, body)
+		}
+		rename := func(name string) {
+			t.Helper()
+			if _, err := spaces.UpdateSpace(ctx, visible.ID, &space.UpdateSpaceRequest{SpaceName: &name}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rename("Changed")
+		defer rename("Visible")
+		const path = "/dav/Changed/seed.txt"
+		if code, _, _ := req(t, "PUT", path, "writer", password, "seed", nil); code != 423 {
+			t.Errorf("unconditional PUT after rename = %d", code)
+		}
+		hdr := map[string]string{"If": "(" + token + ")"}
+		if code, body, _ := req(t, "LOCK", path, "writer", password, "", hdr); code != 200 || !strings.Contains(body, "/Changed/seed.txt") {
+			t.Errorf("refresh %d %s", code, body)
+		}
+		if code, _, _ := req(t, "PUT", path, "writer", password, "seed", hdr); code != 201 {
+			t.Errorf("conditional PUT after rename = %d", code)
+		}
+		if code, _, _ := req(t, "UNLOCK", path, "writer", password, "", map[string]string{"Lock-Token": token}); code != 204 {
+			t.Errorf("UNLOCK = %d", code)
+		}
+	})
 	t.Run("WebDAV_overwrite_retry", func(t *testing.T) {
 		for name, body := range map[string]string{"move-src": "new", "move-dst": "existing"} {
 			code, _, _ := req(t, "PUT", "/dav/Visible/"+name, "writer", password, body, nil)
