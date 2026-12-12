@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 )
 
 type lifecycleStore struct {
@@ -43,7 +44,7 @@ func TestSpaceResourceLifetime(t *testing.T) {
 		}
 		if id == 1 {
 			store.fail = true
-			if svc.DeleteSpace(t.Context(), id) == nil || retained(&q.cache) != 1 {
+			if svc.DeleteSpace(t.Context(), id) == nil || retained(&svc.usageCache) != 1 {
 				t.Fatal("failed deletion lost usage")
 			}
 			store.fail = false
@@ -53,13 +54,13 @@ func TestSpaceResourceLifetime(t *testing.T) {
 		}
 		unlock()
 	}
-	if n := retained(&svc.writeLocks); n != 0 {
+	if n := len(svc.writeLocks.entries); n != 0 {
 		t.Errorf("idle write locks = %d", n)
 	}
-	if n := retained(&q.publicationLocks); n != 0 {
+	if n := len(svc.publicationLocks.entries); n != 0 {
 		t.Errorf("idle publication locks = %d", n)
 	}
-	if n := retained(&q.cache); n != 0 {
+	if n := retained(&svc.usageCache); n != 0 {
 		t.Errorf("deleted usage entries = %d", n)
 	}
 }
@@ -80,5 +81,22 @@ func TestOppositeSpaceWrites(t *testing.T) {
 	wg.Wait()
 	if count != 8000 {
 		t.Fatal(count)
+	}
+}
+
+func TestIndependentSpaceWrites(t *testing.T) {
+	svc := NewService(nil)
+	release := svc.LockWrites(1, 1)
+	defer release()
+	done := make(chan struct{})
+	go func() {
+		unlock := svc.LockWrites(2, 2)
+		unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("independent space blocked")
 	}
 }
