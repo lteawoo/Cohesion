@@ -73,8 +73,6 @@ type QuotaService struct {
 	ttl          time.Duration
 
 	mu               sync.RWMutex
-	cache            sync.Map // space ID -> *cachedSpaceUsage
-	publicationLocks sync.Map // space ID -> *sync.RWMutex
 	reservations     map[string]quotaReservation
 	reservedBySpace  map[int64]int64
 	reservationStore UploadReservationStore
@@ -180,9 +178,8 @@ func NewQuotaService(spaceService *Service) *QuotaService {
 }
 
 func (s *QuotaService) GetSpaceUsage(ctx context.Context, spaceID int64) (*SpaceUsage, error) {
-	lock := s.publicationLock(spaceID)
-	lock.RLock()
-	defer lock.RUnlock()
+	release := s.spaceService.publicationLocks.acquire(spaceID, true)
+	defer release()
 	return s.getSpaceUsage(ctx, spaceID)
 }
 
@@ -210,9 +207,8 @@ func (s *QuotaService) getSpaceUsage(ctx context.Context, spaceID int64) (*Space
 }
 
 func (s *QuotaService) EnsureCanWrite(ctx context.Context, spaceID int64, deltaBytes int64, reservationID string) error {
-	lock := s.publicationLock(spaceID)
-	lock.RLock()
-	defer lock.RUnlock()
+	release := s.spaceService.publicationLocks.acquire(spaceID, true)
+	defer release()
 	return s.ensureCanWrite(ctx, spaceID, deltaBytes, reservationID)
 }
 
@@ -256,9 +252,8 @@ func (s *QuotaService) otherReservedBytesLocked(spaceID int64, reservationID str
 }
 
 func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) (*SpaceUsage, error) {
-	lock := s.publicationLock(spaceID)
-	lock.RLock()
-	defer lock.RUnlock()
+	release := s.spaceService.publicationLocks.acquire(spaceID, true)
+	defer release()
 	usage, err := s.getSpaceUsage(ctx, spaceID)
 	if err != nil {
 		return nil, err
@@ -278,6 +273,8 @@ func (s *QuotaService) AcquireWriteReservation(ctx context.Context, spaceID int6
 // ReserveProtocolWrite resizes a non-resumable transfer's in-memory reservation.
 // Recovery discards protocol stages, so only browser reservations need SQLite.
 func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, reservationID string, deltaBytes int64) error {
+	release := s.spaceService.publicationLocks.acquire(spaceID, true)
+	defer release()
 	var sp *Space
 	if deltaBytes > 0 {
 		var err error
@@ -286,9 +283,6 @@ func (s *QuotaService) ReserveProtocolWrite(ctx context.Context, spaceID int64, 
 			return err
 		}
 	}
-	lock := s.publicationLock(spaceID)
-	lock.RLock()
-	defer lock.RUnlock()
 	if deltaBytes <= 0 || sp.QuotaBytes == nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -346,11 +340,6 @@ func (s *QuotaService) reserveLocked(ctx context.Context, usage *SpaceUsage, res
 	return nil
 }
 
-func (s *QuotaService) publicationLock(spaceID int64) *sync.RWMutex {
-	lock, _ := s.publicationLocks.LoadOrStore(spaceID, new(sync.RWMutex))
-	return lock.(*sync.RWMutex)
-}
-
 // PublishWrite checks final growth and moves a reservation into committed usage
 // while admissions for the same space are paused. Prepare the staged contents
 // first and hold the space's write lock across destination validation and publication.
@@ -358,9 +347,8 @@ func (s *QuotaService) PublishWrite(ctx context.Context, spaceID, deltaBytes int
 	if s == nil {
 		return publish()
 	}
-	lock := s.publicationLock(spaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	release := s.spaceService.publicationLocks.acquire(spaceID, false)
+	defer release()
 	if err := s.ensureCanWrite(ctx, spaceID, deltaBytes, reservationID); err != nil {
 		return fmt.Errorf("%w: %w", ErrCheckWriteQuota, err)
 	}
@@ -417,7 +405,7 @@ func (s *QuotaService) ReservedBytes(spaceID int64) int64 {
 }
 
 func (s *QuotaService) Invalidate(spaceID int64) {
-	s.cache.Delete(spaceID)
+	s.spaceService.usageCache.Delete(spaceID)
 }
 
 func (s *QuotaService) InvalidateMany(spaceIDs ...int64) {
@@ -429,7 +417,7 @@ func (s *QuotaService) InvalidateMany(spaceIDs ...int64) {
 func (s *QuotaService) getCommittedUsage(ctx context.Context, spaceID int64, spacePath string) (committedSpaceUsage, time.Time, error) {
 	// An invalidation detaches this entry, so a slow scan cannot put stale
 	// usage back into the cache after a writer has committed.
-	entry, _ := s.cache.LoadOrStore(spaceID, new(cachedSpaceUsage))
+	entry, _ := s.spaceService.usageCache.LoadOrStore(spaceID, new(cachedSpaceUsage))
 	cached := entry.(*cachedSpaceUsage)
 	cached.mu.Lock()
 	defer cached.mu.Unlock()

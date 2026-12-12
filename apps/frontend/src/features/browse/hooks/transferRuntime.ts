@@ -11,6 +11,7 @@ export class TransferRuntime {
   activeArchives = 0;
   private hydrated = false;
   recoveringLegacy = false;
+  checkingSessions = false;
 
   beginHydration(): boolean {
     if (this.hydrated) return false;

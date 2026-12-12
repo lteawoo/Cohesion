@@ -6,6 +6,42 @@ describe('transferCenterStore', () => {
     window.sessionStorage.clear();
     useTransferCenterStore.persist.clearStorage();
     useTransferCenterStore.getState().reset();
+    useTransferCenterStore.setState({ ownerId: null });
+  });
+
+  it('keeps two independent histories and protects unfinished work across reloads', async () => {
+    useTransferCenterStore.setState({ ownerId: 17 });
+    const { upsertTransfer } = useTransferCenterStore.getState();
+    upsertTransfer({ kind: 'download', id: 'active', name: 'file', status: 'running', updatedAt: 1 });
+    upsertTransfer({ kind: 'archive', id: 'ready', jobId: 'job', spaceId: 1, name: 'zip', status: 'ready', updatedAt: 1 });
+    upsertTransfer({ kind: 'upload', id: 'resume', name: 'a', status: 'failed', spaceId: 1,
+      loaded: 1, total: 2, progressPercent: 50, updatedAt: 1, resume: { sessionId: 'active', targetPath: '', lastModified: 0 } });
+    const statuses = ['failed', 'expired', 'canceled'] as const;
+    for (let i = 0; i < 1000; i++) {
+      const status = statuses[i % 3];
+      upsertTransfer({ kind: 'download', id: 'd' + i, name: 'file', status, updatedAt: i + 2 });
+      upsertTransfer({ kind: 'archive', id: 'z' + i, spaceId: 1, requestedPaths: ['a'], name: 'zip', status, updatedAt: i + 2 });
+    }
+    const expected = ['active', 'ready', 'resume'];
+    for (let i = 976; i < 1000; i++) expected.push('d' + i, 'z' + i);
+    const ids = () => useTransferCenterStore.getState().transfers.map(item => item.id).sort();
+    expect(ids().length).toBe(51);
+    expect(ids()).toEqual(expected.sort());
+    await useTransferCenterStore.persist.rehydrate();
+    expect(ids()).toEqual(expected);
+  });
+
+  it('trims legacy owner history on restore even before the next transfer', async () => {
+    const transfers = Array.from({ length: 500 }, (_, i) => ({
+      id: String(i), kind: 'upload', name: 'file', status: 'failed', spaceId: 1, updatedAt: i,
+      loaded: 0, total: 1, progressPercent: 0, resume: { sessionId: '', targetPath: '', lastModified: 1 },
+    }));
+    window.sessionStorage.setItem('cohesion-transfer-center-v1', JSON.stringify({ state: { ownerId: 1, transfers }, version: 0 }));
+    await useTransferCenterStore.persist.rehydrate();
+    expect(useTransferCenterStore.getState().transfers).toHaveLength(24);
+    expect(useTransferCenterStore.getState().transfers.at(-1)?.id).toBe('476');
+    const saved = JSON.parse(window.sessionStorage.getItem('cohesion-transfer-center-v1') ?? '{}');
+    expect(saved.state.transfers).toHaveLength(24);
   });
 
   it('keeps active transfers ahead of terminal history', () => {

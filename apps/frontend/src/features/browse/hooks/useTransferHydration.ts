@@ -6,6 +6,7 @@ import type {
   DownloadTransferItem,
   UploadTransferItem,
 } from '@/stores/transferCenterStore';
+import { checkUploadSessions } from './resumableUpload';
 import { recoverLegacyTransfers } from './recoverLegacyTransfers';
 import type { Translate } from './transferOperationsShared';
 
@@ -23,10 +24,19 @@ export function useTransferHydration({
   const runtime = useTransferCenterStore(state => state.runtime);
 
   useEffect(() => {
-    const recover = () => { void recoverLegacyTransfers(runtime, item => resumeArchiveTransfer(item, false)); };
-    recover();
+    const check = () => { void checkUploadSessions(runtime); };
+    const legacy = () => { void recoverLegacyTransfers(runtime, item => resumeArchiveTransfer(item, false)); };
+    const recover = () => {
+      legacy();
+      check();
+    };
+    legacy();
+    const timer = window.setInterval(check, 60 * 60 * 1000);
     window.addEventListener('online', recover);
-    return () => window.removeEventListener('online', recover);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', recover);
+    };
   }, [runtime, resumeArchiveTransfer]);
 
   useEffect(() => {
@@ -75,5 +85,6 @@ export function useTransferHydration({
         resumeArchiveTransfer(archiveTransfer, false);
       }
     });
+    void checkUploadSessions(runtime);
   }, [runtime, resumeArchiveTransfer, t, upsertTransfer]);
 }

@@ -104,6 +104,7 @@ function createDeferred<T>() {
 describe('useFileOperations transfer states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.apiFetch.mockReset();
     vi.useRealTimers();
     window.sessionStorage.clear();
     useTransferCenterStore.persist.clearStorage();
@@ -124,6 +125,38 @@ describe('useFileOperations transfer states', () => {
         modTime: '2026-03-01T00:00:00.000Z',
       },
     ];
+  });
+
+  it('expires only missing upload sessions and preserves resumable work on temporary errors', async () => {
+    setTransferAccount(17);
+    for (const id of ['gone', 'offline', 'live', 'done']) {
+      useTransferCenterStore.getState().upsertTransfer({
+        kind: 'upload', id, name: id, total: 100, loaded: 10, progressPercent: 10, spaceId: 1,
+        status: 'failed', resume: { sessionId: id, targetPath: 'inbox', lastModified: 7 },
+      });
+    }
+    h.apiFetch.mockResolvedValueOnce(jsonResponse({ id: 'done', status: 'uploaded' }))
+      .mockResolvedValueOnce(jsonResponse({ id: 'live', status: 'active', offset: 10 }))
+      .mockResolvedValueOnce(jsonResponse({}, 503)).mockResolvedValueOnce(jsonResponse({}, 404));
+    renderHook(() => useFileOperations('/', { id: 1 } as never));
+    const item = (id: string) => useTransferCenterStore.getState().transfers.find(row => row.id === id);
+    await waitFor(() => expect(item('gone')).toMatchObject({ status: 'expired', resume: undefined }));
+    expect(item('done')).toMatchObject({ status: 'completed', resume: undefined, loaded: 100 });
+    for (const id of ['live', 'offline']) expect(item(id)).toMatchObject({ status: 'failed', resume: { sessionId: id } });
+  });
+
+  it('ignores delayed session expiry after the upload changes', async () => {
+    const { upsertTransfer } = useTransferCenterStore.getState();
+    const item = { kind: 'upload' as const, id: 'old', name: 'report', total: 9, loaded: 3,
+      progressPercent: 33, spaceId: 1, resume: { sessionId: 'previous', targetPath: '', lastModified: 1 } };
+    upsertTransfer({ ...item, status: 'failed' });
+    const lookup = createDeferred<Response>();
+    h.apiFetch.mockImplementationOnce(() => lookup.promise);
+    renderHook(() => useFileOperations('/', { id: 1 } as never));
+    expect(h.apiFetch).toHaveBeenCalledTimes(1);
+    act(() => upsertTransfer({ ...item, status: 'uploading' }));
+    await act(async () => lookup.resolve(jsonResponse({}, 404)));
+    expect(useTransferCenterStore.getState().transfers[0].status).toBe('uploading');
   });
 
   it('uses the newly selected space for a queued small upload', async () => {

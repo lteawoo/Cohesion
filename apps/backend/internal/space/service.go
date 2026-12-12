@@ -24,29 +24,28 @@ type metadataUpdatable interface {
 }
 
 type Service struct {
-	storageMu       sync.RWMutex
-	downloadStorage string
-	internalStorage []string
-	store           Storer
-	writeLocks      sync.Map // space ID -> *sync.Mutex
+	storageMu        sync.RWMutex
+	downloadStorage  string
+	internalStorage  []string
+	store            Storer
+	onDeleted        []func(int64)
+	writeLocks       spaceLocks
+	publicationLocks spaceLocks
+	usageCache       sync.Map
 }
 
 // LockWrites serializes publication across browser and protocol writers.
 // Acquiring two spaces in ID order also permits opposite-direction operations.
 func (s *Service) LockWrites(sourceID, destinationID int64) func() {
 	first, second := min(sourceID, destinationID), max(sourceID, destinationID)
-	value, _ := s.writeLocks.LoadOrStore(first, new(sync.Mutex))
-	firstLock := value.(*sync.Mutex)
-	firstLock.Lock()
+	releaseFirst := s.writeLocks.acquire(first, false)
 	if first == second {
-		return firstLock.Unlock
+		return releaseFirst
 	}
-	value, _ = s.writeLocks.LoadOrStore(second, new(sync.Mutex))
-	secondLock := value.(*sync.Mutex)
-	secondLock.Lock()
+	releaseSecond := s.writeLocks.acquire(second, false)
 	return func() {
-		secondLock.Unlock()
-		firstLock.Unlock()
+		releaseSecond()
+		releaseFirst()
 	}
 }
 
@@ -145,14 +144,25 @@ func (s *Service) ValidateSpaceRoot(_ context.Context, path string) (*SpaceRootV
 	return &result, nil
 }
 
+// OnDeleted registers a cleanup function during server initialization.
+func (s *Service) OnDeleted(cleanup func(int64)) {
+	s.onDeleted = append(s.onDeleted, cleanup)
+}
+
 // DeleteSpace는 Space를 삭제합니다
 func (s *Service) DeleteSpace(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return fmt.Errorf("invalid space id: %d", id)
 	}
 
+	release := s.publicationLocks.acquire(id, false)
+	defer release()
 	if err := s.store.Delete(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete space: %w", err)
+	}
+	s.usageCache.Delete(id)
+	for _, cleanup := range s.onDeleted {
+		cleanup(id)
 	}
 
 	return nil
