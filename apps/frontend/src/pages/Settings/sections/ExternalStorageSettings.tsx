@@ -66,7 +66,7 @@ export default function ExternalStorageSettings() {
   return <div className="settings-section">
     <SettingSectionHeader title={t('externalStorage.title')} />
     <SettingGroup title={t('externalStorage.connections')} action={
-      <Dropdown menu={{ items: [{ key: 'smb', label: 'SMB' }, { key: 'google_drive', label: 'Google Drive' }],
+      <Dropdown trigger={['click']} menu={{ items: [{ key: 'smb', label: 'SMB' }, { key: 'google_drive', label: 'Google Drive' }],
         onClick: ({ key }: { key: string }) => add(key === 'google_drive' ? 'google_drive' : 'smb') }}>
         <Button type="primary">{t('externalStorage.newConnection')}</Button>
       </Dropdown>
