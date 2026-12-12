@@ -127,24 +127,17 @@ function orderTransfers(transfers: BrowserTransferItem[]): BrowserTransferItem[]
 }
 
 function applyTerminalRetention(transfers: BrowserTransferItem[]): BrowserTransferItem[] {
-  const active = transfers.filter((transfer) => isActiveStatus(transfer.status));
-  const terminal = transfers.filter((transfer) => !isActiveStatus(transfer.status));
-  const overflow = terminal.length - TERMINAL_HISTORY_LIMIT;
-
-  if (overflow <= 0) {
-    return orderTransfers([...active, ...terminal]);
-  }
-
-  const evictionCandidates = [...terminal]
-    .filter((transfer) => isClearableStatus(transfer.status))
-    .sort((left, right) => left.updatedAt - right.updatedAt)
-    .slice(0, overflow);
-  const evictedIds = new Set(evictionCandidates.map((transfer) => transfer.id));
-
-  return orderTransfers([
-    ...active,
-    ...terminal.filter((transfer) => !evictedIds.has(transfer.id)),
-  ]);
+  let history = 0;
+  let retries = 0;
+  return orderTransfers(transfers).filter(item => {
+    if (isActiveStatus(item.status) || item.status === 'ready') return true;
+    if (item.kind === 'upload' && item.status === 'failed' && item.resume?.sessionId) return true;
+    if (item.kind === 'archive' && item.spaceId && item.requestedPaths?.length
+      && (item.status === 'failed' || item.status === 'expired' || item.status === 'canceled')) {
+      return ++retries <= TERMINAL_HISTORY_LIMIT;
+    }
+    return ++history <= TERMINAL_HISTORY_LIMIT;
+  });
 }
 
 function toBrowserTransferItem(transfer: TransferInsert): BrowserTransferItem {

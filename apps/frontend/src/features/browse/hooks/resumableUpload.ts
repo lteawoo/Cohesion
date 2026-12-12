@@ -1,4 +1,6 @@
+import type { TransferRuntime } from './transferRuntime';
 import { readFileOperationError } from '../fileOperationError';
+import i18n from '@/i18n';
 import { apiFetch } from '@/api/client';
 import { useTransferCenterStore } from '@/stores/transferCenterStore';
 import type { UploadTransferItem } from '@/stores/transferCenterStore';
@@ -29,6 +31,43 @@ async function sessionResponse(response: Response): Promise<SessionResponse> {
     throw Object.assign(new Error(message), { status: response.status });
   }
   return response.json();
+}
+
+export async function checkUploadSessions(runtime: TransferRuntime) {
+  if (runtime.checkingSessions || runtime.session.signal.aborted) return;
+  runtime.checkingSessions = true;
+  try {
+    await refreshFailedUploads(runtime.session.signal);
+  } finally {
+    runtime.checkingSessions = false;
+  }
+}
+
+async function refreshFailedUploads(signal: AbortSignal) {
+  for (const item of useTransferCenterStore.getState().transfers) {
+    if (signal.aborted) return;
+    if (item.kind !== 'upload' || item.status !== 'failed' || !item.resume?.sessionId || !item.spaceId) continue;
+    try {
+      const response = await apiFetch(sessionUrl(item), { signal });
+      if (response.status === 404) {
+        if (!signal.aborted && findUpload(item.id) === item) {
+          useTransferCenterStore.getState().upsertTransfer({
+            ...item, status: 'expired', resume: undefined, message: i18n.t('fileOperations.resumeSessionExpired'),
+          });
+        }
+        continue;
+      }
+      const receipt = await sessionResponse(response);
+      if (signal.aborted || findUpload(item.id) !== item || receipt.id !== item.resume.sessionId) continue;
+      if (receipt.status === 'uploaded' || receipt.status === 'skipped') {
+        useTransferCenterStore.getState().upsertTransfer({
+          ...item, status: 'completed', loaded: item.total, progressPercent: 100, resume: undefined, message: undefined,
+        });
+      }
+    } catch {
+      // The next online event can confirm the session after a network failure.
+    }
+  }
 }
 
 export async function cancelSession(item: UploadTransferItem, signal: AbortSignal): Promise<UploadResult | undefined> {
