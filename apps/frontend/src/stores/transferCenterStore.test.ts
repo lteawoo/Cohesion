@@ -40,6 +40,8 @@ describe('transferCenterStore', () => {
     await useTransferCenterStore.persist.rehydrate();
     expect(useTransferCenterStore.getState().transfers).toHaveLength(24);
     expect(useTransferCenterStore.getState().transfers.at(-1)?.id).toBe('476');
+    const saved = JSON.parse(window.sessionStorage.getItem('cohesion-transfer-center-v1') ?? '{}');
+    expect(saved.state.transfers).toHaveLength(24);
   });
 
   it('keeps active transfers ahead of terminal history', () => {
