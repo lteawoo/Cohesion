@@ -98,3 +98,40 @@ func TestCatalogRetiresImplicitWatches(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogRetiresMovedSubtrees(t *testing.T) {
+	f := setup(t, nil)
+	if err := f.replaceWatcher(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { f.watcher.stop() }()
+	outside := t.TempDir()
+	f.write("live/keep.txt", "keep")
+	for _, name := range []string{"first", "second", "third"} {
+		f.write(name+"/nested/leaf/data.txt", "watched")
+		f.Notify(0)
+		f.scan()
+		src := filepath.Join(f.dir, name)
+		dst := filepath.Join(outside, name)
+		if openCopies(t, filepath.Join(src, "nested", "leaf", "data.txt")) == 0 {
+			t.Fatal("missing initial file watch")
+		}
+		if err := os.Rename(src, dst); err != nil {
+			t.Fatal(err)
+		}
+		f.NotifyPath(1, name)
+		f.scan()
+		f.scan() // Drain any full pass scheduled by the move.
+		if n := openCopies(t, filepath.Join(f.dir, "live", "keep.txt")); n != 1 {
+			t.Fatalf("remaining file has %d watches, want 1", n)
+		}
+		moved := filepath.Join(dst, "nested", "leaf", "data.txt")
+		deadline := time.Now().Add(time.Second)
+		for openCopies(t, moved) != 0 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if n := openCopies(t, moved); n != 0 {
+			t.Errorf("%s retained %d file descriptors after move", name, n)
+		}
+	}
+}
