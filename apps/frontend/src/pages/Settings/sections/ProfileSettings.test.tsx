@@ -103,9 +103,12 @@ describe('ProfileSettings', () => {
     const view = renderProfile();
 
     await user.click(view.getByRole('button', { name: 'profileSettings.changePasswordAction' }));
-    await user.type(view.getByPlaceholderText('profileSettings.currentPasswordPlaceholder'), 'member-test-password');
-    await user.type(view.getByPlaceholderText('profileSettings.newPasswordPlaceholder'), 'member-password-updated');
-    await user.type(view.getByPlaceholderText('profileSettings.confirmPasswordPlaceholder'), 'member-password-updated');
+    await user.click(view.getByPlaceholderText('profileSettings.currentPasswordPlaceholder'));
+    await user.paste('member-test-password');
+    await user.click(view.getByPlaceholderText('profileSettings.newPasswordPlaceholder'));
+    await user.paste('member-password-updated');
+    await user.click(view.getByPlaceholderText('profileSettings.confirmPasswordPlaceholder'));
+    await user.paste('member-password-updated');
     await user.click(view.getAllByRole('button', { name: 'profileSettings.changePasswordAction' }).at(-1)!);
 
     await vi.waitFor(() => {
@@ -136,13 +139,14 @@ describe('ProfileSettings', () => {
     const view = renderProfile();
 
     await user.click(view.getByRole('button', { name: 'profileSettings.changePasswordAction' }));
-    await user.type(view.getByPlaceholderText('profileSettings.newPasswordPlaceholder'), 'member-password-updated');
-    await user.type(view.getByPlaceholderText('profileSettings.confirmPasswordPlaceholder'), 'member-password-updated');
+    await user.click(view.getByPlaceholderText('profileSettings.newPasswordPlaceholder'));
+    await user.paste('member-password-updated');
+    await user.click(view.getByPlaceholderText('profileSettings.confirmPasswordPlaceholder'));
+    await user.paste('member-password-updated');
     await user.click(view.getAllByRole('button', { name: 'profileSettings.changePasswordAction' }).at(-1)!);
 
-    await vi.waitFor(() => {
-      expect(mockUpdateProfile).not.toHaveBeenCalled();
-    });
+    await view.findByText('profileSettings.currentPasswordRequired');
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
     expect(mockRefreshSession).not.toHaveBeenCalled();
   });
 

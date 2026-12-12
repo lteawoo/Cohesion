@@ -37,11 +37,18 @@ go tool pprof -top "$out/go/goroutine-1000.pb.gz"
 그리드 선택 상태가 미리보기를 닫을 때마다 남는지 확인하려면 같은 이미지를 100회 열고 닫는다. 각 명령은 별도 브라우저를 사용한다.
 
 ```sh
-node scripts/memory-soak/browser.cjs "$out/esc" --preview-esc
-node scripts/memory-soak/browser.cjs "$out/click" --preview-click
+node scripts/memory-soak/browser.cjs "$out/esc" --preview-esc > "$out/esc.jsonl"
+node scripts/memory-soak/browser.cjs "$out/click" --preview-click > "$out/click.jsonl"
+node scripts/memory-soak/compare.cjs "$out/esc.jsonl" "$out/click.jsonl"
 ```
 
 10·50·100회에 출력하는 `sets`는 GC 후 페이지 전체의 Set 개수다. Esc에서만 반복 횟수에 비례해 늘면 두 모드의 힙 스냅샷에서 이전 선택 객체를 잡고 있는 이벤트 리스너와 콜백을 비교한다.
+
+### 자동 회귀 검사
+
+GitHub Actions의 Memory regression은 한국 시간 월요일 04시 17분에 예약된다. 관련 파일을 바꾼 PR과 수동 실행에서도 macOS 인덱서의 감시 해제·검색 갱신을 경쟁 검사로 3회 확인하고 두 미리보기 모드를 비교한다. 매주 실행하는 범위는 단축 검사다. 60분 검사는 별도로 진행한다.
+
+표본이 누락되거나, 한 모드의 Set 수가 세 시점마다 연속으로 늘거나, 100회 종료 후 Esc가 버튼보다 많으면 실패한다. 페이지 전체를 세므로 실패 시 스냅샷의 참조 경로를 로컬에서 확인한다. CI에서는 집계만 출력하고 임시 힙 파일을 삭제한다.
 
 ### 60분 혼합 검사
 
