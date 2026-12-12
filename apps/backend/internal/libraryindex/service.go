@@ -150,28 +150,35 @@ func ThumbnailKindFor(name string) ThumbnailKind {
 func CanThumbnail(name string) bool { return ThumbnailKindFor(name) != NoThumbnail }
 func IsVideo(name string) bool      { return ThumbnailKindFor(name) == VideoThumbnail }
 
+// Called only by the reconciliation loop, before installing the next set of watches.
+func (s *Service) replaceWatcher(ctx context.Context) error {
+	native, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
+	}
+	w := &catalogWatcher{Watcher: native, changed: s.onFilesystemChange}
+	w.reader.Go(func() { s.watch(ctx, native) })
+	s.mu.Lock()
+	old := s.watcher
+	s.watcher = w
+	s.mu.Unlock()
+	old.stop()
+	return nil
+}
+
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	native, err := fsnotify.NewWatcher()
-	var watcher *catalogWatcher
-	if err == nil {
-		watcher = &catalogWatcher{Watcher: native, changed: s.onFilesystemChange}
-		s.mu.Lock()
-		s.watcher = watcher
-		s.mu.Unlock()
-		wg.Add(1)
-		go func() { defer wg.Done(); s.watch(ctx, native) }()
+	if err := s.replaceWatcher(ctx); err != nil {
+		slog.Warn("library watcher unavailable", "error", err)
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); s.worker(ctx) }()
 	defer func() {
 		s.mu.Lock()
+		watcher := s.watcher
 		s.watcher = nil
 		s.mu.Unlock()
-		if watcher != nil {
-			watcher.pruneSubtreeWatches(nil)
-			watcher.Close()
-		}
+		watcher.stop()
 		wg.Wait()
 	}()
 	s.Notify(0)
@@ -224,7 +231,17 @@ func (s *Service) watch(ctx context.Context, w *fsnotify.Watcher) {
 type catalogWatcher struct {
 	*fsnotify.Watcher
 	subtreeWatches
+	reader  sync.WaitGroup
 	changed func(string)
+}
+
+func (w *catalogWatcher) stop() {
+	if w == nil {
+		return
+	}
+	w.pruneSubtreeWatches(nil)
+	w.Close()
+	w.reader.Wait()
 }
 
 func (s *Service) onFilesystemChange(name string) {

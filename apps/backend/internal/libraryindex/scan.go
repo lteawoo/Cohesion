@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -83,6 +84,15 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 					}
 				}
 				if !keep {
+					// kqueue can re-add implicit file watches after Remove during
+					// a directory change. This full pass reattaches every live root.
+					if runtime.GOOS == "darwin" {
+						if err := s.replaceWatcher(ctx); err == nil {
+							break
+						} else {
+							slog.Warn("could not replace library watcher", "error", err)
+						}
+					}
 					_ = w.Remove(watched)
 				}
 			}
