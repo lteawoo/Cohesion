@@ -183,6 +183,10 @@ export function isClearableTransferStatus(status: BrowserTransferStatus): boolea
   return isClearableStatus(status);
 }
 
+const transferStorage = createJSONStorage<PersistedTransferCenterState>(() => (
+  typeof window === 'undefined' ? noopStorage : window.sessionStorage
+));
+
 export const useTransferCenterStore = create<TransferCenterStore>()(
   persist(
     (set, get) => ({
@@ -240,9 +244,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
     }),
     {
       name: TRANSFER_CENTER_STORAGE_KEY,
-      storage: createJSONStorage<PersistedTransferCenterState>(() => (
-        typeof window === 'undefined' ? noopStorage : window.sessionStorage
-      )),
+      storage: transferStorage,
       partialize: (state) => ({
         ownerId: state.ownerId,
         pendingLegacy: state.pendingLegacy,
@@ -258,13 +260,13 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
           (item.kind === 'upload' && item.resume?.sessionId && ['uploading', 'queued', 'failed'].includes(item.status))
           || (item.kind === 'archive' && item.jobId && ['queued', 'running', 'ready'].includes(item.status))
         );
-        const persistedTransfers = ownerId == null ? [] : transfers;
-        return {
-          ...currentState,
-          ownerId,
-          pendingLegacy,
-          transfers: applyTerminalRetention(persistedTransfers),
-        };
+        const retained = ownerId == null ? [] : applyTerminalRetention(transfers);
+        const state = { ownerId, pendingLegacy, transfers: retained };
+        if (ownerId != null && retained.length < transfers.length) {
+          // Zustand does not persist the result of a same-version merge until the next update.
+          transferStorage?.setItem(TRANSFER_CENTER_STORAGE_KEY, { state, version: 0 });
+        }
+        return { ...currentState, ...state };
       },
     }
   )
