@@ -1,0 +1,50 @@
+name: Memory regression
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 19 * * 0'
+  pull_request:
+    paths:
+      - .github/workflows/memory.yml
+      - scripts/memory-soak/**
+      - apps/frontend/src/features/browse/hooks/useBoxSelection*
+      - apps/backend/internal/libraryindex/**
+      - apps/backend/go.mod
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.25.7'
+          cache-dependency-path: apps/backend/go.sum
+      - name: Check macOS watch retirement and remaining index updates
+        working-directory: apps/backend
+        run: go test -race -count=3 -run '^Test(CatalogRetiresImplicitWatches|ExternalChangeAndStop)$' ./internal/libraryindex
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: node --test scripts/memory-soak/compare.test.cjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - run: pnpm build
+      - name: Compare Esc and button closes after garbage collection
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          for mode in esc click; do
+            node scripts/memory-soak/browser.cjs "$out/$mode" "--preview-$mode" | tee "$out/$mode.jsonl"
+          done
+          node scripts/memory-soak/compare.cjs "$out/esc.jsonl" "$out/click.jsonl"
