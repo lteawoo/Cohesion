@@ -69,7 +69,7 @@ it('cancels the server draft when start finishes after the user clicks cancel', 
 it.each([
   ['storage_oauth_completed', 'storage_oauth_completed'],
   ['network error', 'storage_oauth_cancel_unconfirmed'],
-])('reports the cancellation result for %s', async (response, expected) => {
+])('reports the cancellation result for %s', async (response: string, expected: string) => {
   vi.useFakeTimers();
   google.startGoogle.mockResolvedValue({ state: 'draft', url: 'https://accounts.google.com/example' });
   google.cancelGoogle.mockRejectedValue(new Error(response));
