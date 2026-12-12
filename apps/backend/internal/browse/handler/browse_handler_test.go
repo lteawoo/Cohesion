@@ -63,7 +63,7 @@ func TestHandleBrowseTreatsRequestsAsSystemBrowse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := NewHandler(browse.NewService(), nil)
+			h := NewHandler(browse.NewServiceAt(""), nil)
 			req := httptest.NewRequest(http.MethodGet, "/api/browse?"+tc.rawQuery, nil)
 			rec := httptest.NewRecorder()
 
@@ -88,7 +88,7 @@ func TestHandleBrowseTreatsRequestsAsSystemBrowse(t *testing.T) {
 func TestHandleBrowseReturnsNotFoundForMissingDirectory(t *testing.T) {
 	t.Parallel()
 
-	h := NewHandler(browse.NewService(), nil)
+	h := NewHandler(browse.NewServiceAt(""), nil)
 	path := filepath.Join(t.TempDir(), "missing")
 	req := httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(path), nil)
 	got := h.handleBrowse(httptest.NewRecorder(), req)

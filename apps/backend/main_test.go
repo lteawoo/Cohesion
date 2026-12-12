@@ -87,11 +87,11 @@ func TestResolveJWTSecret_ProductionGeneratesSecretFileWhenMissing(t *testing.T)
 	secretFile := filepath.Join(t.TempDir(), "jwt_secret")
 	t.Setenv("COHESION_JWT_SECRET_FILE", secretFile)
 
-	secret, err := resolveJWTSecret()
+	secret, err := prewarmJWTSecret()
 	if err != nil {
 		t.Fatalf("resolve jwt secret: %v", err)
 	}
-	if strings.TrimSpace(secret) == "" {
+	if strings.TrimSpace(secret.value) == "" {
 		t.Fatal("expected non-empty jwt secret")
 	}
 	content, err := os.ReadFile(secretFile)
@@ -151,11 +151,11 @@ func TestResolveJWTSecret_DevelopmentGeneratesSecretFile(t *testing.T) {
 	secretFile := filepath.Join(t.TempDir(), "jwt_secret")
 	t.Setenv("COHESION_JWT_SECRET_FILE", secretFile)
 
-	secret, err := resolveJWTSecret()
+	secret, err := prewarmJWTSecret()
 	if err != nil {
 		t.Fatalf("resolve jwt secret: %v", err)
 	}
-	if strings.TrimSpace(secret) == "" {
+	if strings.TrimSpace(secret.value) == "" {
 		t.Fatal("expected non-empty jwt secret")
 	}
 	content, err := os.ReadFile(secretFile)

@@ -138,7 +138,7 @@ func TestSpaceRootStorageOverlapDoesNotBlockBrowsing(t *testing.T) {
 	service := space.NewService(store)
 	service.SetDownloadStorage(canonicalStorage)
 	router := http.NewServeMux()
-	browsehandler.NewHandler(browse.NewService(), service).RegisterRoutes(router)
+	browsehandler.NewHandler(browse.NewServiceAt(""), service).RegisterRoutes(router)
 	NewHandler(service, nil, nil).RegisterRoutes(router)
 
 	list := httptest.NewRecorder()

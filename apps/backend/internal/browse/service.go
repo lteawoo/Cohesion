@@ -200,10 +200,6 @@ func NewServiceAt(root string) *Service {
 	return &Service{initialBrowseRoot: userHomeDir, baseDirectories: baseDirectories}
 }
 
-func NewService() *Service {
-	return NewServiceAt("")
-}
-
 func (s *Service) GetInitialBrowseRoot() string {
 	return s.initialBrowseRoot
 }

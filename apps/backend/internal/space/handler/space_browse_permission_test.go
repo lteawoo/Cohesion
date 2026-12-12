@@ -51,7 +51,7 @@ func TestSpaceBrowseRootDisappearsAndReturns(t *testing.T) {
 
 	h, accounts, db, _ := setupSpaceMembersHandler(t)
 	defer db.Close()
-	h.browseService = browse.NewService()
+	h.browseService = browse.NewServiceAt("")
 	root := filepath.Join(t.TempDir(), "root")
 	if err := os.MkdirAll(filepath.Join(root, "visible"), 0o755); err != nil {
 		t.Fatal(err)

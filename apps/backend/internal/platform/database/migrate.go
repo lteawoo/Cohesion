@@ -215,7 +215,7 @@ func installShareHistory(ctx context.Context, db *sql.DB) error {
 }
 
 // Old space migrations rewrote the derived indexes' foreign keys to a
-// temporary table. Drop only those disposable indexes and let Bootstrap rebuild.
+// temporary table. Drop only those disposable indexes and let the library worker rebuild them.
 func installSearchIndex(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

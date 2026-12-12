@@ -865,14 +865,6 @@ func recordRestartAudit(recorder audit.Recorder, request system.RestartRequest, 
 	})
 }
 
-func readEnv(key, fallback string) string {
-	value := strings.TrimSpace(os.Getenv(key))
-	if value == "" {
-		return fallback
-	}
-	return value
-}
-
 func prewarmRequiredSecrets() (prewarmedSecrets, error) {
 	jwtResult, err := prewarmJWTSecret()
 	if err != nil {
@@ -919,14 +911,6 @@ func wrapSecretBootstrapError(secretName string, err error) error {
 		return nil
 	}
 	return fmt.Errorf("required secret bootstrap failed [%s]: %w", secretName, err)
-}
-
-func resolveJWTSecret() (string, error) {
-	result, err := prewarmJWTSecret()
-	if err != nil {
-		return "", err
-	}
-	return result.value, nil
 }
 
 func prewarmJWTSecret() (jwtSecretResult, error) {

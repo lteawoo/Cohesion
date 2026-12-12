@@ -105,7 +105,6 @@ func (s *Service) MarkAllDirty(context.Context) error {
 	s.Notify(0)
 	return nil
 }
-func (s *Service) Bootstrap(ctx context.Context) error { return s.MarkAllDirty(ctx) }
 func visiblePath(rel string) bool {
 	native, err := filepath.Localize(rel)
 	if err != nil || !filepath.IsLocal(native) {
