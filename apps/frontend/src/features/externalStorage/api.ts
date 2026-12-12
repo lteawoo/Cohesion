@@ -24,8 +24,15 @@ async function storageRequest<T>(endpoint: string, method = 'GET', data?: object
   return response.json();
 }
 
+export type GoogleDriveSetup = {
+  status: 'required' | 'saved' | 'server_managed';
+  callbackUrl?: string;
+};
+
 export const externalStorageAPI = {
-  capabilities: () => storageRequest<{ googleDrive: boolean }>('capabilities'),
+  googleSetup: () => storageRequest<GoogleDriveSetup>('google/configuration'),
+  saveGoogleSetup: (webClient: unknown, callbackUrl: string) =>
+    storageRequest<GoogleDriveSetup>('google/configuration', 'POST', { webClient, callbackUrl }),
   startGoogle: (data: { name?: string; connectionId?: number }) =>
     storageRequest<{ state: string; url: string }>('google/start', 'POST', data),
   googleStatus: (state: string) =>
@@ -48,7 +55,10 @@ export function storageErrorKey(error: unknown, kind?: StorageKind): string {
   if (kind === 'google_drive' && error instanceof Error && error.message === 'storage_authentication_failed') {
     return 'externalStorage.googleAuthentication';
   }
-  if (error instanceof Error && /^(storage_(unavailable|authentication_failed|paused|permission_denied|item_not_found|oauth_pending|popup_blocked)|invalid_storage_selection|space_name_in_use)$/.test(error.message)) {
+  if (kind === 'google_drive' && error instanceof Error && error.message === 'storage_oauth_canceled') {
+    return 'externalStorage.googleAuthorizationCanceled';
+  }
+  if (error instanceof Error && /^(storage_(unavailable|authentication_failed|paused|permission_denied|item_not_found|oauth_pending|popup_blocked)|invalid_storage_selection|space_name_in_use|invalid_google_oauth_file|invalid_google_oauth_callback|google_oauth_already_configured)$/.test(error.message)) {
     return 'externalStorage.' + error.message;
   }
   return 'externalStorage.storage_operation_failed';
