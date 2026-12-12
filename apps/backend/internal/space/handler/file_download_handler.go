@@ -518,10 +518,7 @@ func writeSelectionZIP(ctx context.Context, w *zip.Writer, tree spaceTree, absPa
 		}
 	}
 	src := archiveDownloadSource{Tree: tree, AbsPath: absPath, BaseName: base}
-	return walkArchive(src, func(entry archiveZipEntry) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return walkArchive(ctx, src, func(entry archiveZipEntry) error {
 		_, err := writeArchiveZipEntry(ctx, w, entry)
 		return err
 	})

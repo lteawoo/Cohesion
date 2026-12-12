@@ -684,3 +684,98 @@ func TestTicketSurvivesHTTPHandlerReplacementUntilExpiry(t *testing.T) {
 		t.Fatalf("expired ticket: %v", err)
 	}
 }
+
+func TestArchiveWalkStopsAtCancellation(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"one", "two", "three"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := archiveDownloadSource{Tree: spaceTree(root), AbsPath: root}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	visited := 0
+	err := walkArchive(ctx, source, func(archiveZipEntry) error {
+		visited++
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || visited != 1 {
+		t.Fatalf("visited %d, error %v", visited, err)
+	}
+	entries, _, _, err := scanArchiveZipEntries(ctx, []archiveDownloadSource{source})
+	if !errors.Is(err, context.Canceled) || len(entries) != 0 {
+		t.Fatalf("canceled scan returned %d entries, error %v", len(entries), err)
+	}
+}
+
+func TestArchiveFailureReleasesWorkerAndRetry(t *testing.T) {
+	f := newSessionFixture(t)
+	m := f.h.archiveDownloads
+	file := filepath.Join(f.files, "source.txt")
+	run := func(want archiveDownloadState) *archiveDownloadJob {
+		t.Helper()
+		job, err := m.createJob("tester", 1, "request", []string{"source.txt"}, "report.zip")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer job.cancel()
+		f.h.runArchiveDownloadJob(job.ID, job.ctx, job.Owner, 1, job.RequestID, job.FileName, []archiveDownloadSource{{Tree: spaceTree(f.files), AbsPath: file, BaseName: "source.txt"}})
+		got, webErr := m.getJob(job.ID, job.Owner)
+		if webErr != nil || got.State != want || len(m.workers) != 0 {
+			t.Fatalf("job=%+v err=%v active=%d", got, webErr, len(m.workers))
+		}
+		return got
+	}
+	failed := run(archiveDownloadStateFailed)
+	if failed.FailureReason == "" || failed.ArtifactPath != "" || failed.ExpiresAt.IsZero() {
+		t.Fatalf("invalid failure %+v", failed)
+	}
+	if _, err := os.Stat(m.artifactPath(failed.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ready := run(archiveDownloadStateReady)
+	if ready.ProcessedSourceBytes != 4 || ready.ArtifactSize == 0 {
+		t.Fatalf("retry %+v", ready)
+	}
+	m.cleanupExpiredJobsLocked(ready.ExpiresAt.Add(2 * m.ttl))
+	if len(m.jobs) != 0 {
+		t.Fatal("expired jobs retained")
+	}
+	if entries, err := os.ReadDir(m.dir); err != nil || len(entries) != 0 {
+		t.Fatalf("artifacts %v, error %v", entries, err)
+	}
+}
+
+type disconnectedDownload struct{ http.ResponseWriter }
+
+func (disconnectedDownload) Write([]byte) (int, error) { return 0, context.Canceled }
+
+func TestDownloadDisconnectAndRetry(t *testing.T) {
+	f := newSessionFixture(t)
+	file := filepath.Join(f.files, "source.txt")
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	broken := disconnectedDownload{httptest.NewRecorder()}
+	tree := spaceTree(f.files)
+	if err := f.h.streamFileDownload(broken, req, tree, file); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.h.downloadFolderAsZip(broken, req, tree, f.files, "report"); err == nil || !errors.Is(err.Err, context.Canceled) {
+		t.Fatalf("disconnect %v", err)
+	}
+	if files, err := os.ReadDir(f.h.transferRuntime.tickets); err != nil || len(files) != 0 {
+		t.Fatalf("temporary files %v, error %v", files, err)
+	}
+	rec := httptest.NewRecorder()
+	req.Header.Set("Range", "bytes=3-")
+	if err := f.h.streamFileDownload(rec, req, tree, file); err != nil || rec.Code != 206 || rec.Body.String() != "ginal" {
+		t.Fatalf("retry %d %q %v", rec.Code, rec.Body.String(), err)
+	}
+}
