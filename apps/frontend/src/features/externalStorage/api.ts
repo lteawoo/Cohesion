@@ -14,9 +14,10 @@ export type StorageFolder = { name: string; path: string; isDir: boolean };
 
 export const emptySMBConfig: SMBConfig = { name: '', host: '', share: '', username: '', domain: '', password: '' };
 
-async function storageRequest<T>(endpoint: string, method = 'GET', data?: object): Promise<T> {
+async function storageRequest<T>(endpoint: string, method = 'GET', data?: object, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch('/api/external-storage/' + endpoint, {
     method,
+    signal,
     ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}),
   });
   if (!response.ok) throw await toApiError(response, 'storage_operation_failed');
@@ -35,8 +36,9 @@ export const externalStorageAPI = {
     storageRequest<GoogleDriveSetup>('google/configuration', 'POST', { webClient, callbackUrl }),
   startGoogle: (data: { name?: string; connectionId?: number }) =>
     storageRequest<{ state: string; url: string }>('google/start', 'POST', data),
-  googleStatus: (state: string) =>
-    storageRequest<{ ready: boolean }>('google/status?' + new URLSearchParams({ state })),
+  cancelGoogle: (state: string) => storageRequest<void>('google/cancel', 'POST', { state }),
+  googleStatus: (state: string, signal: AbortSignal) =>
+    storageRequest<{ ready: boolean }>('google/status?' + new URLSearchParams({ state }), 'GET', undefined, signal),
   googleFolders: (state: string, path: string) => storageRequest<StorageFolder[]>('google/folders', 'POST', { state, path }),
   addGoogle: (state: string) => storageRequest<{ id: number }>('google/connections', 'POST', { state }),
   connections: () => storageRequest<StorageConnection[]>('connections'),
@@ -55,8 +57,12 @@ export function storageErrorKey(error: unknown, kind?: StorageKind): string {
   if (kind === 'google_drive' && error instanceof Error && error.message === 'storage_authentication_failed') {
     return 'externalStorage.googleAuthentication';
   }
-  if (kind === 'google_drive' && error instanceof Error && error.message === 'storage_oauth_canceled') {
-    return 'externalStorage.googleAuthorizationCanceled';
+  if (error instanceof Error) {
+    switch (error.message) {
+      case 'storage_oauth_canceled': return 'externalStorage.googleAuthorizationCanceled';
+      case 'storage_oauth_completed': return 'externalStorage.googleAuthorizationCompleted';
+      case 'storage_oauth_cancel_unconfirmed': return 'externalStorage.googleAuthorizationCancelUnconfirmed';
+    }
   }
   if (error instanceof Error && /^(storage_(unavailable|authentication_failed|paused|permission_denied|item_not_found|oauth_pending|popup_blocked)|invalid_storage_selection|space_name_in_use|invalid_google_oauth_file|invalid_google_oauth_callback|google_oauth_already_configured)$/.test(error.message)) {
     return 'externalStorage.' + error.message;

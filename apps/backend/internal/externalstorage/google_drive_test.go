@@ -15,9 +15,143 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"taeu.kr/cohesion/internal/platform/database"
 )
+
+func TestCancelGoogleAuthorization(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "external.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	storage, err := New(db, "integration-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = storage.InitializeGoogle(ctx, GoogleOAuthConfig{
+		ClientID: "test-client", ClientSecret: "test-secret", RedirectURI: "http://localhost:31818" + GoogleCallback,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchanging := make(chan struct{})
+	resumeExchange := make(chan struct{})
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			code := r.FormValue("code")
+			if code == "canceled-before-exchange" {
+				t.Error("canceled state must never be sent to Google")
+			}
+			if code == "cancel-during-exchange" {
+				close(exchanging)
+				select {
+				case <-resumeExchange:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			_ = json.NewEncoder(w).Encode(googleToken{Access: "access", Refresh: code, Scope: googleScope})
+		case "/about":
+			_ = json.NewEncoder(w).Encode(map[string]googleAccount{"user": {ID: "test-account", Email: "test@example.test"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	defer func() {
+		select {
+		case <-resumeExchange:
+		default:
+			close(resumeExchange)
+		}
+	}()
+	google := storage.google.Load()
+	google.http = api.Client()
+	google.tokenURL = api.URL + "/token"
+	google.apiURL = api.URL
+	start := func(connectionID int64) string {
+		t.Helper()
+		state, _, err := storage.StartGoogle(ctx, 1, connectionID, "Drive fixture")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	cancel := func(actor int64, state string) {
+		t.Helper()
+		if err := storage.CancelGoogle(actor, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	state := start(0)
+	cancel(2, state)
+	if ready, err := storage.GoogleStatus(1, state); err != nil || ready {
+		t.Fatalf("another user canceled the draft: ready=%v, err=%v", ready, err)
+	}
+	cancel(1, state)
+	cancel(1, state)
+	if err := storage.CompleteGoogle(ctx, 1, state, "canceled-before-exchange"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("callback after cancellation: %v", err)
+	}
+
+	ready := start(0)
+	if err := storage.CompleteGoogle(ctx, 1, ready, "disposable-refresh"); err != nil {
+		t.Fatal(err)
+	}
+	cancel(1, ready)
+	if _, err := storage.CreateGoogleConnection(ctx, 1, ready); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("canceled draft should not be usable: %v", err)
+	}
+
+	retry := start(0)
+	if err := storage.CompleteGoogle(ctx, 1, retry, "original-refresh"); err != nil {
+		t.Fatal(err)
+	}
+	connectionID, err := storage.CreateGoogleConnection(ctx, 1, retry)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reauth := start(connectionID)
+	completed := make(chan error, 1)
+	go func() { completed <- storage.CompleteGoogle(ctx, 1, reauth, "cancel-during-exchange") }()
+	select {
+	case <-exchanging:
+	case err := <-completed:
+		t.Fatalf("reauthorization stopped before the exchange: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("reauthorization never reached the token exchange")
+	}
+	cancel(1, reauth)
+	close(resumeExchange)
+	if err := <-completed; !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reauthorization should be canceled: %v", err)
+	}
+	connection, err := storage.get(ctx, connectionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := storage.unseal(connection.secret)
+	if err != nil || secret != "original-refresh" {
+		t.Fatalf("cancellation changed the connection: %v", err)
+	}
+
+	reauth = start(connectionID)
+	if err := storage.CompleteGoogle(ctx, 1, reauth, "new-refresh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.CancelGoogle(1, reauth); !errors.Is(err, ErrOAuthCompleted) {
+		t.Fatalf("cancellation after completed reauthorization: %v", err)
+	}
+}
 
 func TestGoogleOAuthAndReadOnlySpace(t *testing.T) {
 	ctx := context.Background()

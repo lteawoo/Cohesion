@@ -20,6 +20,7 @@ const GoogleCallback = "/api/external-storage/google/callback"
 const googleScope = "https://www.googleapis.com/auth/drive.readonly"
 
 var ErrOAuthPending = errors.New("storage_oauth_pending")
+var ErrOAuthCompleted = errors.New("storage_oauth_completed")
 
 type GoogleOAuthConfig struct {
 	ClientID     string `json:"client_id"`
@@ -118,6 +119,27 @@ func (g *googleClient) readFlow(state string, actor int64) (googleFlow, error) {
 	return f, nil
 }
 
+func (m *Manager) CancelGoogle(actor int64, state string) error {
+	g := m.google.Load()
+	if g == nil {
+		return ErrUnavailable
+	}
+	if state == "" {
+		return ErrInvalid
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	flow, ok := g.flows[state]
+	if !ok || flow.actor != actor {
+		return nil
+	}
+	if flow.connectionID > 0 && flow.refresh != "" && flow.failure == nil {
+		return ErrOAuthCompleted
+	}
+	delete(g.flows, state)
+	return nil
+}
+
 func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code string) error {
 	g := m.google.Load()
 	if g == nil {
@@ -151,6 +173,12 @@ func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code s
 			flow.account, flow.failure = g.account(ctx, token.Access)
 		}
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// Keep cancellation and publishing the result (including reauthorization) mutually exclusive.
+	if _, ok := g.flows[state]; !ok || !flow.expires.After(time.Now()) {
+		return ErrInvalid
+	}
 	if flow.failure == nil && flow.connectionID > 0 {
 		result, err := m.db.ExecContext(ctx, `UPDATE external_storage_connections SET secret = ?, username = ?, last_success = ?
 			WHERE id = ? AND kind = ? AND domain = ?`,
@@ -164,11 +192,7 @@ func (m *Manager) CompleteGoogle(ctx context.Context, actor int64, state, code s
 		}
 		flow.failure = err
 	}
-	g.mu.Lock()
-	if _, ok := g.flows[state]; ok {
-		g.flows[state] = flow
-	}
-	g.mu.Unlock()
+	g.flows[state] = flow
 	return flow.failure
 }
 

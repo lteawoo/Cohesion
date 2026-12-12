@@ -86,7 +86,7 @@ export default function RemoteSpaceModal({ kind, onClose, onCreated }: Props) {
   const parent = directory?.path.split('/').slice(0, -1).join('/') || '';
   const canClose = !pending || authorizing;
   return <Modal open centered title={t(google ? 'externalStorage.googleConnection' : 'externalStorage.smbConnection')}
-    onCancel={() => { cancelAuthorization(); onClose(); }} onOk={() => void create()}
+    onCancel={() => { if (authorizing) cancelAuthorization(); else onClose(); }} onOk={() => void create()}
     cancelText={t('mainSider.cancel')} okText={t('mainSider.addSpace')} confirmLoading={pending && !authorizing}
     okButtonProps={{ disabled: !directory || !name.trim() || pending }}
     cancelButtonProps={{ disabled: !canClose }} closable={canClose} keyboard={canClose} maskClosable={canClose}>
@@ -125,7 +125,8 @@ export default function RemoteSpaceModal({ kind, onClose, onCreated }: Props) {
           onChange={(event: ChangeEvent<HTMLInputElement>) => { setNameEdited(true); setName(event.target.value); }} /></label>
         <div>{t('externalStorage.readOnly')}</div>
       </>}
-      {error && <Alert type="error" showIcon message={t(error)} />}
+      {error && <Alert type={error === 'externalStorage.googleAuthorizationCanceled' ? 'info' : 'error'}
+        showIcon message={t(error)} />}
     </div>
   </Modal>;
 }
