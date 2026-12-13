@@ -21,6 +21,8 @@ it('retries a failed status request and shows only supported actions', async () 
   await user.click(screen.getByText('serviceSettings.refresh'));
   const toggle = await screen.findByRole('switch');
   expect(screen.queryByText('serviceSettings.restart')).toBeNull();
+  expect(screen.getByText('sudo systemctl restart cohesion.service')).toBeTruthy();
+  expect(screen.queryByText('sudo systemctl enable cohesion.service')).toBeNull();
   toggle.focus();
   await user.keyboard(' ');
   await screen.findByText('serviceSettings.saved');
@@ -39,4 +41,16 @@ it('shows local systemd commands when the service account cannot control the uni
   expect(screen.queryByText('serviceSettings.restart')).toBeNull();
   expect(screen.getByText('sudo systemctl restart cohesion.service')).toBeTruthy();
   expect(screen.getByText('sudo systemctl enable cohesion.service')).toBeTruthy();
+});
+
+it('offers only the missing boot control when restart is authorized', async () => {
+  vi.mocked(requestService).mockResolvedValueOnce({
+    manager: 'systemd', registration: 'registered', runtime: 'running',
+    autoStart: 'boot', recovery: 'on-failure', capabilities: ['restart'],
+  });
+  const screen = render(<ServiceSettings writable />);
+  await screen.findByText('serviceSettings.restart');
+  expect(screen.getByText('sudo systemctl disable cohesion.service')).toBeTruthy();
+  expect(screen.queryByText('sudo systemctl restart cohesion.service')).toBeNull();
+  expect(screen.queryByRole('switch')).toBeNull();
 });

@@ -41,6 +41,16 @@ export default function ServiceSettings({ writable }: { writable: boolean }) {
 
   const text = (key: string) => t('serviceSettings.' + key);
   const external = status && ['homebrew', 'docker'].includes(status.manager);
+  const localCommands: string[] = [];
+  if (writable && status?.manager === 'systemd' && status.registration === 'registered') {
+    if (!status.capabilities.includes('restart')) {
+      localCommands.push('sudo systemctl restart cohesion.service');
+    }
+    if (!status.capabilities.includes('autostart')) {
+      if (status.autoStart === 'disabled') localCommands.push('sudo systemctl enable cohesion.service');
+      if (status.autoStart === 'boot') localCommands.push('sudo systemctl disable cohesion.service');
+    }
+  }
   return (
     <SettingGroup title={text('title')}>
       {status && <>
@@ -58,6 +68,12 @@ export default function ServiceSettings({ writable }: { writable: boolean }) {
           </>}
         </>}
       </>}
+      {localCommands.length > 0 && (
+        <Space orientation="vertical" size="small" style={{ overflowWrap: 'anywhere' }}>
+          <Typography.Text type="secondary">{text('localControl')}</Typography.Text>
+          {localCommands.map(command => <code key={command}>{command}</code>)}
+        </Space>
+      )}
       <div role="status">
         {feedback && <Alert type={feedback === 'failed' ? 'error' : busy ? 'info' : 'success'} title={text(feedback)} />}
       </div>

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 const unit = "/etc/systemd/system/cohesion.service"
@@ -35,7 +36,7 @@ func (Native) Inspect(c context.Context) (Status, error) {
 	}
 	s.Registration = "registered"
 	if p["MainPID"] == fmt.Sprint(os.Getpid()) {
-		s.Capabilities = []string{"restart", "autostart"}
+		s.Capabilities = systemdCapabilities(c, command)
 	}
 	switch p["ActiveState"] {
 	case "active":
@@ -58,6 +59,34 @@ func (Native) Inspect(c context.Context) (Status, error) {
 		s.Recovery = "disabled"
 	}
 	return s, nil
+}
+
+func systemdCapabilities(ctx context.Context, run func(context.Context, string, ...string) (string, error)) []string {
+	actions := []string{}
+	stat, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return actions
+	}
+	// 프로세스 이름에는 공백과 괄호가 올 수 있다. 마지막 괄호 뒤의 3번 필드부터 세어 22번 시작 시각을 읽는다.
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	if len(fields) < 20 {
+		return actions
+	}
+	subject := fmt.Sprintf("%d,%s,%d", os.Getpid(), fields[19], os.Getuid())
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	allowed := func(action string, details ...string) bool {
+		args := []string{"--process", subject, "--action-id", "org.freedesktop.systemd1." + action}
+		_, err := run(probe, "/usr/bin/pkcheck", append(args, details...)...)
+		return err == nil
+	}
+	if allowed("manage-units", "--detail", "unit", "cohesion.service", "--detail", "verb", "restart") {
+		actions = append(actions, "restart")
+	}
+	if allowed("manage-unit-files") && allowed("reload-daemon") {
+		actions = append(actions, "autostart")
+	}
+	return actions
 }
 
 func renderUnit(o Options) string {
