@@ -17,6 +17,8 @@ type ActivitySpace struct {
 	SpaceName       string `json:"spaceName"`
 	Revision        int64  `json:"revision"`
 	PreviewRevision int64  `json:"previewRevision"`
+	Paused          bool   `json:"paused"`
+	Unresolved      int    `json:"unresolved"`
 	Connection      string `json:"connection,omitempty"`
 	Offline         bool   `json:"offline"`
 }
@@ -59,8 +61,9 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 		return report, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.space_name,COALESCE(l.revision,0),COALESCE(p.revision,0),COALESCE(l.offline,0)
- FROM space s LEFT JOIN library_space_state l ON l.space_id=s.id LEFT JOIN library_preview_revision p ON p.space_id=s.id
+	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.space_name,COALESCE(l.revision,0),COALESCE(p.revision,0),COALESCE(l.offline,0),COALESCE(c.paused,0),
+ (SELECT COUNT(*) FROM library_thumbnails t WHERE t.space_id=s.id AND t.state IN ('queued','running','failed') AND (t.state='failed' OR t.retry_reason IS NOT NULL))
+ FROM space s LEFT JOIN library_policy c ON c.space_id=s.id LEFT JOIN library_space_state l ON l.space_id=s.id LEFT JOIN library_preview_revision p ON p.space_id=s.id
  WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id`, string(allowed))
 	if err != nil {
 		return report, err
@@ -68,7 +71,7 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 	spaces := map[int64]ActivitySpace{}
 	for rows.Next() {
 		var v ActivitySpace
-		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.Revision, &v.PreviewRevision, &v.Offline); err != nil {
+		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.Revision, &v.PreviewRevision, &v.Offline, &v.Paused, &v.Unresolved); err != nil {
 			rows.Close()
 			return report, err
 		}
@@ -102,6 +105,8 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 		}
 		_, scanning := s.scanActivity[sp.SpaceID]
 		switch {
+		case sp.Paused:
+			sp.Connection = "paused"
 		case scanning || s.requested[sp.SpaceID] != 0:
 			sp.Connection = "checking"
 		case s.rootChanged[sp.SpaceID]:
@@ -184,7 +189,7 @@ func activityRows(ctx context.Context, tx *sql.Tx, allowed string, spaces map[in
 			}
 		} else {
 			switch {
-			case sp.Offline:
+			case sp.Offline || sp.Paused && v.CurrentPath == "":
 				v.Status = "paused"
 			case v.CurrentPath != "":
 				v.Status = "running"

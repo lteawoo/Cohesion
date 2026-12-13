@@ -60,6 +60,10 @@ func (h *Handler) handleLibraryConnection(w http.ResponseWriter, r *http.Request
 		}
 		return writeJSON(w, 200, map[string]string{"path": sp.SpacePath, "token": token})
 	}
+	paused, err := h.libraryIndex.Paused(r.Context(), id)
+	if err != nil || paused {
+		return stale
+	}
 	if req.Retry {
 		h.libraryIndex.Notify(id)
 	} else {

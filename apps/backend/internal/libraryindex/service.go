@@ -54,7 +54,7 @@ func New(db *sql.DB, render Renderer, exclude ...func(string) (bool, error)) (*S
 		db: db, search: spacestore.NewSearchIndexStore(db), render: render,
 		rootChanged: make(map[int64]bool), pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
 		requested: make(map[int64]uint64), settled: make(map[int64]uint64), advanced: make(chan struct{}),
-		changed: make(chan struct{}, 1), work: make(chan struct{}, 1),
+		changed: make(chan struct{}, 1), work: make(chan struct{}),
 	}
 	if len(exclude) > 0 {
 		s.excludes = exclude[0]
@@ -171,8 +171,10 @@ func (s *Service) Run(ctx context.Context) {
 	if err := s.replaceWatcher(ctx); err != nil {
 		slog.Warn("library watcher unavailable", "error", err)
 	}
-	wg.Add(1)
-	go func() { defer wg.Done(); s.worker(ctx) }()
+	for slot := 0; slot < MaxWorkers; slot++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); s.worker(ctx, slot) }()
+	}
 	defer func() {
 		s.mu.Lock()
 		watcher := s.watcher

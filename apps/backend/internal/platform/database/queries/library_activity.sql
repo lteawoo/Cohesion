@@ -1,3 +1,4 @@
+CREATE INDEX IF NOT EXISTS library_space_dispatch ON library_thumbnails(space_id,priority DESC,next_attempt,updated) WHERE state='queued';
 CREATE INDEX IF NOT EXISTS library_thumbnail_dispatch ON library_thumbnails(priority DESC,next_attempt,updated) WHERE state='queued';
 -- Finished rows describe work actually performed. An unfinished thumbnail row
 -- owns all pending/running files for that folder, including work after restart.
