@@ -15,6 +15,7 @@ const marker = "# Managed by cohesion service install\n"
 func ctl(c context.Context, args ...string) (string, error) {
 	return command(c, "/usr/bin/systemctl", append([]string{"--no-ask-password"}, args...)...)
 }
+
 func (Native) Inspect(c context.Context) (Status, error) {
 	out, err := ctl(c, "show", "cohesion.service", "-p", "LoadState,ActiveState,UnitFileState,Restart,MainPID")
 	s := unknown("systemd")
@@ -58,6 +59,7 @@ func (Native) Inspect(c context.Context) (Status, error) {
 	}
 	return s, nil
 }
+
 func renderUnit(o Options) string {
 	quote := func(v string) string { return strings.NewReplacer("%", "%%", "\\", "\\\\", "\"", "\\\"").Replace(v) }
 	return fmt.Sprintf(marker+`[Unit]
@@ -68,6 +70,7 @@ StartLimitBurst=4
 [Service]
 User=%s
 Environment="COHESION_STATE_ROOT=%s"
+Environment=COHESION_SERVICE_MANAGER=systemd
 Environment=COHESION_LAUNCH_MODE=background
 Environment=COHESION_INSTALL_CHANNEL=systemd
 ExecStart="%s"
@@ -75,8 +78,9 @@ Restart=on-failure
 RestartSec=3
 [Install]
 WantedBy=multi-user.target
-`, o.User, quote(o.StateRoot), quote(o.Executable))
+`, o.User, quote(o.StateRoot), strings.ReplaceAll(quote(o.Executable), "$", "$$"))
 }
+
 func (Native) Apply(c context.Context, a string, o Options) error {
 	switch a {
 	case "install":

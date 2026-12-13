@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 type Native struct{}
@@ -31,6 +32,7 @@ func open(access uint32) (*mgr.Service, error) {
 	}
 	return &mgr.Service{Name: name, Handle: s}, nil
 }
+
 func (Native) Inspect(c context.Context) (Status, error) {
 	s := unknown("scm")
 	v, e := open(windows.SERVICE_QUERY_STATUS | windows.SERVICE_QUERY_CONFIG)
@@ -85,6 +87,7 @@ func (Native) Inspect(c context.Context) (Status, error) {
 	}
 	return s, nil
 }
+
 func (Native) Apply(c context.Context, a string, o Options) error {
 	if a == "install" {
 		m, e := mgr.Connect()
@@ -150,6 +153,7 @@ func (Native) Apply(c context.Context, a string, o Options) error {
 	}
 	return nil
 }
+
 func wait(c context.Context, v *mgr.Service, want svc.State) error {
 	for {
 		st, e := v.Query()
@@ -216,6 +220,7 @@ func (h handler) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc
 		}
 	}
 }
+
 func ServiceMain(args []string, run func(), stop chan struct{}) (bool, error) {
 	if len(args) == 0 || args[0] != serviceArg {
 		return false, nil
@@ -224,10 +229,11 @@ func ServiceMain(args []string, run func(), stop chan struct{}) (bool, error) {
 		return true, errors.New("invalid service state root")
 	}
 	os.Setenv("COHESION_STATE_ROOT", args[1])
-	os.Setenv("COHESION_SCM_UPDATER", "1")
+	os.Setenv("COHESION_SERVICE_MANAGER", "scm")
 	os.Setenv("COHESION_LAUNCH_MODE", "background")
 	return true, svc.Run(name, handler{run, stop})
 }
+
 func Lock(root string) (func(), error) {
 	f, e := os.OpenFile(filepath.Join(root, "cohesion.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil {
@@ -242,7 +248,7 @@ func Lock(root string) (func(), error) {
 
 func QueueRestart(context.Context) error { return ErrExternal }
 
-func ManagedUpdate() bool { return os.Getenv("COHESION_SCM_UPDATER") == "1" }
+func ManagedUpdate() bool { return os.Getenv("COHESION_SERVICE_MANAGER") == "scm" }
 func PrepareUpdate() error {
 	if len(os.Args) < 2 || os.Args[1] != serviceArg {
 		return nil

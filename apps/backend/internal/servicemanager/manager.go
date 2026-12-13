@@ -21,6 +21,7 @@ type Status struct {
 func unknown(manager string) Status {
 	return Status{manager, "unknown", "unknown", "unknown", "unknown", []string{}}
 }
+
 func absent(manager string) Status {
 	return Status{manager, "absent", "stopped", "disabled", "disabled", []string{}}
 }

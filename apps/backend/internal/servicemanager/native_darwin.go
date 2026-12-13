@@ -17,6 +17,7 @@ const header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Managed by cohe
 func launch(c context.Context, args ...string) (string, error) {
 	return command(c, "/bin/launchctl", args...)
 }
+
 func renderPlist(o Options) string {
 	return fmt.Sprintf(header+`<plist version="1.0"><dict>
 <key>Label</key><string>%s</string>
@@ -24,6 +25,7 @@ func renderPlist(o Options) string {
 <key>ProgramArguments</key><array><string>%s</string></array>
 <key>EnvironmentVariables</key><dict>
 <key>COHESION_STATE_ROOT</key><string>%s</string>
+<key>COHESION_SERVICE_MANAGER</key><string>launchd</string>
 <key>COHESION_LAUNCH_MODE</key><string>background</string>
 </dict>
 <key>Disabled</key><true/>
@@ -33,6 +35,7 @@ func renderPlist(o Options) string {
 </dict></plist>
 `, label, html.EscapeString(o.User), html.EscapeString(o.Executable), html.EscapeString(o.StateRoot))
 }
+
 func (Native) Inspect(c context.Context) (Status, error) {
 	s := unknown("launchd")
 	b, e := os.ReadFile(plist)
@@ -60,11 +63,12 @@ func (Native) Inspect(c context.Context) (Status, error) {
 		return s, e
 	}
 	s.Runtime = "stopped"
-	if strings.Contains(out, "state = running") {
+	if e == nil && strings.Contains(out, "state = running") {
 		s.Runtime = "running"
 	}
 	return s, nil
 }
+
 func (Native) Apply(c context.Context, a string, o Options) error {
 	switch a {
 	case "install":

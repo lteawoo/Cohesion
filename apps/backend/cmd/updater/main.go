@@ -12,11 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"taeu.kr/cohesion/internal/servicemanager"
 	"time"
 
 	"github.com/rs/zerolog"
 	"taeu.kr/cohesion/internal/platform/logging"
+	"taeu.kr/cohesion/internal/servicemanager"
 	"taeu.kr/cohesion/internal/system"
 )
 

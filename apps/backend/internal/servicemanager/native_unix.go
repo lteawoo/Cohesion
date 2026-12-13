@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"os/user"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 type Native struct{}
@@ -27,6 +28,7 @@ func command(ctx context.Context, exe string, args ...string) (string, error) {
 	}
 	return string(out), nil
 }
+
 func installFile(path, body string, o Options) error {
 	u, err := user.Lookup(o.User)
 	if err != nil || u.Uid == "0" || strings.ContainsAny(o.User, " \t%/=\"") {
@@ -84,6 +86,7 @@ func installFile(path, body string, o Options) error {
 	}
 	return os.Link(f.Name(), path)
 }
+
 func Lock(root string) (func(), error) {
 	f, err := os.Open(root)
 	if err != nil {
@@ -95,6 +98,7 @@ func Lock(root string) (func(), error) {
 	}
 	return func() { f.Close() }, nil
 }
+
 func ServiceMain(args []string, run func(), stop chan struct{}) (bool, error) { return false, nil }
 
 func Ready() {}

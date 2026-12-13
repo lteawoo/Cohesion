@@ -4,9 +4,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"testing"
+
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/auth"
-	"testing"
 )
 
 func TestServiceAccess(t *testing.T) {

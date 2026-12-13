@@ -30,6 +30,7 @@ func TestGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestSingleInstance(t *testing.T) {
 	root := t.TempDir()
 	release, err := Lock(root)

@@ -7,9 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
+
 	"taeu.kr/cohesion/internal/config"
 	sm "taeu.kr/cohesion/internal/servicemanager"
-	"time"
 )
 
 func serviceCommand(args []string) error {
@@ -44,8 +45,20 @@ func serviceCommand(args []string) error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(s)
 }
+
 func runLocked() {
 	if goEnv == "production" {
+		manager := os.Getenv("COHESION_SERVICE_MANAGER")
+		if manager != "" {
+			root := os.Getenv(config.ProductionStateRootEnv)
+			if info, e := os.Stat(root); e != nil || !info.IsDir() {
+				fmt.Fprintln(os.Stderr, "registered state directory unavailable")
+				if manager == "launchd" {
+					return
+				}
+				os.Exit(1)
+			}
+		}
 		root, err := config.EnsureProductionHomeDir()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -57,9 +70,18 @@ func runLocked() {
 			os.Exit(1)
 		}
 		defer release()
+		if manager == "launchd" {
+			cleanup, e := sm.TrackLaunch(root, time.Now())
+			if e != nil {
+				fmt.Fprintln(os.Stderr, e)
+				return
+			}
+			defer cleanup()
+		}
 	}
 	runServer()
 }
+
 func dispatchService() error {
 	if len(os.Args) > 1 && os.Args[1] == "service" {
 		return serviceCommand(os.Args[2:])
