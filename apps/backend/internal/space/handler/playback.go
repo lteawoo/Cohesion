@@ -124,7 +124,7 @@ func inputArgs() []string {
 // The revision must survive metadata cache eviction during a long viewing session.
 func mediaRevision(file *os.File, info os.FileInfo) string {
 	digest := sha256.New()
-	fmt.Fprintf(digest, "%s\x00%d/%d", file.Name(), info.Size(), info.ModTime().UnixNano())
+	fmt.Fprintf(digest, "hls-v2\x00%s\x00%d/%d", file.Name(), info.Size(), info.ModTime().UnixNano())
 	for _, offset := range []int64{0, max(0, info.Size()-4096)} {
 		io.Copy(digest, io.NewSectionReader(file, offset, 4096))
 	}
@@ -249,6 +249,12 @@ func (s *playbackService) inspect(ctx context.Context, file *os.File, info os.Fi
 	return p, nil
 }
 
+// Round a cut forward to the next AAC packet on the shared 48 kHz timeline.
+func aacPadding(t float64) int64 {
+	const frame = 1024
+	return (frame - int64(math.Round(t*48000))%frame) % frame
+}
+
 func (s *playbackService) segment(ctx context.Context, file *os.File, p playbackInfo, quality, index int, start, duration float64) ([]byte, error) {
 	key := fmt.Sprintf("%s/%d/%d", p.Revision, quality, index)
 	for _, part := range s.parts {
@@ -261,8 +267,14 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 	}
 	args := []string{"-v", "error", "-nostdin", "-threads", "2", "-ss", mediaTime(start)}
 	args = append(args, inputArgs()...)
-	args = append(args, "-t", mediaTime(duration), "-sn", "-dn")
 	copySource := quality == sourceQuality
+	limit := duration
+	if !copySource {
+		// Read through the end of the last AAC packet instead of padding it
+		// with silence. Video still ends at the playlist cut.
+		limit += float64(aacPadding(start+duration)) / 48000
+	}
+	args = append(args, "-t", mediaTime(limit), "-sn", "-dn")
 	if p.Kind == "video" {
 		args = append(args, "-map", "0:V:0", "-map", "0:a:0?")
 		if copySource {
@@ -271,7 +283,10 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 			// Use the short edge as the quality label for portrait and landscape alike.
 			scale := fmt.Sprintf("scale=w='if(lt(iw,ih),%d,-2)':h='if(lt(iw,ih),-2,%d)',setsar=1", quality-quality%2, quality-quality%2)
 			bitrate := min(12000, max(750, quality*quality/270))
-			args = append(args, "-vf", scale, "-c:v", s.encoder, "-pix_fmt", "yuv420p", "-threads", "2", "-b:v", fmt.Sprintf("%dk", bitrate), "-maxrate", fmt.Sprintf("%dk", bitrate), "-bufsize", fmt.Sprintf("%dk", 2*bitrate))
+			// Independent encodes must not reorder frames across the seek boundary.
+			args = append(args, "-vf", "trim=end="+mediaTime(duration)+","+scale, "-c:v", s.encoder,
+				"-bf", "0", "-fps_mode:v", "passthrough", "-enc_time_base:v", "1:90000",
+				"-pix_fmt", "yuv420p", "-threads", "2", "-b:v", fmt.Sprintf("%dk", bitrate), "-maxrate", fmt.Sprintf("%dk", bitrate), "-bufsize", fmt.Sprintf("%dk", 2*bitrate))
 		}
 	} else {
 		args = append(args, "-map", "0:a:0", "-vn")
@@ -279,7 +294,11 @@ func (s *playbackService) segment(ctx context.Context, file *os.File, p playback
 	if copySource && p.Compatible == "remux" {
 		args = append(args, "-c:a", "copy")
 	} else {
-		args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k")
+		// AAC packets span 1024 samples. Keep the global packet grid even on
+		// random seeks and discard each encoder's single priming packet.
+		filter := fmt.Sprintf("aresample=48000:first_pts=0,atrim=start_sample=%d:end_sample=%d",
+			aacPadding(start), int64(math.Round(limit*48000)))
+		args = append(args, "-af", filter, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k", "-bsf:a", "noise=drop=not(n)")
 	}
 	args = append(args, "-output_ts_offset", mediaTime(start), "-muxdelay", "0", "-f", "mpegts", "pipe:1")
 	data, err := mediaCommand(ctx, "ffmpeg", file, segmentLimit, args...)
