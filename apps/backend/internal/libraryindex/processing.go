@@ -13,13 +13,14 @@ type ProcessingSpace struct {
 	Failed    int    `json:"failed"`
 	Retryable int    `json:"retryable"`
 	Scanning  bool   `json:"scanning"`
+	Paused    bool   `json:"paused"`
 	Offline   bool   `json:"offline"`
 }
 
 const processingCounts = `SELECT s.id,s.space_name,s.space_path,COALESCE(l.offline,0),
  COUNT(*) FILTER(WHERE t.state='queued'),COUNT(*) FILTER(WHERE t.state='running'),
- COUNT(*) FILTER(WHERE t.state='failed' OR t.retry_reason IS NOT NULL),COUNT(*) FILTER(WHERE t.state='failed')
- FROM space s LEFT JOIN library_space_state l ON l.space_id=s.id
+ COUNT(*) FILTER(WHERE t.state='failed' OR t.retry_reason IS NOT NULL),COUNT(*) FILTER(WHERE t.state='failed'),COALESCE(c.paused,0)
+ FROM space s LEFT JOIN library_policy c ON c.space_id=s.id LEFT JOIN library_space_state l ON l.space_id=s.id
  LEFT JOIN library_thumbnails t ON t.space_id=s.id AND t.state IN ('queued','running','failed')
  GROUP BY s.id ORDER BY s.id`
 
@@ -37,7 +38,7 @@ func (s *Service) ProcessingSpaces(ctx context.Context, protected func(string) (
 	var candidates []candidate
 	for rows.Next() {
 		var v candidate
-		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.root, &v.Offline, &v.Pending, &v.Running, &v.Failed, &v.Retryable); err != nil {
+		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.root, &v.Offline, &v.Pending, &v.Running, &v.Failed, &v.Retryable, &v.Paused); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -51,7 +51,7 @@ func (s *Service) RefreshThumbnailTools(ctx context.Context, signature string) e
 		return err
 	}
 	if changed {
-		signal(s.work)
+		s.wakeWorkers()
 	}
 	return nil
 }

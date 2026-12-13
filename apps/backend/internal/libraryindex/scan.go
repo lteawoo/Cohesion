@@ -75,6 +75,9 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 	}
 	delete(pending, 0)
 	if all {
+		if _, err = s.db.ExecContext(ctx, "DELETE FROM library_scan_history WHERE finished<?", historyCutoff()); err != nil {
+			return err
+		}
 		for id := range roots {
 			pending[id] = map[string]bool{".": true}
 		}
@@ -114,7 +117,16 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 			s.finishScan(id, generation)
 			continue
 		}
-		err = s.scanSpace(ctx, id, dir, paths)
+		policy, loadErr := s.policy(ctx, id)
+		if loadErr != nil {
+			return loadErr
+		}
+		if policy.Paused {
+			delete(pending, id)
+			s.finishScan(id, generation)
+			continue
+		}
+		err = s.scanSpace(ctx, id, dir, paths, policy)
 		s.mu.Lock()
 		s.rootChanged[id] = errors.Is(err, errRootChanged)
 		s.mu.Unlock()
@@ -153,7 +165,7 @@ type entry struct {
 	version      string
 }
 
-func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool) (scanErr error) {
+func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map[string]bool, policy Policy) (scanErr error) {
 	activity := s.startScan(id, paths)
 	s.mu.Lock()
 	watch := s.watcher
@@ -211,6 +223,9 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		if err = s.readEntries(ctx, id, rel, old); err != nil {
 			return err
 		}
+		if !policy.Enabled || policy.excludes(rel, true) {
+			continue
+		}
 		scope, err := protocolfs.Resolve(dir, rel)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
@@ -218,9 +233,9 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			}
 			return err
 		}
-		err = s.walk(ctx, scope.Dir, scope.Name, rel, dir, watch, func(p string, info os.FileInfo) {
+		err = s.walk(ctx, scope.Dir, scope.Name, rel, dir, watch, policy, func(p string, info os.FileInfo) {
 			e := entry{dir: info.IsDir(), size: info.Size(), modified: info.ModTime()}
-			if info.Mode().IsRegular() && CanThumbnail(p) {
+			if policy.Thumbnails && info.Mode().IsRegular() && CanThumbnail(p) {
 				e.version = fileVersion(info)
 			}
 			fresh[p] = e
@@ -249,9 +264,19 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	if _, err = tx.ExecContext(ctx, "UPDATE library_space_state SET offline=0 WHERE space_id=? AND offline=1", id); err != nil {
 		return err
 	}
+	var version int64
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT version FROM library_policy WHERE space_id=?),0)", id).Scan(&version); err != nil {
+		return err
+	}
+	if version != policy.Version {
+		// Discard the walk if its rules changed before the write reservation.
+		s.Notify(id)
+		return nil
+	}
 	changed := 0
 	removedDirectory := false
 	now := time.Now()
+	summary := scanSummary{Finished: now.UnixMilli(), Scope: activity.Scope, Full: paths["."], Discovered: len(fresh), Changes: []scanChange{}}
 	for p, v := range fresh {
 		prev, exists := old[p]
 		delete(old, p)
@@ -269,6 +294,11 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 			continue
 		}
 		changed++
+		if exists {
+			summary.change("modified", p)
+		} else {
+			summary.change("added", p)
+		}
 		parent := path.Dir(p)
 		if parent == "." {
 			parent = ""
@@ -301,11 +331,16 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 	}
 	for p, previous := range old {
 		changed++
-		if previous.dir {
-			removedDirectory = true
+		if policy.excludes(p, previous.dir) {
+			summary.change("excluded", p)
 		} else {
-			if err = forgetRecentFile(ctx, tx, id, p); err != nil {
-				return err
+			summary.change("removed", p)
+			if previous.dir {
+				removedDirectory = true
+			} else {
+				if err = forgetRecentFile(ctx, tx, id, p); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM file_search_index WHERE space_id=? AND path=?", id, p); err != nil {
@@ -321,6 +356,9 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 	}
 	if changed > 0 {
+		if err = summary.save(ctx, tx, id); err != nil {
+			return err
+		}
 		if err = saveScan(ctx, tx, activity, changed, 0); err != nil {
 			return err
 		}
@@ -341,7 +379,7 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		watch.retire = true
 		s.Notify(0)
 	}
-	signal(s.work)
+	s.wakeWorkers()
 	return s.reconcileFavorites(ctx, id, dir)
 }
 
@@ -371,7 +409,7 @@ func (s *Service) readEntries(ctx context.Context, id int64, rel string, entries
 
 // Walk through pinned directories so a rename or symlink substitution cannot
 // redirect a subtree scan. ReadDir's bounded batches also cap directory buffers.
-func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *catalogWatcher, visit func(string, os.FileInfo)) error {
+func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base string, watch *catalogWatcher, policy Policy, visit func(string, os.FileInfo)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -383,6 +421,9 @@ func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base str
 		return err
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
+		return nil
+	}
+	if policy.excludes(rel, info.IsDir()) {
 		return nil
 	}
 	if rel != "." {
@@ -423,7 +464,7 @@ func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base str
 			if strings.HasPrefix(n, ".") {
 				continue
 			}
-			if err := s.walk(ctx, child, n, path.Join(rel, n), base, watch, visit); err != nil {
+			if err := s.walk(ctx, child, n, path.Join(rel, n), base, watch, policy, visit); err != nil {
 				return err
 			}
 		}

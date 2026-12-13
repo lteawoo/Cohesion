@@ -48,6 +48,13 @@ func (s *Service) Thumbnail(ctx context.Context, id int64, p string, info os.Fil
 	var jpeg []byte
 	err := s.db.QueryRowContext(ctx, "SELECT state,jpeg FROM library_thumbnails WHERE space_id=? AND path=? AND version=?", id, p, fileVersion(info)).Scan(&state, &jpeg)
 	if errors.Is(err, sql.ErrNoRows) {
+		policy, e := s.policy(ctx, id)
+		if e != nil {
+			return nil, "", e
+		}
+		if !policy.Thumbnails || policy.excludes(p, false) {
+			return nil, "unsupported", nil
+		}
 		// Discovery runs on adds, filesystem notifications and periodic reconciliation.
 		return nil, "pending", nil
 	}
@@ -64,7 +71,7 @@ const requeueFailed = `UPDATE library_thumbnails SET state='queued',retry_reason
 func (s *Service) Retry(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, requeueFailed+" AND space_id=?", time.Now().UnixMilli(), id)
 	if err == nil {
-		signal(s.work)
+		s.wakeWorkers()
 	}
 	return err
 }
@@ -75,24 +82,46 @@ type job struct {
 	attempts      int
 }
 
-func (s *Service) next(ctx context.Context) (job, error) {
+// Broadcast to all eligible slots, including workers sleeping on a delayed retry.
+func (s *Service) wakeWorkers() {
+	s.mu.Lock()
+	close(s.work)
+	s.work = make(chan struct{})
+	s.mu.Unlock()
+}
+func (s *Service) wakeChannel() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.work
+}
+func (s *Service) next(ctx context.Context) (job, error) { return s.nextSlot(ctx, 0) }
+
+// Sort only the next eligible row from each space, not the full queue.
+func (s *Service) nextSlot(ctx context.Context, slot int) (job, error) {
 	var j job
 	now := time.Now().UnixMilli()
 	err := s.db.QueryRowContext(ctx, `UPDATE library_thumbnails SET state='running',updated=?
- WHERE rowid=(SELECT t.rowid FROM library_thumbnails t JOIN library_space_state s ON s.space_id=t.space_id
- WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' AND t.next_attempt<=? ORDER BY t.priority DESC,t.next_attempt,t.updated,t.rowid LIMIT 1)
- RETURNING space_id,path,version,attempts`, now, now).Scan(&j.id, &j.name, &j.version, &j.attempts)
+ WHERE ? < (SELECT slots FROM library_workers WHERE id=1) AND rowid=(
+ SELECT t.rowid FROM library_space_state s
+ LEFT JOIN library_policy p ON p.space_id=s.space_id
+ CROSS JOIN library_thumbnails t ON t.rowid=(
+   SELECT q.rowid FROM library_thumbnails q WHERE q.space_id=s.space_id AND q.state='queued' AND q.next_attempt<=?
+   ORDER BY q.priority DESC,q.next_attempt,q.updated,q.rowid LIMIT 1)
+ WHERE s.offline=0 AND s.root_id!='' AND COALESCE(p.paused,0)=0
+ ORDER BY COALESCE(p.priority,0) DESC,t.priority DESC,t.next_attempt,t.updated,t.rowid LIMIT 1)
+ RETURNING space_id,path,version,attempts`, now, slot, now).Scan(&j.id, &j.name, &j.version, &j.attempts)
 	return j, err
 }
 
-func (s *Service) worker(ctx context.Context) {
+func (s *Service) worker(ctx context.Context, slot int) {
 	if s.render == nil {
 		return
 	}
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		j, err := s.next(ctx)
+		wake := s.wakeChannel()
+		j, err := s.nextSlot(ctx, slot)
 		if err == nil {
 			err = s.process(ctx, j)
 			if err != nil {
@@ -108,7 +137,7 @@ func (s *Service) worker(ctx context.Context) {
 			continue
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			err = s.waitForWork(ctx)
+			err = s.waitForSlot(ctx, slot, wake)
 			if err == nil {
 				continue
 			}
@@ -120,7 +149,7 @@ func (s *Service) worker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case <-s.work:
+		case <-wake:
 		}
 	}
 }
@@ -128,10 +157,13 @@ func (s *Service) worker(ctx context.Context) {
 // A completely idle queue sleeps until a scan. A persisted retry supplies its
 // own wake-up time even when the filesystem has no further changes.
 func (s *Service) waitForWork(ctx context.Context) error {
+	return s.waitForSlot(ctx, 0, s.wakeChannel())
+}
+func (s *Service) waitForSlot(ctx context.Context, slot int, changed <-chan struct{}) error {
 	var due sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, `SELECT MIN(t.next_attempt) FROM library_thumbnails t
  JOIN library_space_state s ON s.space_id=t.space_id
- WHERE t.state='queued' AND s.offline=0 AND s.root_id!=''`).Scan(&due); err != nil {
+ LEFT JOIN library_policy p ON p.space_id=t.space_id WHERE t.state='queued' AND s.offline=0 AND s.root_id!='' AND COALESCE(p.paused,0)=0 AND ?<(SELECT slots FROM library_workers WHERE id=1)`, slot).Scan(&due); err != nil {
 		return err
 	}
 	var wake <-chan time.Time
@@ -143,7 +175,7 @@ func (s *Service) waitForWork(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-s.work:
+	case <-changed:
 		return nil
 	case <-wake:
 		return nil

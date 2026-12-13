@@ -57,8 +57,13 @@ func (h *Handler) handleLibraryProcessing(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to read processing status", Err: err}
 	}
+	slots, err := h.libraryIndex.Workers(r.Context())
+	if err != nil {
+		return &web.Error{Code: 503, Message: "Worker settings unavailable"}
+	}
 	return writeJSON(w, http.StatusOK, struct {
+		Slots           int                            `json:"slots"`
 		FFmpegAvailable bool                           `json:"ffmpegAvailable"`
 		Spaces          []libraryindex.ProcessingSpace `json:"spaces"`
-	}{ThumbnailToolSignature() != "", spaces})
+	}{slots, ThumbnailToolSignature() != "", spaces})
 }
