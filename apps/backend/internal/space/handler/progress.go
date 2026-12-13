@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/rs/zerolog/log"
+
 	"taeu.kr/cohesion/internal/account"
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/libraryindex"
@@ -74,6 +76,16 @@ func (h *Handler) handleQueryProgress(w http.ResponseWriter, r *http.Request) *w
 	for _, p := range records {
 		byFile[p.ProgressFile] = append(byFile[p.ProgressFile], p)
 	}
+	// Viewer requests contain one file. Keep the response opaque and never
+	// log paths, raw filesystem errors or file identifiers.
+	unavailable := func(id int64, reason string) {
+		if req.Viewer && r.Context().Err() == nil {
+			log.Warn().Int64("space_id", id).Str("reason", reason).Msg("viewer progress unavailable")
+		}
+	}
+	if req.Viewer && len(files) == 0 {
+		unavailable(req.Files[0].SpaceID, "space_or_path_unavailable")
+	}
 	online := make(map[int64]bool)
 	result := struct {
 		Items    []libraryindex.FileProgress `json:"items"`
@@ -89,10 +101,16 @@ func (h *Handler) handleQueryProgress(w http.ResponseWriter, r *http.Request) *w
 			online[file.SpaceID] = h.libraryIndex.FavoriteRootAvailable(r.Context(), file.SpaceID, root) == nil
 		}
 		if !online[file.SpaceID] {
+			unavailable(file.SpaceID, "root_unavailable")
 			continue
 		}
 		source, err := libraryindex.InspectProgressSource(root, file.Path)
-		if err != nil || !file.Matches(source) {
+		if err != nil {
+			unavailable(file.SpaceID, "source_unavailable")
+			continue
+		}
+		if !file.Matches(source) {
+			unavailable(file.SpaceID, "metadata_mismatch")
 			continue
 		}
 		if req.Viewer {

@@ -59,6 +59,9 @@ func TestFilePreviewPlayback(t *testing.T) {
 				t.Fatalf("preview: HEAD %d (%d bytes), GET %d (%d bytes)", head.Code, head.Body.Len(), get.Code, get.Body.Len())
 			}
 			header := head.Header()
+			if tc.kind == "video" && header.Get("X-Cohesion-Revision") == "" {
+				t.Fatal("missing video revision")
+			}
 			if header.Get("X-Cohesion-Preview-Kind") != tc.kind || header.Get("Content-Type") != tc.mediaType ||
 				header.Get("Content-Length") != fmt.Sprint(len(tc.data)) || header.Get("Accept-Ranges") != "bytes" ||
 				header.Get("Cache-Control") != "private, no-store" || header.Get("X-Content-Type-Options") != "nosniff" ||

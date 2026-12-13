@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"taeu.kr/cohesion/internal/audit"
+	"taeu.kr/cohesion/internal/libraryindex"
 	"taeu.kr/cohesion/internal/platform/web"
 )
 
@@ -134,6 +135,11 @@ func (h *Handler) handleFilePreview(w http.ResponseWriter, r *http.Request, spac
 	}
 	if kind == "pdf" {
 		w.Header().Set("X-Cohesion-Revision", revision)
+	}
+	if kind == "video" && r.Method == http.MethodHead {
+		if source, err := libraryindex.OpenFileProgressSource(file, info); err == nil {
+			w.Header().Set("X-Cohesion-Revision", source.Revision())
+		}
 	}
 	if kind == "text" {
 		length, err := content.Seek(0, io.SeekEnd)

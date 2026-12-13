@@ -149,6 +149,61 @@ it('only fetches newly visible rows when scrolling, preserving retained progress
   await act(async () => {});
 });
 
+it('saves and restores 12 seconds when the first viewer query fails temporarily', async () => {
+  let saved: ProgressFile & ReturnType<typeof at> | undefined;
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockImplementation(async (_: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        expect(payload(init).revision).toBe('source-r1');
+        saved = payload(init);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ revision: 'source-r1', items: saved ? [saved] : [] });
+    });
+  const open = () => renderHook(() => useViewerProgress(3, file, true), { wrapper: auth });
+  const first = open();
+  await act(async () => {});
+  await act(async () => {
+    first.result.current.save('video', 12, 60);
+    first.unmount();
+  });
+  const reopened = open();
+  await act(async () => {});
+  expect(reopened.result.current.initial).toEqual(at(12));
+});
+
+it('resumes only the same account and preview revision when the viewer query returns no revision', async () => {
+  fetcher.mockImplementation(async () => Response.json({ items: [] }));
+  const open = async (revision?: string) => {
+    const view = renderHook(() => useViewerProgress(3, file, true, revision), { wrapper: auth });
+    await act(async () => {});
+    return view;
+  };
+  const first = await open('original');
+  first.result.current.save('video', 12, 60);
+  first.unmount();
+  expect((await open('replacement')).result.current.initial).toBeNull();
+  expect((await open()).result.current.initial).toBeNull();
+  account = 13;
+  expect((await open('original')).result.current.initial).toBeNull();
+  account = 12;
+  const resumed = await open('original');
+  expect(resumed.result.current.initial).toEqual(at(12));
+  resumed.result.current.save('video', 0, 60);
+  resumed.unmount();
+  expect((await open('original')).result.current.initial).toBeNull();
+  expect(calls().some(([, init]) => init?.method === 'PUT')).toBe(false);
+});
+
+it('does not retry a denied viewer query or write without a revision', async () => {
+  fetcher.mockResolvedValue(new Response(null, { status: 403 }));
+  const view = renderHook(() => useViewerProgress(3, file, true), { wrapper: auth });
+  await act(async () => {});
+  expect(view.result.current.ready).toBe(true);
+  await act(async () => view.result.current.save('video', 12, 60));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('binds each open to its own revision and never writes when identity is unavailable', async () => {
   let serverRevision: string | undefined;
   fetcher.mockImplementation(async (_: RequestInfo | URL, init?: RequestInit) =>
