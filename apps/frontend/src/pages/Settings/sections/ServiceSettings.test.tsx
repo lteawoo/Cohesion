@@ -1,0 +1,29 @@
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { requestService } from '@/api/service';
+import ServiceSettings from './ServiceSettings';
+
+vi.mock('@/api/service', () => ({ requestService: vi.fn() }));
+vi.mock('@/api/config', () => ({ waitForReconnect: vi.fn() }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+it('retries a failed status request and shows only supported actions', async () => {
+  const user = userEvent.setup();
+  const status = {
+    manager: 'systemd', runtime: 'running', registration: 'registered',
+    autoStart: 'disabled', recovery: 'on-failure', capabilities: ['autostart'],
+  };
+  vi.mocked(requestService).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(status).mockResolvedValueOnce({ ...status, autoStart: 'boot' });
+  const screen = render(<ServiceSettings writable />);
+  await screen.findByText('serviceSettings.failed');
+  await user.click(screen.getByText('serviceSettings.refresh'));
+  const toggle = await screen.findByRole('switch');
+  expect(screen.queryByText('serviceSettings.restart')).toBeNull();
+  toggle.focus();
+  await user.keyboard(' ');
+  await screen.findByText('serviceSettings.saved');
+  expect(requestService).toHaveBeenLastCalledWith('autostart', true);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+});

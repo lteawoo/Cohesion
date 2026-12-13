@@ -10,6 +10,7 @@ import {
 } from '@/api/config';
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import ServiceSettings from './ServiceSettings';
 import SettingGroup from '../components/SettingGroup';
 import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
@@ -451,6 +452,8 @@ const ServerSettings = () => {
           )}
         </div>
       </div>
+
+      {user?.role === 'admin' && <ServiceSettings writable={canWriteServerSettings} />}
 
       <SettingGroup title={t('serverSettings.auditCard')}>
         <SettingRow

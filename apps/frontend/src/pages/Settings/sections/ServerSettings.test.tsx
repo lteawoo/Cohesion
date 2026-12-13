@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ServerSettings from './ServerSettings';
 
+vi.mock('@/api/service', () => ({ requestService: vi.fn() }));
 const mockUseAuth = vi.fn();
 
 const h = vi.hoisted(() => {
