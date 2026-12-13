@@ -1,3 +1,4 @@
+import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
 import { ReloadOutlined } from '@ant-design/icons';
 import { App, Button, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -35,6 +36,7 @@ const SpaceSettings = () => {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
   const { user } = useAuth();
+  const [indexTarget, setIndexTarget] = useState<IndexTarget>();
   const [usageLoading, setUsageLoading] = useState(false);
   const [spaceUsages, setSpaceUsages] = useState<SpaceUsageItem[]>([]);
   const [nameDrafts, setNameDrafts] = useState<Record<number, string>>({});
@@ -429,6 +431,7 @@ const SpaceSettings = () => {
     <div className="settings-section" lang={i18n?.resolvedLanguage}>
       <SettingSectionHeader title={t('spaceSettings.sectionTitle')} subtitle={t('spaceSettings.sectionSubtitle')} />
 
+      {indexTarget && <IndexDialog target={indexTarget} onClose={() => setIndexTarget(undefined)} />}
       <SettingGroup
         title={t('spaceSettings.usageTitle')}
         action={(
@@ -442,6 +445,8 @@ const SpaceSettings = () => {
             <article key={item.spaceId} className="space-settings-usage-item" aria-labelledby={`space-usage-${item.spaceId}`}>
               <h3 id={`space-usage-${item.spaceId}`}>{item.spaceName}</h3>
               <SpaceCapacity item={item} />
+              {user?.role === 'admin' && !item.unavailable && <Button size="small"
+                onClick={() => setIndexTarget({ id: item.spaceId, name: item.spaceName, settings: true })}>{t('indexing.settings')}</Button>}
               {canWriteSpaceSettings && (
                 <details className="space-settings-editor">
                   <summary>{t('spaceSettings.editSpace')}</summary>

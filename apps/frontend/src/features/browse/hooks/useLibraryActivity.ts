@@ -23,7 +23,7 @@ export interface LibraryJob {
 }
 
 export interface LibraryActivity {
-  spaces: { spaceId: number; spaceName: string; revision: number; previewRevision: number; offline: boolean; connection?: Connection }[];
+  spaces: { spaceId: number; spaceName: string; revision: number; previewRevision: number; offline: boolean; connection?: Connection; unresolved?: number; paused?: boolean }[];
   active: LibraryJob[];
   recent: LibraryJob[];
 }

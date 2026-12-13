@@ -9,9 +9,10 @@ import type { LibraryJob } from '../../hooks/useLibraryActivity';
 
 const failureCodes = new Set(['toolMissing', 'toolIncompatible', 'unsupported', 'tooLarge', 'readDenied', 'timeout', 'decodeFailed']);
 
-export default function LibraryJobRow({ job, onDismiss, offerRetry }: {
+export default function LibraryJobRow({ job, onDismiss, offerRetry, resolved }: {
   job: LibraryJob;
   onDismiss?: () => void;
+  resolved?: boolean;
   offerRetry?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -42,7 +43,7 @@ export default function LibraryJobRow({ job, onDismiss, offerRetry }: {
     <div className="explorer-worker-heading">
       {scanning ? <FileSearchOutlined /> : <PictureOutlined />}
       <strong>{t(scanning ? 'fileOperations.jobScan' : 'fileOperations.jobThumbnail')}</strong>
-      <span className="explorer-worker-status">{t(`fileOperations.workerStatus.${job.status}`)}</span>
+      <span className="explorer-worker-status">{resolved ? t('indexing.resolved') : t(`fileOperations.workerStatus.${job.status}`)}</span>
       {onDismiss && <Button size="small" type="text" icon={<CloseOutlined />}
         aria-label={t('fileOperations.dismissTask')} title={t('fileOperations.dismissTask')} onClick={onDismiss} />}
     </div>

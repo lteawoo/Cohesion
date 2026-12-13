@@ -1,0 +1,27 @@
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { App } from 'antd';
+import { expect, it, vi } from 'vitest';
+import { apiFetch } from '@/api/client';
+import { IndexDialog } from './IndexDialog';
+
+vi.mock('@/features/auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'admin', permissions: ['server.config.write'] } }) }));
+vi.mock('@/api/client', () => ({ apiFetch: vi.fn() }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ko' } }) }));
+
+const policy = { enabled: true, thumbnails: true, priority: 0, version: 2, folders: ['private'], extensions: [], paused: false };
+const detail = { policy, files: 1, folders: 0, ready: 0, checked: 0, history: [], checking: false };
+it('stages exclusions until save and keeps the draft if another admin has updated the rules', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(new Response(null, { status: 409 }));
+  const close = vi.fn();
+  const user = userEvent.setup();
+  const view = render(<App><IndexDialog target={{ id: 1, name: 'mini', folder: 'media/tmp' }} onClose={close} /></App>);
+  expect(await view.findByText('media/tmp')).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+  await user.click(view.getByRole('switch', { name: 'indexing.paused' }));
+  await user.click(view.getByRole('button', { name: 'indexing.save' }));
+  expect(await view.findByText('indexing.stale')).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  const saved = JSON.parse(String(vi.mocked(apiFetch).mock.calls[1][1]?.body));
+  expect(saved).toEqual({ ...policy, folders: ['private', 'media/tmp'], paused: true });
+});

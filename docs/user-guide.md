@@ -135,13 +135,19 @@ Pages and album covers retain their proportions in the grid. Files without a sup
 
 Open **Tasks** at the bottom right of the explorer, including on the home or search screen. The panel shows what the workers are doing across the spaces you can read. Each row shows the current file or folder. When a batch finishes, its result stays in recent activity for up to one hour. Open a partial or failed result to see up to five affected paths. Checks that find no changes leave no entry. Other members can see the shared processing triggered by your upload. Your personal transfer entries stay in your browser tab. On a phone, the panel opens from the bottom. **Download started** means the browser has taken over the download. Check your browser’s downloads for its final status.
 
-For a thumbnail batch, the progress bar shows how many files have finished out of the total. While indexing, the worker shows an animated bar and the number of entries found. When processing ends, a red dot indicates a failure in your visible recent results. A green dot indicates a recent success. The icon returns to neutral when the history is empty. Dismiss one finished result or clear the finished entries for your account in this browser. Other members retain their view.
+**My transfers** shows browser transfers. **Server jobs** shows the number of entries found during indexing and the number of thumbnails processed out of the batch total. The task summary can show progress and issues that need attention at the same time. A previous scan failure appears as **Resolved** once the space is online again. Clearing recent results only changes your view in this browser. Unresolved issues remain visible.
 
 ### Manage file processing
 
 Sign in as an administrator and open **Settings → File processing**. Check whether the server detects FFmpeg, then select a space to see which thumbnails still need attention. Each failed file shows its relative path and the reason processing stopped.
 
 After correcting the cause, retry the failed thumbnails for that space. An unresolved file stays on the list while the worker retries it and disappears when its thumbnail is ready or the source is removed. Clearing a result in **Tasks** only dismisses it in your browser. The settings page keeps showing the server’s current state even after the recent activity has expired.
+
+Choose **Manage index** beside a local space to check the last scan, indexed files and folders, and generated thumbnails. Expand a scan to see additions, modifications, removals and exclusions. Administrators can see the latest 50 scans with changes per space within 30 days, with up to 100 relative paths per scan. **Rescan** checks the entire space for changes.
+
+Under **Index settings**, pause processing to keep existing search results while stopping new scans and thumbnail jobs. Current processing can finish. The pause persists across server restarts. Resuming checks the entire space. Thumbnail priority applies across spaces. The server processes one thumbnail at a time by default. Raising **Concurrent thumbnails** to two, three or four may increase CPU and memory use.
+
+To exclude a folder, right-click it in the explorer and select **Exclude from index…**. You can also open **Index settings** under **Settings → Spaces**. Enter a space-relative folder such as `Movies/temp` or an extension such as `.tmp`, press Enter and save. Folder rules include subfolders. Excluded files leave search and recently added lists after the next scan. Their cached thumbnails are removed. Files, permissions, favorites and reading or playback progress are preserved. Remove a rule and save to include those files again. Exclusions do not restrict access.
 
 ### Manage external tools
 
