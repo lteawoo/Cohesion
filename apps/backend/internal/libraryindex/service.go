@@ -24,6 +24,7 @@ const searchFreshnessWait = 2 * time.Second
 type Renderer func(context.Context, *os.File) ([]byte, error)
 type Service struct {
 	// scanActivity is guarded by mu and exists only while a walk is in progress.
+	rootChanged  map[int64]bool
 	scanActivity map[int64]ActivityItem
 
 	db       *sql.DB
@@ -51,7 +52,7 @@ type Service struct {
 func New(db *sql.DB, render Renderer, exclude ...func(string) (bool, error)) (*Service, error) {
 	s := &Service{
 		db: db, search: spacestore.NewSearchIndexStore(db), render: render,
-		pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
+		rootChanged: make(map[int64]bool), pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
 		requested: make(map[int64]uint64), settled: make(map[int64]uint64), advanced: make(chan struct{}),
 		changed: make(chan struct{}, 1), work: make(chan struct{}, 1),
 	}
@@ -348,7 +349,7 @@ func (s *Service) openRoot(ctx context.Context, id int64, rootPath string) (*os.
 			}
 		}
 		if err == nil && bound != identity {
-			err = os.ErrNotExist
+			err = errRootChanged
 		}
 	}
 	if err != nil {

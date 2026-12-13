@@ -63,6 +63,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 	}
 	s.mu.Lock()
 	s.roots = roots
+	for id := range s.rootChanged {
+		if _, ok := roots[id]; !ok {
+			delete(s.rootChanged, id)
+		}
+	}
 	w := s.watcher
 	s.mu.Unlock()
 	if w != nil {
@@ -109,7 +114,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 			s.finishScan(id, generation)
 			continue
 		}
-		if err = s.scanSpace(ctx, id, dir, paths); err != nil {
+		err = s.scanSpace(ctx, id, dir, paths)
+		s.mu.Lock()
+		s.rootChanged[id] = errors.Is(err, errRootChanged)
+		s.mu.Unlock()
+		if err != nil {
 			if ctx.Err() != nil {
 				s.Notify(id)
 				return ctx.Err()

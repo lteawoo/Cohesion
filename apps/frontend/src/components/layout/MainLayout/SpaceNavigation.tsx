@@ -1,3 +1,4 @@
+import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
 import {
   ApartmentOutlined, CloudOutlined, DeleteOutlined, FolderFilled, FolderOpenOutlined, HddOutlined, SettingOutlined,
@@ -85,6 +86,7 @@ function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, 
         <SourceIcon className="space-nav-icon" aria-hidden="true" />
         <bdi className="space-nav-label">{space.space_name}</bdi>
       </button>
+      <SpaceConnectionNotice space={space} />
       {onDelete && (
         <Dropdown
           open={menuOpen}

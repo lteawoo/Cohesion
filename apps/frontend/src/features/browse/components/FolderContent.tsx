@@ -1,3 +1,4 @@
+import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Empty, App, Grid, Button, Menu, theme, Spin, Alert } from 'antd';
@@ -890,6 +891,7 @@ const FolderContent: React.FC = () => {
         onChange={handleFileSelect}
       />}
 
+      {!previewFile && !isSearchMode && selectedSpace && <SpaceConnectionNotice key={selectedSpace.id} space={selectedSpace} banner />}
       <div hidden={!!previewFile} style={{ height: topRowSlotHeight, flexShrink: 0 }}>
         {showMobileSelectionBar && (
           <div style={{ height: topRowHeight, display: 'flex', alignItems: 'center' }}>
