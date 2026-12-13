@@ -17,6 +17,7 @@ type ActivitySpace struct {
 	SpaceName       string `json:"spaceName"`
 	Revision        int64  `json:"revision"`
 	PreviewRevision int64  `json:"previewRevision"`
+	Connection      string `json:"connection,omitempty"`
 	Offline         bool   `json:"offline"`
 }
 
@@ -94,6 +95,21 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 		seen[r.ID] = true
 	}
 	s.mu.Lock()
+	for i := range report.Spaces {
+		sp := &report.Spaces[i]
+		if !sp.Offline {
+			continue
+		}
+		_, scanning := s.scanActivity[sp.SpaceID]
+		switch {
+		case scanning || s.requested[sp.SpaceID] != 0:
+			sp.Connection = "checking"
+		case s.rootChanged[sp.SpaceID]:
+			sp.Connection = "changed"
+		default:
+			sp.Connection = "offline"
+		}
+	}
 	for id, v := range s.scanActivity {
 		if sp, ok := spaces[id]; ok && !seen[v.ID] {
 			v.SpaceName = sp.SpaceName

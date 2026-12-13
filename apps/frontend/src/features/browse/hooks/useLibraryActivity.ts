@@ -1,3 +1,4 @@
+import { clearConnections, publishConnections, useConnectionStore, type Connection } from '@/stores/connectionStore';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { apiFetch } from '@/api/client';
 import { useAuth } from '@/features/auth/useAuth';
@@ -22,7 +23,7 @@ export interface LibraryJob {
 }
 
 export interface LibraryActivity {
-  spaces: { spaceId: number; spaceName: string; revision: number; previewRevision: number; offline: boolean }[];
+  spaces: { spaceId: number; spaceName: string; revision: number; previewRevision: number; offline: boolean; connection?: Connection }[];
   active: LibraryJob[];
   recent: LibraryJob[];
 }
@@ -61,6 +62,7 @@ export function useLibraryActivity(spaceId: number | undefined, refreshFolder: (
       loading = true;
       let delay = 5000;
       try {
+        const pending = useConnectionStore.getState().pending;
         const response = await apiFetch('/api/library/activity', { signal: abort.signal, cache: 'no-store' });
         if (abort.signal.aborted) return;
         if (!response.ok) {
@@ -68,13 +70,15 @@ export function useLibraryActivity(spaceId: number | undefined, refreshFolder: (
             previews.forEach((_, id) => previewsChanged(id));
             previews.clear();
             revisions.clear();
+            clearConnections();
           }
           throw new Error('Activity unavailable');
         }
         const report: LibraryActivity = await response.json();
         if (abort.signal.aborted) return;
+        publishConnections(report.spaces, pending);
         setSnapshot({ access, report });
-        if (report.active.some(job => job.status !== 'paused')) delay = 2000;
+        if (useConnectionStore.getState().pending.size || report.active.some(job => job.status !== 'paused')) delay = 2000;
         const nextPreviews = new Map(report.spaces.map(space => [space.spaceId, space.previewRevision]));
         previews.forEach((_, id) => {
           if (!nextPreviews.has(id)) {
@@ -83,6 +87,7 @@ export function useLibraryActivity(spaceId: number | undefined, refreshFolder: (
           }
         });
         for (const space of report.spaces) {
+          if (space.offline) revisions.delete(space.spaceId);
           if (previews.get(space.spaceId) !== space.previewRevision) {
             previewsChanged(space.spaceId);
           }
@@ -104,6 +109,7 @@ export function useLibraryActivity(spaceId: number | undefined, refreshFolder: (
     void poll();
     return () => {
       abort.abort();
+      clearConnections();
       previews.forEach((_, id) => previewsChanged(id));
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', visible);
