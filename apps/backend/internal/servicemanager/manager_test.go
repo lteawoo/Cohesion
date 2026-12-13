@@ -30,3 +30,20 @@ func TestGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestSingleInstance(t *testing.T) {
+	root := t.TempDir()
+	release, err := Lock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := Lock(root); err == nil {
+		second()
+		t.Error("second instance acquired lock")
+	}
+	release()
+	release, err = Lock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}

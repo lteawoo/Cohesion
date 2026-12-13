@@ -39,6 +39,7 @@ import (
 	"taeu.kr/cohesion/internal/platform/database"
 	"taeu.kr/cohesion/internal/platform/logging"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/servicemanager"
 	sftpserver "taeu.kr/cohesion/internal/sftp"
 	"taeu.kr/cohesion/internal/spa"
 	"taeu.kr/cohesion/internal/space"
@@ -440,6 +441,13 @@ func main() {
 		return
 	}
 
+	if err := dispatchService(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func runServer() {
 	appLogFile, accessLogFile, appLogPath, accessLogPath, loggerErr := configureRootLoggers()
 	if loggerErr != nil {
 		configureFallbackLoggers()
@@ -622,6 +630,7 @@ func main() {
 		}()
 		select {
 		case <-serverReady:
+			servicemanager.Ready()
 			if !pidPublished {
 				pidCleanup, pidPath, pidErr := writePIDFile()
 				if pidErr != nil {
