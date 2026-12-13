@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"taeu.kr/cohesion/internal/servicemanager"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -187,7 +189,11 @@ func run(args updaterArgs, appLogPath string, logger zerolog.Logger) error {
 			Str("target_version", strings.TrimSpace(args.targetVer)).
 			Err(err).
 			Msg("replacement app failed verification")
-		if process != nil && process.Process != nil {
+		if servicemanager.ManagedUpdate() {
+			if stopErr := changeService("stop"); stopErr != nil {
+				return markUpdateFailed(statusStore, logger, errors.Join(err, stopErr))
+			}
+		} else if process != nil && process.Process != nil {
 			_ = process.Process.Kill()
 			select {
 			case <-processExitCh:
@@ -273,7 +279,11 @@ func restartAndVerifyPrevious(args updaterArgs, appArgs []string, appLogPath str
 		return fmt.Errorf("previous binary restart failed: %w", err)
 	}
 	if err := waitForReadyProcess(args.healthURL, args.versionURL, "", 45*time.Second, exitCh); err != nil {
-		_ = process.Process.Kill()
+		if servicemanager.ManagedUpdate() {
+			err = errors.Join(err, changeService("stop"))
+		} else {
+			_ = process.Process.Kill()
+		}
 		return fmt.Errorf("previous binary verification failed: %w", err)
 	}
 	return nil
@@ -317,6 +327,9 @@ func replaceWithRetry(targetPath, replacementPath string, timeout time.Duration)
 }
 
 func restartApplication(targetPath, workdir string, appArgs []string, appLogPath string, launchMode system.LaunchMode, logger zerolog.Logger) (*exec.Cmd, <-chan error, error) {
+	if servicemanager.ManagedUpdate() {
+		return nil, nil, changeService("start")
+	}
 	cmd := exec.Command(targetPath, appArgs...)
 	cmd.Dir = workdir
 	cleanupOutput, err := configureRestartApplicationOutput(cmd, launchMode, appLogPath, logger)
@@ -453,4 +466,11 @@ func normalizeVersionTag(version string) string {
 		return "v" + trimmed
 	}
 	return trimmed
+}
+
+func changeService(action string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	_, err := servicemanager.Run(ctx, servicemanager.Native{}, action, servicemanager.Options{})
+	return err
 }

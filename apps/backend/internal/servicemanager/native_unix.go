@@ -98,3 +98,6 @@ func Lock(root string) (func(), error) {
 func ServiceMain(args []string, run func(), stop chan struct{}) (bool, error) { return false, nil }
 
 func Ready() {}
+
+func ManagedUpdate() bool  { return false }
+func PrepareUpdate() error { return nil }

@@ -13,6 +13,7 @@ import (
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/config"
 	"taeu.kr/cohesion/internal/platform/web"
+	"taeu.kr/cohesion/internal/servicemanager"
 )
 
 type Meta struct {
@@ -227,6 +228,9 @@ func (h *Handler) StartUpdate(w http.ResponseWriter, r *http.Request) *web.Error
 		}
 	}
 
+	if err := servicemanager.PrepareUpdate(); err != nil {
+		return &web.Error{Code: 409, Err: err, Message: "Stop the Windows service, replace the executable and start the service from an administrator terminal."}
+	}
 	if err := h.updateManager.Start(h.meta.Version, force); err != nil {
 		h.recordAudit(r, audit.Event{
 			Action: "system.update.start",

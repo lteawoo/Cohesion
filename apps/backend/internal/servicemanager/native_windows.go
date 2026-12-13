@@ -224,6 +224,7 @@ func ServiceMain(args []string, run func(), stop chan struct{}) (bool, error) {
 		return true, errors.New("invalid service state root")
 	}
 	os.Setenv("COHESION_STATE_ROOT", args[1])
+	os.Setenv("COHESION_SCM_UPDATER", "1")
 	os.Setenv("COHESION_LAUNCH_MODE", "background")
 	return true, svc.Run(name, handler{run, stop})
 }
@@ -240,3 +241,15 @@ func Lock(root string) (func(), error) {
 }
 
 func QueueRestart(context.Context) error { return ErrExternal }
+
+func ManagedUpdate() bool { return os.Getenv("COHESION_SCM_UPDATER") == "1" }
+func PrepareUpdate() error {
+	if len(os.Args) < 2 || os.Args[1] != serviceArg {
+		return nil
+	}
+	s, e := open(windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS | windows.SERVICE_QUERY_CONFIG)
+	if e != nil {
+		return e
+	}
+	return s.Close()
+}
