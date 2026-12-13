@@ -27,3 +27,16 @@ it('retries a failed status request and shows only supported actions', async () 
   expect(requestService).toHaveBeenLastCalledWith('autostart', true);
   expect(toggle.getAttribute('aria-checked')).toBe('true');
 });
+
+it('shows local systemd commands when the service account cannot control the unit', async () => {
+  vi.mocked(requestService).mockResolvedValueOnce({
+    manager: 'systemd', registration: 'registered', runtime: 'running',
+    autoStart: 'disabled', recovery: 'on-failure', capabilities: [],
+  });
+  const screen = render(<ServiceSettings writable />);
+  await screen.findByText('serviceSettings.running');
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByText('serviceSettings.restart')).toBeNull();
+  expect(screen.getByText('sudo systemctl restart cohesion.service')).toBeTruthy();
+  expect(screen.getByText('sudo systemctl enable cohesion.service')).toBeTruthy();
+});
