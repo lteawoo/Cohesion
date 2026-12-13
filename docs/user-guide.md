@@ -20,6 +20,39 @@ Then open `http://localhost:3000`. Linux Homebrew services use `$(brew --prefix)
 
 If your existing direct Linux install keeps its config and database under `/var/lib/cohesion`, set `COHESION_STATE_ROOT=/var/lib/cohesion` when starting it and when running password recovery. Linux systemd and `.deb`/`.rpm` services use `/var/lib/cohesion` by default.
 
+### Run a release binary at boot
+
+Use these commands for a production binary at a permanent path. Homebrew users should keep using `brew services`. For Docker, inspect the host's Compose restart policy. For an existing Linux package or archive service, keep its original unit and use `systemctl`. Stop any existing instance before switching managers. Back up the state directory, including config, database and secrets. Confirm the actual path before continuing.
+
+On macOS or Linux, run the following from the extracted directory under the account that owns the data. Replace the example path if you use custom state. The account needs execute access to the binary and read/write access to state. Ensure it can also reach every share without a desktop session.
+
+```sh
+sudo ./cohesion service install --user "$(id -un)" --state-root "$HOME/.cohesion"
+sudo ./cohesion service start
+./cohesion service status
+sudo ./cohesion service enable
+```
+
+On Windows, open an administrator PowerShell in the installation directory. Use the original user's absolute state path. Register the service first, then grant `NT SERVICE\Cohesion` read and execute access to the program and modify access to its state directory. Grant only the required access to shared files. Mapped drives from a desktop session may be unavailable.
+
+```powershell
+.\cohesion.exe service install --state-root "C:\Users\Alex\.cohesion"
+# Check the service account permissions before starting.
+.\cohesion.exe service start
+.\cohesion.exe service status
+.\cohesion.exe service enable
+```
+
+Check the server address and existing account before enabling startup. Stop immediately if you see initial setup on an existing installation. Verify the original directory, database path and account permissions. A missing disk or network mount can leave an empty mount point. Check that storage is mounted before starting the service.
+
+- `start`, `stop` and `restart` affect the current process. `enable` and `disable` change startup at boot.
+- `status` reports JSON. An unknown field means the manager could not confirm that setting.
+- `uninstall` removes the registration created by this command and leaves state on disk. Stop first. Use the package manager to remove package services.
+- In **Settings → Server → Service management**, administrators can refresh status. Available controls depend on the manager. If an OS request is denied, use the local CLI with administrator privileges. The existing server restart button reloads the application within its process.
+- After repeated startup failures, inspect logs before trying again. For launchd, wait two minutes after four failed starts. For systemd, check `journalctl -u cohesion`. For Windows, check Service Control Manager events.
+
+For a manual upgrade, stop the service, back up state and replace the binary at the registered path. Start it and verify `/api/health`, the version and existing shares. If verification fails, stop it and restore the previous binary and matching state backup before starting again. Windows in-app updates need service control and installation directory permissions. Prefer a manual upgrade when these permissions are unavailable.
+
 ### Install with Docker Compose
 
 Open the Cohesion source directory with `compose.yaml`. Create a `.env` file there with the absolute path of an existing folder or drive on the Docker host.
