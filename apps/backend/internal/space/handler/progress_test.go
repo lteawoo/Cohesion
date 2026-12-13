@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
 	"taeu.kr/cohesion/internal/auth"
 	"taeu.kr/cohesion/internal/libraryindex"
 )
@@ -174,6 +177,56 @@ func TestFileProgressRoutes(t *testing.T) {
 	if len(query(1, rec.ProgressFile)) != 0 {
 		t.Fatal("cleared record still visible")
 	}
+}
+
+func TestViewerProgressDiagnostics(t *testing.T) {
+	h, root, _ := personalLibraryFixture(t)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	var logs bytes.Buffer
+	previous := log.Logger
+	log.Logger = zerolog.New(&logs)
+	defer func() { log.Logger = previous }()
+	file := libraryindex.ProgressFile{SpaceID: 1, Path: "private-video.mp4", Size: 3}
+	if err := os.WriteFile(filepath.Join(root, file.Path), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(viewer bool, reason string) {
+		t.Helper()
+		logs.Reset()
+		body, err := json.Marshal(map[string]any{"files": []libraryindex.ProgressFile{file}, "viewer": viewer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/library/progress/query", bytes.NewReader(body))
+		req = req.WithContext(auth.WithClaims(req.Context(), &auth.Claims{UserID: 1, Username: "reader"}))
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, req)
+		if out.Code != 200 || !bytes.Equal(bytes.TrimSpace(out.Body.Bytes()), []byte(`{"items":[]}`)) {
+			t.Fatalf("unexpected response: %d %s", out.Code, out.Body)
+		}
+		if reason == "" && logs.Len() == 0 {
+			return
+		}
+		var event struct{ Reason string }
+		if json.Unmarshal(logs.Bytes(), &event) != nil || event.Reason != reason || bytes.Contains(logs.Bytes(), []byte(file.Path)) {
+			t.Fatalf("expected %q without a path, got %s", reason, logs.String())
+		}
+	}
+	check(false, "")
+	check(true, "metadata_mismatch")
+	file.Path = "missing.mp4"
+	check(true, "source_unavailable")
+	file.SpaceID = 2
+	check(true, "space_or_path_unavailable")
+	file.SpaceID = 1
+	if err := os.Rename(root, filepath.Join(t.TempDir(), "offline")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "root_unavailable")
 }
 
 func TestDocumentProgressAcrossRename(t *testing.T) {

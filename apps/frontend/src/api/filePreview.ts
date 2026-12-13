@@ -7,7 +7,7 @@ const mib = 1024 * 1024;
 
 type PreviewFailure = { kind: 'unsupported' | 'tooLarge' | 'forbidden' | 'missing' | 'error' };
 
-export type MediaFilePreview = ({ kind: 'audio' } | { kind: 'video' }) & { url: string; profile?: PlaybackInfo };
+export type MediaFilePreview = ({ kind: 'audio' } | { kind: 'video'; revision?: string }) & { url: string; profile?: PlaybackInfo };
 export type MediaPreviewFailure = PreviewFailure | { kind: 'mediaError' };
 
 export interface ComicPreview {
@@ -112,7 +112,9 @@ export async function fetchFilePreview(spaceId: number, path: string, signal: Ab
 
   const { kind, mime } = previewType(metadata);
   if (kind === 'audio' && (mime === 'audio/mpeg' || mime === 'audio/wav')) return { kind, url };
-  if (kind === 'video' && mime === 'video/mp4') return { kind, url };
+  if (kind === 'video' && mime === 'video/mp4') {
+    return { kind, url, revision: metadata.headers.get('X-Cohesion-Revision') ?? undefined };
+  }
   signal.throwIfAborted();
   if (kind === 'pdf' && mime === 'application/pdf') {
     const revision = metadata.headers.get('X-Cohesion-Revision');

@@ -66,6 +66,12 @@ func InspectProgressSource(root, path string) (ProgressSource, error) {
 	if err != nil {
 		return source, err
 	}
+	return OpenFileProgressSource(f, source.FileInfo)
+}
+
+// OpenFileProgressSource uses the same identity for a preview and a progress query.
+func OpenFileProgressSource(f *os.File, info os.FileInfo) (ProgressSource, error) {
+	source := ProgressSource{FileInfo: info}
 	if !source.Mode().IsRegular() {
 		return source, os.ErrPermission
 	}

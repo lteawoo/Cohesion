@@ -166,7 +166,9 @@ export default function FilePreview({ file, spaceId, previous, next, onNavigate,
   const fileKey = JSON.stringify([spaceId, file.path, file.modTime, file.size]);
   const preview = usePreviewRequest(spaceId, file.path, fileKey);
   const resumable = preview.kind === 'video' || preview.kind === 'pdf' || preview.kind === 'comic';
-  const { ready, initial, save } = useViewerProgress(spaceId, file, resumable || (preview.kind === 'loading' && supportsFileProgress(file.name)));
+  const videoRevision = preview.kind === 'video' ? preview.revision ?? preview.profile?.revision : undefined;
+  const { ready, initial, save } = useViewerProgress(spaceId, file,
+    resumable || (preview.kind === 'loading' && supportsFileProgress(file.name)), videoRevision);
   const onPageRead = useCallback((page: number, pages: number) => {
     save('page', page === 1 ? 0 : page, pages);
   }, [save]);
