@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Typography } from 'antd';
+import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
+import { Button, Typography, Select, App } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@/api/client';
 import { useAuth } from '@/features/auth/useAuth';
@@ -14,11 +15,12 @@ interface ProcessingSpace {
   running: number;
   failed: number;
   retryable: number;
+  paused?: boolean;
   scanning: boolean;
   offline: boolean;
 }
 
-interface Summary { ffmpegAvailable: boolean; spaces: ProcessingSpace[] }
+interface Summary { slots?: number; ffmpegAvailable: boolean; spaces: ProcessingSpace[] }
 interface FailurePage {
   items: { path: string; reason: string; state: 'failed' | 'queued' | 'running' }[];
   nextCursor: string;
@@ -130,16 +132,40 @@ function SpaceFailures({ space, revision, refresh }: {
 function ProcessingPanel() {
   const { t } = useTranslation();
   const [revision, setRevision] = useState(0);
-  const [expanded, setExpanded] = useState<number>();
+  const [expanded, setExpanded] = useState<number | undefined>(() => Number(new URLSearchParams(window.location.search).get('space')) || undefined);
+  const [indexTarget, setIndexTarget] = useState<IndexTarget>();
+  const { user } = useAuth();
+  const { message } = App.useApp();
+  const [saving, setSaving] = useState(false);
   const refresh = () => setRevision(previous => previous + 1);
   const resource = useProcessingResource<Summary>('/api/library/processing', revision);
   const summary = resource?.data;
+  const target = Number(new URLSearchParams(window.location.search).get('space'));
+  const targetLoaded = summary?.spaces.some(space => space.spaceId === target);
+  useEffect(() => {
+    if (targetLoaded) document.querySelector(`[data-processing-space="${target}"]`)?.scrollIntoView?.({ block: 'center' });
+  }, [target, targetLoaded]);
+  async function changeSlots(slots: number) {
+    setSaving(true);
+    try {
+      const response = await apiFetch('/api/library/workers', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slots }),
+      });
+      if (!response.ok) throw new Error();
+      refresh();
+    } catch { void message.error(t('indexing.error')); }
+    finally { setSaving(false); }
+  }
   return <div className="settings-section settings-section--compact">
+    {indexTarget && <IndexDialog target={indexTarget} onSaved={refresh} onClose={() => setIndexTarget(undefined)} />}
     <SettingSectionHeader title={t('settingsPage.sections.processing')} />
     {resource?.error && <p role="alert">{t('processing.loadError')} <Button size="small" onClick={refresh}>{t('processing.reload')}</Button></p>}
     {!resource && <p role="status">{t('processing.loading')}</p>}
     {summary && <>
       <div className="settings-row-list">
+        {summary.slots && <SettingRow left={<>{t('indexing.slots')}<div><Typography.Text type="secondary">{t('indexing.slotsHint')}</Typography.Text></div></>}
+          right={<Select aria-label={t('indexing.slots')} disabled={saving || !user?.permissions?.includes('server.config.write')}
+            value={summary.slots} onChange={changeSlots} options={[1, 2, 3, 4].map(value => ({ value, label: String(value) }))} />} />}
         <SettingRow left={t('processing.videoThumbnails')} right={<span>{t(summary.ffmpegAvailable ? 'processing.detected' : 'processing.missing')}</span>} />
         {!summary.ffmpegAvailable && <Typography.Paragraph type="secondary" className="processing-hint">{t('processing.installHint')} <a href="/settings/external-tools#ffmpeg">{t('tools.manage')}</a></Typography.Paragraph>}
       </div>
@@ -149,13 +175,14 @@ function ProcessingPanel() {
           {summary.spaces.map(space => {
             const open = expanded === space.spaceId && space.failed > 0;
             const states = [
-              space.offline && t('processing.offline'), space.scanning && t('processing.scanning'),
+              space.paused && t('indexing.pauseState'), space.offline && t('processing.offline'), space.scanning && t('processing.scanning'),
               space.pending > 0 && t('processing.pendingCount', { count: space.pending }),
               space.running > 0 && t('processing.runningCount', { count: space.running }),
             ].filter(Boolean);
             return <section key={space.spaceId} data-processing-space={space.spaceId}>
               <SettingRow left={<bdi>{space.spaceName}</bdi>} right={<div className="processing-controls">
                 <span>{states.join(' · ') || (!space.failed && t('processing.idle'))}</span>
+                <Button size="small" onClick={() => setIndexTarget({ id: space.spaceId, name: space.spaceName, settings: space.paused })}>{t('indexing.title')}</Button>
                 {space.failed > 0 && <Button size="small" aria-expanded={open} aria-controls={`processing-failures-${space.spaceId}`}
                   onClick={() => setExpanded(open ? undefined : space.spaceId)}>{t('processing.unresolved', { count: space.failed })}</Button>}
               </div>} />

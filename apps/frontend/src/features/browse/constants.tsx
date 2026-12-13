@@ -1,5 +1,6 @@
 import type { MenuProps } from 'antd';
 import {
+  FileSearchOutlined,
   FolderOpenOutlined,
   DownloadOutlined,
   ShareAltOutlined,
@@ -38,6 +39,7 @@ export interface FavoriteAction {
 }
 
 export interface ContextMenuCallbacks {
+  onExclude?: (path: string) => void;
   favoriteAction?: (record: FileNode) => FavoriteAction | undefined;
   onOpen: (record: FileNode) => void;
   onShare?: (path: string) => void;
@@ -74,6 +76,10 @@ export function buildSingleItemMenu(
       onClick: () => callbacks.onDownload(record.path),
     },
     ...(favorite ? [favorite] : []),
+    ...(record.isDir && callbacks.onExclude ? [{
+      key: 'exclude', icon: <FileSearchOutlined />, label: t('indexing.exclude'),
+      onClick: () => callbacks.onExclude?.(record.path),
+    }] : []),
     ...(!record.isDir && callbacks.onShare ? [{
       key: 'share',
       icon: <ShareAltOutlined aria-hidden />,

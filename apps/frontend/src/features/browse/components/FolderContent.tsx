@@ -1,3 +1,5 @@
+import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
+import { useAuth } from '@/features/auth/useAuth';
 import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
 import React, { useEffect, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
@@ -54,6 +56,8 @@ const EMPTY_SELECTION = new Set<string>();
 const FolderContent: React.FC = () => {
   const { t } = useTranslation();
   const { message } = App.useApp();
+  const { user } = useAuth();
+  const [indexTarget, setIndexTarget] = useState<IndexTarget>();
   const { token } = theme.useToken();
   const location = useLocation();
   const navigate = useNavigate();
@@ -267,6 +271,8 @@ const FolderContent: React.FC = () => {
     onSetSelection: setSelection,
     callbacks: {
       onOpen: openItem,
+      onExclude: user?.role === 'admin' && user.permissions.includes('server.config.write') && selectedSpace && !remoteStorage && !isSearchMode
+        ? path => setIndexTarget({ id: selectedSpace.id, name: selectedSpace.space_name, folder: normalizeRelativePath(path) }) : undefined,
       favoriteAction,
       onShare: openFileLinks,
       onBulkShare: shareSelected,
@@ -373,7 +379,7 @@ const FolderContent: React.FC = () => {
     refreshCurrentFolder,
   });
 
-  const isAnyModalOpen =
+  const isAnyModalOpen = !!indexTarget ||
     modals.destination.visible || modals.rename.visible || modals.createFolder.visible || isTrashModalOpen || (canManageLinks && downloadLinks?.spaceId === selectedSpace?.id);
 
   // Box selection (Grid 뷰 전용)
@@ -879,6 +885,7 @@ const FolderContent: React.FC = () => {
         }
       }}
     >
+      {indexTarget && <IndexDialog target={indexTarget} onClose={() => setIndexTarget(undefined)} />}
       {canManageLinks && downloadLinks && downloadLinks.spaceId === selectedSpace?.id && (
         <DownloadLinkManager key={JSON.stringify(downloadLinks)} {...downloadLinks} onClose={() => setDownloadLinks(null)} />
       )}

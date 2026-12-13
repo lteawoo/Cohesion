@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
-export type Connection = 'changed' | 'offline' | 'checking';
-type Result = 'restored' | 'offline' | 'changed';
+export type Connection = 'changed' | 'offline' | 'checking' | 'paused';
+type Result = 'restored' | 'offline' | 'changed' | 'paused';
 interface ConnectionState {
   states: Partial<Record<number, Connection>>;
   pending: Map<number, (result: Result) => void>;

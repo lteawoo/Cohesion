@@ -1,3 +1,4 @@
+import { useAuth } from '@/features/auth/useAuth';
 import React from 'react';
 import {
   Button,
@@ -300,13 +301,22 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   const active = transfers.filter(item => isActiveTransferStatus(item.status));
   const recent = transfers.filter(item => !isActiveTransferStatus(item.status));
   const workers = activity?.active ?? [];
+  const { user } = useAuth();
+  const pausedSpaces = activity?.spaces.filter(space => space.paused && !space.offline) ?? [];
+  const issues = activity?.spaces.filter(space => space.unresolved || (space.offline && space.connection !== 'checking')) ?? [];
+  const issueCount = issues.reduce((sum, space) => sum + (space.unresolved ?? 0) + Number(space.offline && space.connection !== 'checking'), 0);
+  const resolved = (job: LibraryJob) => {
+    const space = activity?.spaces.find(s => s.spaceId === job.spaceId);
+    return (job.status === 'partial' || job.status === 'failed') && !!space &&
+      (job.kind === 'scan' ? !space.offline : space.unresolved === 0);
+  };
   const activeCount = active.length + workers.length;
   const { recentJobs, dismissJob, clearJobs } = useWorkerHistory(activity?.recent ?? []);
   const history = [...recent, ...recentJobs].sort((a, b) => resultTime(b) - resultTime(a));
   // The retry endpoint requeues the space. Offer it once, on its newest failed thumbnail batch.
   const retryable = new Map<number, string>();
   for (const job of recentJobs) {
-    if (job.kind === 'thumbnail' && (job.status === 'failed' || job.status === 'partial') && !retryable.has(job.spaceId)) {
+    if (!resolved(job) && job.kind === 'thumbnail' && (job.status === 'failed' || job.status === 'partial') && !retryable.has(job.spaceId)) {
       retryable.set(job.spaceId, job.id);
     }
   }
@@ -345,15 +355,26 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       <Button size="small" type="text" aria-label={t('fileOperations.closeTasks')} icon={<CloseOutlined />} onClick={close} />
     </div>
     <div data-testid="transfer-center-list" style={{ overflowY: 'auto', overscrollBehavior: 'contain', maxHeight: isMobile ? '480px' : '420px' }}>
-      {activeCount > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobActive')}</h3>}
+      {issueCount > 0 && <h3 className="explorer-job-group">{t('indexing.attention', { count: issueCount })}</h3>}
+      {issues.map(space => <div className="explorer-job-row" key={space.spaceId}>
+        <bdi>{space.spaceName}</bdi>
+        {space.offline && <div>{t(space.paused ? 'indexing.pauseState' : space.connection === 'changed' ? 'spaceConnection.changed' : 'spaceConnection.offline')}</div>}
+        {!!space.unresolved && <div>{t('processing.unresolved', { count: space.unresolved })}</div>}
+        {user?.role === 'admin' && <a target="_blank" rel="noopener noreferrer" href={'/settings/processing?space=' + space.spaceId}>{t('indexing.details')}</a>}
+      </div>)}
+      {pausedSpaces.map(space => <div key={'paused-' + space.spaceId} className="explorer-job-row">
+        <bdi>{space.spaceName}</bdi> · {t('indexing.pauseState')}
+      </div>)}
+      {!!active.length && <h3 className="explorer-job-group">{t('indexing.transfers')}</h3>}
       {active.map(row)}
+      {!!workers.length && <h3 className="explorer-job-group">{t('indexing.workers')}</h3>}
       {workers.map(job => <LibraryJobRow key={job.id} job={job} />)}
       {history.length > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobRecent')}</h3>}
       {history.map(item => 'scope' in item ? <LibraryJobRow key={`worker-${item.id}`} job={item}
-        offerRetry={retryable.get(item.spaceId) === item.id} onDismiss={() => dismissJob(item.id)} /> : row(item))}
+        resolved={resolved(item)} offerRetry={retryable.get(item.spaceId) === item.id} onDismiss={() => dismissJob(item.id)} /> : row(item))}
       {activityUnavailable && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobUnavailable')}</p>}
       {activityLoading && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobLoading')}</p>}
-      {!activeCount && !history.length && !activityLoading && !activityUnavailable &&
+      {!pausedSpaces.length && !issueCount && !activeCount && !history.length && !activityLoading && !activityUnavailable &&
         <p className="explorer-jobs-empty">{t('fileOperations.jobEmpty')}</p>}
     </div>
   </section>;
@@ -373,14 +394,18 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   if (activeCount) {
     state = !active.length && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
     if (state === 'waiting') summary = t('fileOperations.workerStatus.paused');
-  } else if (history.some(job => ['failed', 'partial', 'expired'].includes(job.status))) {
+  } else if (issueCount || history.some(job => ['failed', 'partial', 'expired'].includes(job.status) && !('scope' in job && resolved(job)))) {
     state = 'failure';
     summary = t('fileOperations.recentTasksFailed');
+  } else if (pausedSpaces.length) {
+    state = 'waiting';
+    summary = t('indexing.pauseState');
   } else if (history.length && ['completed', 'handed_off', 'ready'].includes(history[0].status)) {
     state = 'success';
     const latest = history[0];
     summary = 'scope' in latest ? t('fileOperations.recentTaskCompleted') : getTransferStatusText(latest, t);
   }
+  if (issueCount) summary = (activeCount ? summary + ' · ' : '') + t('indexing.attention', { count: issueCount });
   const title = t('fileOperations.transferPanelTitle');
   const accessibleSummary = summary.startsWith(title) ? summary : `${title} · ${summary}`;
   let icon = <UnorderedListOutlined />;

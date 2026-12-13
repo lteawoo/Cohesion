@@ -26,9 +26,10 @@ function ConnectionAction({ space, banner, state }: Props & { state: Connection 
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<{ path: string; token: string }>();
   const checking = state === 'checking';
+  const paused = state === 'paused';
   const offline = state === 'offline';
   const detail = t(`spaceConnection.${state}`);
-  const action = t(offline ? 'spaceConnection.retry' : 'spaceConnection.reconnect');
+  const action = paused ? t('indexing.details') : t(offline ? 'spaceConnection.retry' : 'spaceConnection.reconnect');
   const contact = t('spaceConnection.contact');
   const label = checking ? detail : detail + ' ' + (admin ? action : contact);
   const url = '/api/library/connection?id=' + space.id;
@@ -58,6 +59,10 @@ function ConnectionAction({ space, banner, state }: Props & { state: Connection 
     if (checking || busy) return;
     if (!admin) {
       modal.info({ title: space.space_name, content: label });
+      return;
+    }
+    if (paused) {
+      window.open('/settings/processing?space=' + space.id, '_blank', 'noopener,noreferrer');
       return;
     }
     if (offline) return submit();

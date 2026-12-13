@@ -332,3 +332,20 @@ it('keeps failure reasons readable without write access and retries a whole spac
   expect(view.getByText('fileOperations.retrySpaceRequested')).toBeTruthy();
   expect(view.queryByText('fileOperations.retrySpaceThumbnails')).toBeNull();
 });
+
+it('keeps unresolved counts visible alongside progress and retires recovered scan alerts', async () => {
+  useTransferCenterStore.getState().reset();
+  const space = { spaceId: 17, spaceName: 'Library', revision: 1, previewRevision: 1, offline: false, unresolved: 1 };
+  const failed: LibraryJob = { ...worker, id: 'scan', kind: 'scan', status: 'failed', failed: 1 };
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
+    activity={{ spaces: [space], active: [worker], recent: [failed] }} />);
+  const trigger = view.getByTestId('transfer-center-trigger');
+  expect(trigger.textContent).toContain('indexing.attention');
+  expect(trigger.textContent).toContain('fileOperations.jobThumbnails');
+  await userEvent.click(trigger);
+  expect(view.getByText('indexing.resolved')).toBeTruthy();
+  view.rerender(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
+    activity={{ spaces: [{ ...space, unresolved: 0 }], active: [], recent: [failed] }} />);
+  expect(trigger.dataset.state).not.toBe('failure');
+  expect(trigger.textContent).not.toContain('indexing.attention');
+});
