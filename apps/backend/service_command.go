@@ -47,39 +47,44 @@ func serviceCommand(args []string) error {
 }
 
 func runLocked() {
-	if goEnv == "production" {
-		manager := os.Getenv("COHESION_SERVICE_MANAGER")
-		if manager != "" {
-			root := os.Getenv(config.ProductionStateRootEnv)
-			if info, e := os.Stat(root); e != nil || !info.IsDir() {
-				fmt.Fprintln(os.Stderr, "registered state directory unavailable")
-				if manager == "launchd" {
-					return
-				}
-				os.Exit(1)
-			}
-		}
-		root, err := config.EnsureProductionHomeDir()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+	if goEnv != "production" {
+		runServer()
+		return
+	}
+	manager := os.Getenv("COHESION_SERVICE_MANAGER")
+	if err := runProduction(manager); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		if manager != "launchd" {
 			os.Exit(1)
-		}
-		release, err := sm.Lock(root)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "check state access and stop other instances:", err)
-			os.Exit(1)
-		}
-		defer release()
-		if manager == "launchd" {
-			cleanup, e := sm.TrackLaunch(root, time.Now())
-			if e != nil {
-				fmt.Fprintln(os.Stderr, e)
-				return
-			}
-			defer cleanup()
 		}
 	}
+}
+
+func runProduction(manager string) error {
+	if manager != "" {
+		root := os.Getenv(config.ProductionStateRootEnv)
+		if info, e := os.Stat(root); e != nil || !info.IsDir() {
+			return errors.New("registered state directory unavailable")
+		}
+	}
+	root, err := config.EnsureProductionHomeDir()
+	if err != nil {
+		return err
+	}
+	release, err := sm.Lock(root)
+	if err != nil {
+		return fmt.Errorf("check state access and stop other instances: %w", err)
+	}
+	defer release()
+	if manager == "launchd" {
+		cleanup, e := sm.TrackLaunch(root, time.Now())
+		if e != nil {
+			return e
+		}
+		defer cleanup()
+	}
 	runServer()
+	return nil
 }
 
 func dispatchService() error {
