@@ -124,3 +124,5 @@ func (Native) Apply(c context.Context, a string, o Options) error {
 	}
 	return ErrExternal
 }
+
+func QueueRestart(context.Context) error { return ErrExternal }

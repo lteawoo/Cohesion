@@ -180,6 +180,12 @@ func requiredPermissionForRequest(r *http.Request) (string, bool) {
 		if method == http.MethodPut {
 			return PermissionServerWrite, true
 		}
+	case "/api/system/service":
+		if method == http.MethodGet {
+			return PermissionServerRead, true
+		}
+	case "/api/system/service/autostart", "/api/system/service/restart":
+		return PermissionServerWrite, true
 	case "/api/system/restart":
 		if method == http.MethodPost {
 			return PermissionServerWrite, true

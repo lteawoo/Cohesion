@@ -16,7 +16,7 @@ func ctl(c context.Context, args ...string) (string, error) {
 	return command(c, "/usr/bin/systemctl", append([]string{"--no-ask-password"}, args...)...)
 }
 func (Native) Inspect(c context.Context) (Status, error) {
-	out, err := ctl(c, "show", "cohesion.service", "-p", "LoadState,ActiveState,UnitFileState,Restart,FragmentPath")
+	out, err := ctl(c, "show", "cohesion.service", "-p", "LoadState,ActiveState,UnitFileState,Restart,MainPID")
 	s := unknown("systemd")
 	if err != nil {
 		return s, err
@@ -33,6 +33,9 @@ func (Native) Inspect(c context.Context) (Status, error) {
 		return s, errors.New("check systemctl status cohesion.service")
 	}
 	s.Registration = "registered"
+	if p["MainPID"] == fmt.Sprint(os.Getpid()) {
+		s.Capabilities = []string{"restart", "autostart"}
+	}
 	switch p["ActiveState"] {
 	case "active":
 		s.Runtime = "running"
@@ -102,4 +105,9 @@ func (Native) Apply(c context.Context, a string, o Options) error {
 		_, e := ctl(c, a, "cohesion.service")
 		return e
 	}
+}
+
+func QueueRestart(c context.Context) error {
+	_, e := ctl(c, "--no-block", "restart", "cohesion.service")
+	return e
 }

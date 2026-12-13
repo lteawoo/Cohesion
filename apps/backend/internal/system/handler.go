@@ -83,6 +83,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/system/update-check", web.Handler(h.GetUpdateCheck))
 	mux.Handle("GET /api/system/update/status", web.Handler(h.GetUpdateStatus))
 	mux.Handle("POST /api/system/update/start", web.Handler(h.StartUpdate))
+	mux.Handle("GET /api/system/service", web.Handler(h.service))
+	mux.Handle("POST /api/system/service/restart", web.Handler(h.service))
+	mux.Handle("PUT /api/system/service/autostart", web.Handler(h.service))
 	mux.Handle("POST /api/system/restart", web.Handler(h.RestartServer))
 }
 

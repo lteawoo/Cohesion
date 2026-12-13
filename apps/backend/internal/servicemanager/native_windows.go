@@ -60,6 +60,12 @@ func (Native) Inspect(c context.Context) (Status, error) {
 	if e != nil {
 		return s, e
 	}
+	if st.ProcessId == uint32(os.Getpid()) {
+		if check, err := open(windows.SERVICE_CHANGE_CONFIG); err == nil {
+			check.Close()
+			s.Capabilities = []string{"autostart"}
+		}
+	}
 	switch st.State {
 	case svc.Running:
 		s.Runtime = "running"
@@ -232,3 +238,5 @@ func Lock(root string) (func(), error) {
 	}
 	return func() { f.Close() }, nil
 }
+
+func QueueRestart(context.Context) error { return ErrExternal }
