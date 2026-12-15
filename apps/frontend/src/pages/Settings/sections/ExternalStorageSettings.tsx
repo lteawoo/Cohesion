@@ -70,7 +70,7 @@ export default function ExternalStorageSettings() {
   const alert = error && <Alert showIcon type={info ? 'info' : 'error'} title={t(error)} />;
   return <div className="settings-section">
     <SettingSectionHeader title={t('externalStorage.title')} />
-    <div className="settings-split storage-layout">
+    <div className="settings-split">
       <SettingGroup title={t('externalStorage.connections')}>
         {!adding && !editing && alert}
         {!adding && authorizing && <Button onClick={cancelAuthorization}>{t('mainSider.cancel')}</Button>}

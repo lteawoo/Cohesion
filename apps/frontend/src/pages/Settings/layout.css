@@ -119,7 +119,8 @@ button.settings-avatar { cursor: pointer; }
 }
 .settings-split > * { min-width: 0; }
 .settings-split .settings-group { margin: 0; }
-.settings-split .settings-group + .settings-group { margin-top: 16px; }
+.settings-split > div > .settings-group + .settings-group { margin-top: 16px; }
+.about-layout a { overflow-wrap: anywhere; }
 .settings-detail {
   overflow-wrap: anywhere;
   word-break: keep-all;
@@ -334,7 +335,7 @@ aside.settings-detail { position: sticky; top: 0; }
   .server-controls { position: sticky; top: 0; }
 }
 
-.storage-layout > .settings-group + .settings-group { margin-top: 0; }
+
 .storage-connection {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

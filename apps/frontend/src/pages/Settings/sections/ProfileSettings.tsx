@@ -5,6 +5,7 @@ import type { ChangeEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
+import SettingGroup from '../components/SettingGroup';
 import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
 import { updateProfile } from '@/api/auth';
@@ -111,67 +112,60 @@ const ProfileSettings = () => {
   };
 
   return (
-    <div className="settings-section settings-section--compact">
+    <div className="settings-section">
       <SettingSectionHeader title={t('profileSettings.sectionTitle')} />
 
-      <div className="settings-row-list">
-        <SettingRow
-          left={t('profileSettings.usernameLabel')}
-          right={<Text>{user?.username ?? '-'}</Text>}
-        />
-        <SettingRow
-          left={t('profileSettings.roleLabel')}
-          right={(
-            <Tag color={user?.role === 'admin' ? 'gold' : 'default'}>
-              {user?.role === 'admin'
-                ? t('profileSettings.roleAdmin')
-                : user?.role === 'user'
-                  ? t('profileSettings.roleUser')
-                  : user?.role ?? '-'}
-            </Tag>
-          )}
-        />
-        <SettingRow
-          left={<label htmlFor="profile-nickname">{t('profileSettings.nicknameLabel')}</label>}
-          right={(
-            <Input
-              id="profile-nickname"
-              className="settings-input-compact"
-              value={nickname}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setNickname(event.target.value)}
-              placeholder={t('profileSettings.nicknamePlaceholder')}
-              disabled={!canWriteProfile || savingProfile}
+      <div className="settings-split">
+        <SettingGroup title={t('profileSettings.accountTitle')}>
+          <div className="settings-row-list">
+            <SettingRow
+              left={t('profileSettings.usernameLabel')}
+              right={<Text>{user?.username ?? '-'}</Text>}
             />
-          )}
-        />
-        {!canWriteProfile && <Text type="secondary">{t('profileSettings.readOnlyHint')}</Text>}
-      </div>
-
-      <Space size="small" wrap>
-        {canWriteProfile && (
-          <>
-            <Button
-              type="primary"
-              size="small"
-              onClick={() => void handleSaveProfile()}
-              disabled={!hasNicknameChanges}
-              loading={savingProfile}
-            >
+            <SettingRow
+              left={t('profileSettings.roleLabel')}
+              right={(
+                <Tag color={user?.role === 'admin' ? 'gold' : 'default'}>
+                  {user?.role === 'admin'
+                    ? t('profileSettings.roleAdmin')
+                    : user?.role === 'user'
+                      ? t('profileSettings.roleUser')
+                      : user?.role ?? '-'}
+                </Tag>
+              )}
+            />
+            <SettingRow
+              left={<label htmlFor="profile-nickname">{t('profileSettings.nicknameLabel')}</label>}
+              right={(
+                <Input
+                  id="profile-nickname"
+                  className="settings-input-compact"
+                  value={nickname}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setNickname(event.target.value)}
+                  placeholder={t('profileSettings.nicknamePlaceholder')}
+                  disabled={!canWriteProfile || savingProfile}
+                />
+              )}
+            />
+            {!canWriteProfile && <Text type="secondary">{t('profileSettings.readOnlyHint')}</Text>}
+          </div>
+          {canWriteProfile && <div>
+            <Button type="primary" onClick={() => void handleSaveProfile()}
+              disabled={!hasNicknameChanges} loading={savingProfile}>
               {t('profileSettings.save')}
             </Button>
-            <Button
-              size="small"
-              onClick={() => setIsPasswordModalOpen(true)}
-              disabled={savingProfile || savingPassword}
-            >
-              {t('profileSettings.changePasswordAction')}
-            </Button>
-          </>
-        )}
-        <Button danger size="small" icon={<LogoutOutlined />} onClick={() => void handleLogout()}>
-          {t('profileSettings.logout')}
-        </Button>
-      </Space>
+          </div>}
+        </SettingGroup>
+        <SettingGroup title={t('profileSettings.securityTitle')}>
+          {canWriteProfile && <Button onClick={() => setIsPasswordModalOpen(true)}
+            disabled={savingProfile || savingPassword}>
+            {t('profileSettings.changePasswordAction')}
+          </Button>}
+          <Button danger icon={<LogoutOutlined />} onClick={() => void handleLogout()}>
+            {t('profileSettings.logout')}
+          </Button>
+        </SettingGroup>
+      </div>
 
       <Modal
         title={t('profileSettings.passwordModalTitle')}

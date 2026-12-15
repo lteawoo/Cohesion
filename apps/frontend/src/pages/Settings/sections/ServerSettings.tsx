@@ -249,7 +249,7 @@ const ServerSettings = () => {
   return (
     <div className="settings-section">
       <SettingSectionHeader title={t('serverSettings.sectionTitle')} />
-      <div className="settings-split server-layout">
+      <div className="settings-split">
         <div>
           <SettingGroup title={t('serverSettings.webServerCard')}>
             <div className="settings-row-list">
