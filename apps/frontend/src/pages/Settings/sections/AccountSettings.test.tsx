@@ -265,3 +265,18 @@ describe('AccountSettings', () => {
     expect(h.messageApi.success).toHaveBeenCalledWith('accountSettings.saveSpacePermissionsSuccess');
   });
 });
+
+it('searches nickname and username and opens permissions only for the selected account', async () => {
+  const user = userEvent.setup();
+  vi.mocked(listAccounts).mockResolvedValue([accountUser, { ...accountUser, id: 8, username: 'second', nickname: '하늘' }]);
+  const view = render(<AccountSettings />);
+  await user.click(await view.findByText('second'));
+  expect(view.getByText('@second')).toBeTruthy();
+  const search = view.getByRole('textbox');
+  await user.type(search, 'MEMBER');
+  expect(view.queryByText('@second')).toBeNull();
+  await user.clear(search);
+  await user.type(search, '하늘');
+  await user.click(view.getByRole('button', { name: 'accountSettings.spacePermissionsButton' }));
+  expect(listAccountPermissions).toHaveBeenCalledWith(8);
+});
