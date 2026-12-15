@@ -223,7 +223,9 @@ def exercise(f, share):
     f.service("install", "--state-root", f.state, *user)
     try:
         if WINDOWS:
-            for folder, access in [(f.root, "RX"), (f.state, "M"), (share, "RX")]:
+            logs = f.root / "logs"
+            logs.mkdir()
+            for folder, access in [(f.root, "RX"), (logs, "M"), (f.state, "M"), (share, "RX")]:
                 run("icacls", folder, "/grant", f"NT SERVICE\\Cohesion:(OI)(CI)({access})")
         assert f.service("enable")["autoStart"] == "boot"
         f.service("start")
@@ -259,7 +261,9 @@ def exercise(f, share):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or not __debug__:
         sys.exit("Requires a disposable GitHub-hosted runner and Python assertions")
-    with tempfile.TemporaryDirectory() as directory:
+    # SQLite opens parent directories too. SCM cannot traverse a desktop user's AppData.
+    parent = os.environ["ProgramData"] if WINDOWS else None
+    with tempfile.TemporaryDirectory(prefix="cohesion-recovery-", dir=parent) as directory:
         root = Path(directory).resolve()
         with shared_folder(root) as share:
             exercise(Fixture(root), share)
