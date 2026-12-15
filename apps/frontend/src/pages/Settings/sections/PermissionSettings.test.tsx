@@ -52,3 +52,18 @@ it('protects system roles and preserves grants from other groups when saving the
   expect(updateRolePermissions).toHaveBeenCalledWith('staff', ['file.read', 'account.read']);
   expect(session.refresh).toHaveBeenCalledOnce();
 });
+
+it('discards unsaved permissions when switching roles and restores the saved grants', async () => {
+  session.permissions.push('account.write');
+  const user = userEvent.setup();
+  const view = render(<App><PermissionSettings /></App>);
+  const account = await view.findByRole('checkbox', { name: 'Read accounts' }) as HTMLInputElement;
+  const files = view.getByRole('checkbox', { name: 'Read files' }) as HTMLInputElement;
+  await user.click(files);
+  expect(files.checked).toBe(true);
+  await user.click(view.getByRole('button', { name: /staff/ }));
+  expect([account.checked, files.checked]).toEqual([false, true]);
+  await user.click(view.getByRole('button', { name: /^admin/ }));
+  expect([account.checked, files.checked]).toEqual([true, false]);
+  expect(updateRolePermissions).not.toHaveBeenCalled();
+});
