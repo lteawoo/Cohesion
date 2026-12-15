@@ -74,6 +74,8 @@ class Fixture:
                                          None if data is None else json.dumps(data).encode(),
                                          {"Content-Type": "application/json", "Origin": self.origin})
         with self.client.open(request, timeout=5) as response:
+            if endpoint == "system/service/restart":
+                assert response.status == 202
             body = response.read()
             return body if raw else json.loads(body)
 
@@ -111,6 +113,16 @@ def digest(path):
 
 @contextmanager
 def restart_policy():
+    # Disposable runner only. Allow the account to query unit-specific details.
+    policy = Path("/usr/share/polkit-1/actions/org.freedesktop.systemd1.policy")
+    saved = policy.read_bytes()
+    tag = b'<action id="org.freedesktop.systemd1.manage-units">'
+    assert saved.count(tag) == 1
+    owner = f'<annotate key="org.freedesktop.policykit.owner">unix-user:{getpass.getuser()}</annotate>'
+
+    def write_policy(data):
+        subprocess.run([*SUDO, "tee", policy], input=data, stdout=subprocess.DEVNULL, check=True)
+
     # Only the test account can restart this one unit. No unit-file privileges.
     path = "/etc/polkit-1/rules.d/40-cohesion-" + secrets.token_hex(8) + ".rules"
     rule = """polkit.addRule(function(action, subject) {
@@ -119,11 +131,14 @@ def restart_policy():
             return polkit.Result.YES;
     });""" % json.dumps(getpass.getuser())
     try:
+        write_policy(saved.replace(tag, tag + owner.encode()))
         subprocess.run([*SUDO, "tee", path], input=rule, text=True,
                        stdout=subprocess.DEVNULL, check=True)
         yield
     finally:
+        write_policy(saved)
         run(*SUDO, "rm", "-f", path)
+        assert policy.read_bytes() == saved
 
 
 def linux_restart(f, pid):
@@ -136,10 +151,20 @@ def linux_restart(f, pid):
         assert error.code == 409
     else:
         raise AssertionError("unexpected restart permission")
-    with restart_policy():
-        wait_for("restart-only permission", lambda: capabilities() == ["restart"], 15)
-        f.api("system/service/restart", {})
-        f.ready(pid)
+    # Test a host configured to let systemctl return before killing remaining children.
+    override = "/run/systemd/system/cohesion.service.d"
+    run(*SUDO, "mkdir", override)
+    try:
+        subprocess.run([*SUDO, "tee", override + "/recovery.conf"], input="[Service]\nKillMode=mixed\n", text=True, check=True)
+        run(*SUDO, "systemctl", "daemon-reload")
+        with restart_policy():
+            wait_for("restart-only permission", lambda: capabilities() == ["restart"], 15)
+            f.api("system/service/restart", {})
+            f.ready(pid)
+    finally:
+        run(*SUDO, "rm", "-f", override + "/recovery.conf")
+        run(*SUDO, "rmdir", override)
+        run(*SUDO, "systemctl", "daemon-reload")
     wait_for("permission revoked", lambda: "restart" not in capabilities(), 15)
     f.verify()
     print("PASS systemd restart denied, allowed and revoked")
