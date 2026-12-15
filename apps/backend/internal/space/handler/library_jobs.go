@@ -102,6 +102,9 @@ func (h *Handler) handleLibraryActivity(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to read library activity", Err: err}
 	}
+	if claims.Role != account.RoleAdmin {
+		report.AdminAlerts = 0
+	}
 	return writeJSON(w, http.StatusOK, report)
 }
 

@@ -233,8 +233,11 @@ func (s *Service) process(ctx context.Context, j job) error {
 	} else if renderErr != nil || len(jpeg) == 0 {
 		return s.fail(ctx, j, renderErr)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=NULLIF(?,X''),updated=?,attempts=0,next_attempt=0
+	result, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state='ready',priority=0,poster_revision=?,retry_reason=NULL,failure_reason='unknown',jpeg=NULLIF(?,X''),updated=?,attempts=0,next_attempt=0
  WHERE space_id=? AND path=? AND version=? AND state='running'`, IsVideo(j.name), jpeg, time.Now().UnixMilli(), j.id, j.name, j.version)
+	if err == nil {
+		s.trackResult(j.id, result, true)
+	}
 	return err
 }
 
@@ -251,8 +254,11 @@ func (s *Service) fail(ctx context.Context, j job, cause error) error {
 		state = "queued"
 		due = now.Add(delays[j.attempts]).UnixMilli()
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,retry_reason=CASE WHEN ?='failed' THEN NULL ELSE retry_reason END,failure_reason=?,attempts=attempts+1,next_attempt=?,updated=?
+	result, err := s.db.ExecContext(ctx, `UPDATE library_thumbnails SET state=?,retry_reason=CASE WHEN ?='failed' THEN NULL ELSE retry_reason END,failure_reason=?,attempts=attempts+1,next_attempt=?,updated=?
  WHERE space_id=? AND path=? AND version=? AND state='running'`, state, state, string(reason), due, now.UnixMilli(), j.id, j.name, j.version)
+	if err == nil {
+		s.trackResult(j.id, result, state == "failed")
+	}
 	return err
 }
 func (s *Service) stale(ctx context.Context, j job, dir string, cause error) error {

@@ -7,7 +7,9 @@ import "path/filepath"
 type subtreeWatches struct{}
 
 func (w *catalogWatcher) watchDirectory(root, rel string) {
-	_ = w.Add(filepath.Join(root, filepath.FromSlash(rel)))
+	if w.Add(filepath.Join(root, filepath.FromSlash(rel))) != nil {
+		w.faults.Store(root, true)
+	}
 }
 
 func (w *catalogWatcher) pruneSubtreeWatches(_ map[int64]string) {}
