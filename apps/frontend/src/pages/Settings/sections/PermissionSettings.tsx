@@ -26,7 +26,7 @@ const PermissionSettings = () => {
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [permissions, setPermissions] = useState<PermissionItem[]>([]);
   const [selectedRole, setSelectedRole] = useState<string>('');
-  const [selectedPermissionKeys, setSelectedPermissionKeys] = useState<string[]>([]);
+  const [draftKeys, setDraftKeys] = useState<string[]>();
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleDescription, setNewRoleDescription] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,6 +57,7 @@ const PermissionSettings = () => {
         listRoles(),
         listPermissionDefinitions(),
       ]);
+      setDraftKeys(undefined);
       setRoles(roleList);
       setPermissions(permissionList);
       setSelectedRole((prev) => {
@@ -76,13 +77,13 @@ const PermissionSettings = () => {
     void loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    if (!selectedRoleInfo) {
-      setSelectedPermissionKeys([]);
-      return;
-    }
-    setSelectedPermissionKeys(selectedRoleInfo.permissions ?? []);
-  }, [selectedRoleInfo]);
+  const selectedPermissionKeys = draftKeys ?? selectedRoleInfo?.permissions ?? [];
+
+  const selectRole = (name: string) => {
+    if (name === selectedRole) return;
+    setDraftKeys(undefined);
+    setSelectedRole(name);
+  };
 
   const handleCreateRole = async () => {
     if (newRoleName.trim().length < 2) {
@@ -94,7 +95,7 @@ const PermissionSettings = () => {
     try {
       const created = await createRole(newRoleName.trim(), newRoleDescription.trim());
       setRoles((prev) => [...prev, { ...created, permissions: [] }].sort((a, b) => a.name.localeCompare(b.name)));
-      setSelectedRole(created.name);
+      selectRole(created.name);
       setNewRoleName('');
       setNewRoleDescription('');
       message.success(t('permissionSettings.roleCreateSuccess'));
@@ -112,7 +113,7 @@ const PermissionSettings = () => {
       await deleteRole(selectedRoleInfo.name);
       const nextRoles = roles.filter((role) => role.name !== selectedRoleInfo.name);
       setRoles(nextRoles);
-      setSelectedRole(nextRoles[0]?.name ?? '');
+      selectRole(nextRoles[0]?.name ?? '');
       message.success(t('permissionSettings.roleDeleteSuccess'));
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : t('permissionSettings.roleDeleteFailed'));
@@ -126,6 +127,7 @@ const PermissionSettings = () => {
     setSaving(true);
     try {
       await updateRolePermissions(selectedRoleInfo.name, selectedPermissionKeys);
+      setDraftKeys(undefined);
       setRoles((prev) => prev.map((role) => (
         role.name === selectedRoleInfo.name
           ? { ...role, permissions: selectedPermissionKeys }
@@ -152,13 +154,13 @@ const PermissionSettings = () => {
             <SettingGroup title={t('settingsPage.admin.roles')}>
               <div className="role-list">
                 {roles.map(role => <button key={role.name} type="button" className="settings-choice role-choice"
-                  aria-pressed={role.name === selectedRole} disabled={busy} onClick={() => setSelectedRole(role.name)}>
+                  aria-pressed={role.name === selectedRole} disabled={busy} onClick={() => selectRole(role.name)}>
                   <strong>{role.name}</strong>
                   <small>{t('settingsPage.admin.grants', { count: role.permissions?.length ?? 0 })}</small>
                 </button>)}
               </div>
               <Select className="role-picker" aria-label={t('permissionSettings.selectRolePlaceholder')}
-                disabled={busy} value={selectedRole || undefined} onChange={setSelectedRole}
+                disabled={busy} value={selectedRole || undefined} onChange={selectRole}
                 options={roles.map(role => ({ value: role.name, label: role.name }))} />
             </SettingGroup>
           </div>
@@ -180,8 +182,10 @@ const PermissionSettings = () => {
                     checked={selectedPermissionKeys.includes(permission.key)}
                     onChange={event => {
                       const checked = event.target.checked;
-                      setSelectedPermissionKeys(previous => checked ? [...previous, permission.key]
-                        : previous.filter(key => key !== permission.key));
+                      setDraftKeys(previous => {
+                        const keys = previous ?? selectedRoleInfo.permissions ?? [];
+                        return checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key);
+                      });
                     }}>
                     <span className="settings-permission-label">
                       {permission.description}
