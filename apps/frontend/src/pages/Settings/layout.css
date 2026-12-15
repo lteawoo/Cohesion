@@ -333,3 +333,18 @@ aside.settings-detail { position: sticky; top: 0; }
 @media (min-width: 929px) {
   .server-controls { position: sticky; top: 0; }
 }
+
+.storage-layout > .settings-group + .settings-group { margin-top: 0; }
+.storage-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.storage-connection + .storage-connection {
+  border-top: 1px solid var(--ant-color-border-secondary);
+  padding-top: 16px;
+}
+.storage-connection h3 { margin: 0; font-size: 16px; }
+.storage-connection .ant-space { margin-top: 8px; }
+.storage-connection [role=status] { color: var(--ant-color-success-text); }

@@ -1246,6 +1246,8 @@ const enTranslations = {
   externalStorage: {
     title: "External storage",
     connections: "Saved connections",
+    lastSuccess: "Last successful connection",
+    testPassed: "Connection test passed.",
     connection: "Connection",
     newConnection: "New connection",
     empty: "No saved connections.",
