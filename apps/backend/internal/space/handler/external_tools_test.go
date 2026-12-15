@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,12 +43,12 @@ func TestPublishCompleteToolPair(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer archive.Close()
-		return publishBundle(t.Context(), root, archive, bytes.NewReader(body), sum, func(ctx context.Context, path, name string) string {
+		return publishBundle(t.Context(), root, archive, bytes.NewReader(body), sum, func(ctx context.Context, path, name string) (string, error) {
 			data, err := os.ReadFile(path)
 			if err != nil || string(data) != name {
-				return ""
+				return "", fmt.Errorf("unexpected binary")
 			}
-			return bundleVersion + "-essentials_build"
+			return bundleVersion + "-essentials_build", nil
 		})
 	}
 	both := makePackage("ffmpeg", "ffprobe")
@@ -58,6 +59,18 @@ func TestPublishCompleteToolPair(t *testing.T) {
 	dir := activeBundle(root)
 	if dir == "" {
 		t.Fatal("bundle not active")
+	}
+	for _, failure := range []error{context.DeadlineExceeded, fmt.Errorf("invalid version output")} {
+		archive, err := os.CreateTemp(t.TempDir(), "archive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = publishBundle(t.Context(), root, archive, bytes.NewReader(both), hash(both),
+			func(context.Context, string, string) (string, error) { return "", failure })
+		archive.Close()
+		if !errors.Is(err, failure) || activeBundle(root) != dir {
+			t.Fatalf("expected %v and unchanged bundle, got %v", failure, err)
+		}
 	}
 	partial := makePackage("ffmpeg")
 	for _, test := range []struct {
