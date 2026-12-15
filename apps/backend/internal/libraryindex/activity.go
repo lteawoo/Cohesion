@@ -13,6 +13,7 @@ import (
 )
 
 type ActivitySpace struct {
+	times           timing
 	SpaceID         int64  `json:"spaceId"`
 	SpaceName       string `json:"spaceName"`
 	Revision        int64  `json:"revision"`
@@ -24,6 +25,7 @@ type ActivitySpace struct {
 }
 
 type ActivityItem struct {
+	ETA            int                         `json:"eta,omitempty"`
 	FailureReasons map[string]ThumbnailFailure `json:"failureReasons,omitempty"`
 	FailurePaths   []string                    `json:"failurePaths"`
 	ID             string                      `json:"id"`
@@ -42,9 +44,10 @@ type ActivityItem struct {
 }
 
 type ActivityReport struct {
-	Spaces []ActivitySpace `json:"spaces"`
-	Active []ActivityItem  `json:"active"`
-	Recent []ActivityItem  `json:"recent"`
+	AdminAlerts int             `json:"adminAlerts,omitempty"`
+	Spaces      []ActivitySpace `json:"spaces"`
+	Active      []ActivityItem  `json:"active"`
+	Recent      []ActivityItem  `json:"recent"`
 }
 
 func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, error) {
@@ -62,16 +65,17 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.space_name,COALESCE(l.revision,0),COALESCE(p.revision,0),COALESCE(l.offline,0),COALESCE(c.paused,0),
- (SELECT COUNT(*) FROM library_thumbnails t WHERE t.space_id=s.id AND t.state IN ('queued','running','failed') AND (t.state='failed' OR t.retry_reason IS NOT NULL))
+ COUNT(*) FILTER(WHERE t.state='failed' OR t.retry_reason IS NOT NULL),`+workTiming+`
  FROM space s LEFT JOIN library_policy c ON c.space_id=s.id LEFT JOIN library_space_state l ON l.space_id=s.id LEFT JOIN library_preview_revision p ON p.space_id=s.id
- WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id`, string(allowed))
+ LEFT JOIN library_thumbnails t ON t.space_id=s.id AND t.state IN ('queued','running','failed')
+ WHERE s.id IN (SELECT value FROM json_each(?)) GROUP BY s.id ORDER BY s.id`, string(allowed))
 	if err != nil {
 		return report, err
 	}
 	spaces := map[int64]ActivitySpace{}
 	for rows.Next() {
 		var v ActivitySpace
-		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.Revision, &v.PreviewRevision, &v.Offline, &v.Paused, &v.Unresolved); err != nil {
+		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.Revision, &v.PreviewRevision, &v.Offline, &v.Paused, &v.Unresolved, &v.times.queued, &v.times.running, &v.times.retry); err != nil {
 			rows.Close()
 			return report, err
 		}
@@ -98,8 +102,15 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 		seen[r.ID] = true
 	}
 	s.mu.Lock()
+	now := time.Now()
+	diagnostics := make(map[int64]Diagnostics)
 	for i := range report.Spaces {
 		sp := &report.Spaces[i]
+		d := s.diagnose(sp.SpaceID, sp.Paused || sp.Offline, sp.times, now)
+		diagnostics[sp.SpaceID] = d
+		if !sp.Paused && (sp.Offline || sp.Unresolved > 0 || d.Watch != "healthy" || d.ScanStalled || d.ThumbnailStalled) {
+			report.AdminAlerts++
+		}
 		if !sp.Offline {
 			continue
 		}
@@ -113,6 +124,12 @@ func (s *Service) Activity(ctx context.Context, ids []int64) (ActivityReport, er
 			sp.Connection = "changed"
 		default:
 			sp.Connection = "offline"
+		}
+	}
+	for i := range report.Active {
+		v := &report.Active[i]
+		if v.Kind == "thumbnail" && v.Status == "running" {
+			v.ETA = diagnostics[v.SpaceID].estimate(v.Total - v.Completed - v.Failed)
 		}
 	}
 	for id, v := range s.scanActivity {
@@ -231,6 +248,7 @@ func (s *Service) startScan(id int64, paths map[string]bool) ActivityItem {
 	if s.scanActivity == nil {
 		s.scanActivity = map[int64]ActivityItem{}
 	}
+	s.metricsFor(id).scan = time.Now()
 	s.scanActivity[id] = v
 	s.progress[id] = 0
 	s.mu.Unlock()
@@ -249,6 +267,7 @@ func (s *Service) scanPosition(id int64, p string, discovered int) {
 	v := s.scanActivity[id]
 	v.CurrentPath = p
 	v.Discovered = discovered
+	s.metricsFor(id).scan = time.Now()
 	s.scanActivity[id] = v
 	s.progress[id] = discovered
 	s.mu.Unlock()

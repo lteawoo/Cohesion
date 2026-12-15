@@ -37,14 +37,17 @@ func (w *catalogWatcher) watchDirectory(root, rel string) {
 	}
 	name, err := windows.UTF16PtrFromString(root)
 	if err != nil {
+		w.faults.Store(root, true)
 		return
 	}
 	h, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OVERLAPPED, 0)
 	if err != nil {
+		w.faults.Store(root, true)
 		return
 	}
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
+		w.faults.Store(root, true)
 		windows.CloseHandle(h)
 		return
 	}
@@ -55,6 +58,9 @@ func (w *catalogWatcher) watchDirectory(root, rel string) {
 		defer close(watch.done)
 		defer windows.CloseHandle(h)
 		watch.read(h, ready, func(rel string) { w.changed(filepath.Join(root, rel)) })
+		if result, err := windows.WaitForSingleObject(watch.stop, 0); err != nil || result != windows.WAIT_OBJECT_0 {
+			w.faults.Store(root, true)
+		}
 	}()
 	// Register the initial read before the scanner enumerates this subtree.
 	<-ready

@@ -167,7 +167,8 @@ describe('SettingsPage', () => {
 
     expect(view.getByText('settingsPage.sections.profile')).toBeTruthy();
     expect(view.getByText('settingsPage.sections.general')).toBeTruthy();
-    expect(view.getByText('settingsPage.sections.appearance')).toBeTruthy();
+    expect(view.queryByText('settingsPage.sections.appearance')).toBeNull();
+    expect(view.queryByText('settingsPage.connections')).toBeNull();
     expect(view.getByText('settingsPage.sections.about')).toBeTruthy();
     expect(view.queryByText('settingsPage.sections.server')).toBeNull();
     expect(view.queryByText('settingsPage.sections.spaces')).toBeNull();
@@ -224,12 +225,21 @@ describe('SettingsPage', () => {
     expect(view.getByText('settingsPage.sections.auditLogs')).toBeTruthy();
 
     await user.click(view.getByText('settingsPage.sections.server'));
+    expect(h.navigate).toHaveBeenCalledWith('/settings/server');
+    h.location.pathname = '/settings/server';
+    view.rerender(<SettingsPage />);
     expect(view.getByTestId('server-section')).toBeTruthy();
 
     await user.click(view.getByText('settingsPage.sections.spaces'));
+    expect(h.navigate).toHaveBeenCalledWith('/settings/spaces');
+    h.location.pathname = '/settings/spaces';
+    view.rerender(<SettingsPage />);
     expect(view.getByTestId('spaces-section')).toBeTruthy();
 
     await user.click(view.getByText('settingsPage.sections.auditLogs'));
+    expect(h.navigate).toHaveBeenCalledWith('/settings/auditLogs');
+    h.location.pathname = '/settings/auditLogs';
+    view.rerender(<SettingsPage />);
     expect(view.getByTestId('auditLogs-section')).toBeTruthy();
   });
 
@@ -245,6 +255,9 @@ describe('SettingsPage', () => {
     expect(openMenu.getAttribute('aria-expanded')).toBe('true');
 
     await user.click(view.getByRole('button', { name: 'settingsPage.sections.server' }));
+    expect(h.navigate).toHaveBeenCalledWith('/settings/server');
+    h.location.pathname = '/settings/server';
+    view.rerender(<SettingsPage />);
     expect(view.getByTestId('server-section')).toBeTruthy();
     expect(openMenu.getAttribute('aria-expanded')).toBe('false');
     expect(view.queryByRole('button', { name: 'settingsPage.sections.server' })).toBeNull();

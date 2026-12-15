@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Button, Grid, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Input, Modal, Popconfirm, Select, Space, Typography } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import SettingsDetail from '../components/SettingsDetail';
 import type { ChangeEvent } from 'react';
 import {
   type AccountRole,
@@ -45,12 +45,13 @@ const defaultCreateForm: CreateAccountForm = {
 };
 
 const AccountSettings = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const canWrite = user?.permissions.includes('account.write') ?? false;
   const canReadSpaces = user?.permissions?.includes('space.read') ?? false;
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.lg;
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<number>();
+  const [detailOpen, setDetailOpen] = useState(false);
   const { message } = App.useApp();
   const [users, setUsers] = useState<AccountUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -70,15 +71,13 @@ const AccountSettings = () => {
   const [spacePermissionMap, setSpacePermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [permissionSaving, setPermissionSaving] = useState(false);
-  const [roleOptions, setRoleOptions] = useState<{ value: AccountRole; label: string }[]>([
-    { value: 'admin', label: 'admin' },
-    { value: 'user', label: 'user' },
-  ]);
-
-  const roleLabelMap = useCallback((role: AccountRole) => {
-    const found = roleOptions.find((item) => item.value === role);
-    return found?.label ?? role;
-  }, [roleOptions]);
+  const [roleNames, setRoleNames] = useState<AccountRole[]>(['admin', 'user']);
+  const roleLabel = (name: AccountRole) => {
+    if (name === 'admin') return t('profileSettings.roleAdmin');
+    if (name === 'user') return t('profileSettings.roleUser');
+    return name;
+  };
+  const roleOptions = roleNames.map(value => ({ value, label: roleLabel(value) }));
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -99,10 +98,7 @@ const AccountSettings = () => {
   const loadRoles = useCallback(async () => {
     try {
       const roles = await listRoles();
-      setRoleOptions(roles.map((role) => ({
-        value: role.name,
-        label: role.name,
-      })));
+      setRoleNames(roles.map(role => role.name));
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : t('accountSettings.loadRolesFailed'));
     }
@@ -256,105 +252,91 @@ const AccountSettings = () => {
     }
   };
 
-  const columns: ColumnsType<AccountUser> = [
-    {
-      title: t('accountSettings.columnUsername'),
-      dataIndex: 'username',
-      key: 'username',
-      width: isMobile ? 120 : 180,
-      ellipsis: true,
-      render: (value: string) => <Text code>{value}</Text>,
-    },
-    {
-      title: t('accountSettings.columnNickname'),
-      dataIndex: 'nickname',
-      key: 'nickname',
-      width: isMobile ? 120 : 180,
-      ellipsis: true,
-    },
-    {
-      title: t('accountSettings.columnRole'),
-      dataIndex: 'role',
-      key: 'role',
-      width: 110,
-      render: (role: AccountRole) => (
-        <Tag color={role === 'admin' ? 'gold' : 'default'}>
-          {roleLabelMap(role)}
-        </Tag>
-      ),
-    },
-    {
-      title: t('accountSettings.columnActions'),
-      key: 'actions',
-      width: isMobile ? 220 : 280,
-      render: (_: unknown, record: AccountUser) => (
-        <Space size="small" wrap>
-          <Button
-            size="small"
-            onClick={() => void loadAccountPermissions(record)}
-          >
-            {t('accountSettings.spacePermissionsButton')}
-          </Button>
-          <Button
-            disabled={!canWrite}
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => handleOpenEdit(record)}
-          >
-            {t('accountSettings.edit')}
-          </Button>
-          <Popconfirm
-            title={t('accountSettings.deleteAccountTitle')}
-            description={t('accountSettings.deleteAccountDescription', { username: record.username })}
-            okText={t('accountSettings.delete')}
-            cancelText={t('accountSettings.cancel')}
-            disabled={!canWrite}
-            onConfirm={() => void handleDelete(record)}
-          >
-            <Button
-              size="small"
-              disabled={!canWrite}
-              danger
-              icon={<DeleteOutlined />}
-              loading={deletingId === record.id}
-            >
-              {t('accountSettings.delete')}
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
+  const term = query.trim().toLowerCase();
+  const filtered = users.filter(item => [item.nickname ?? '', item.username].some(field => field.toLowerCase().includes(term)));
+  const record = filtered.find(item => item.id === selectedId) ?? filtered[0];
+  const accountActions = record && (
+    <Space key={record.id} size="small" wrap>
+      <Button
+        onClick={() => void loadAccountPermissions(record)}
+      >
+        {t('accountSettings.spacePermissionsButton')}
+      </Button>
+      <Button
+        disabled={!canWrite}
+        icon={<EditOutlined />}
+        onClick={() => handleOpenEdit(record)}
+      >
+        {t('accountSettings.edit')}
+      </Button>
+      <Popconfirm
+        title={t('accountSettings.deleteAccountTitle')}
+        description={t('accountSettings.deleteAccountDescription', { username: record.username })}
+        okText={t('accountSettings.delete')}
+        cancelText={t('accountSettings.cancel')}
+        disabled={!canWrite}
+        onConfirm={() => void handleDelete(record)}
+      >
+        <Button
+          disabled={!canWrite}
+          danger
+          icon={<DeleteOutlined />}
+          loading={deletingId === record.id}
+        >
+          {t('accountSettings.delete')}
+        </Button>
+      </Popconfirm>
+    </Space>
+  );
 
   return (
     <div className="settings-section">
-      <SettingSectionHeader title={t('accountSettings.sectionTitle')} subtitle={t('accountSettings.sectionSubtitle')} />
-
-      <Space size="small" wrap>
-        <Button icon={<ReloadOutlined />} onClick={() => void loadUsers()} size="small">
-          {t('accountSettings.refresh')}
-        </Button>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          size="small"
-          disabled={!canWrite}
-          onClick={() => setIsCreateModalOpen(true)}
-        >
+      <div className="settings-toolbar">
+        <SettingSectionHeader title={t('accountSettings.sectionTitle')} subtitle={t('accountSettings.sectionSubtitle')} />
+        <Button type="primary" icon={<PlusOutlined />} disabled={!canWrite} onClick={() => setIsCreateModalOpen(true)}>
           {t('accountSettings.addAccount')}
         </Button>
-      </Space>
+      </div>
 
-      <Table<AccountUser>
-        rowKey="id"
-        size="small"
-        loading={loading}
-        columns={columns}
-        dataSource={users}
-        pagination={false}
-        scroll={{ x: isMobile ? 580 : undefined }}
-        locale={{ emptyText: t('accountSettings.emptyAccounts') }}
-      />
+      <div className="settings-split">
+        <section className="settings-card" aria-busy={loading}>
+          <div className="settings-toolbar">
+            <h2>{t('settingsPage.allAccounts')} <small>{filtered.length}</small></h2>
+            <div className="account-filter">
+              <Input value={query} allowClear aria-label={t('settingsPage.searchAccounts')} placeholder={t('settingsPage.searchAccounts')}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
+              <Button icon={<ReloadOutlined />} loading={loading} title={t('accountSettings.refresh')}
+                aria-label={t('accountSettings.refresh')} onClick={() => void loadUsers()} />
+            </div>
+          </div>
+          <div className="account-row account-caption" aria-hidden="true">
+            <span>{t('accountSettings.columnUsername')}</span><span>{t('accountSettings.columnRole')}</span>
+            <span className="account-date">{t('settingsPage.created')}</span>
+          </div>
+          {!filtered.length && <p role="status">{t(loading ? 'accountSettings.loading' : term ? 'settingsPage.noResults' : 'accountSettings.emptyAccounts')}</p>}
+          {filtered.map(item => <button key={item.id} type="button" className="account-row settings-choice"
+            aria-pressed={record?.id === item.id} onClick={() => { setSelectedId(item.id); setDetailOpen(true); }}>
+            <span className="settings-identity">
+              <span className="settings-avatar" aria-hidden="true">{Array.from(item.nickname || item.username)[0]}</span>
+              <span><strong>{item.nickname || item.username}</strong>{item.nickname && <small>{item.username}</small>}</span>
+            </span>
+            <span>{roleLabel(item.role)}</span>
+            <span className="account-date">{new Date(item.createdAt).toLocaleDateString(i18n?.resolvedLanguage)}</span>
+            <span className="settings-chevron" aria-hidden="true">›</span>
+          </button>)}
+        </section>
+        {record && <SettingsDetail title={t('settingsPage.accountDetails')} open={detailOpen && record.id === selectedId} onClose={() => setDetailOpen(false)}>
+          <div className="settings-identity">
+            <span className="settings-avatar" aria-hidden="true">{Array.from(record.nickname || record.username)[0]}</span>
+            <div><h2>{record.nickname || record.username}</h2><small>@{record.username}</small></div>
+          </div>
+          <dl>
+            <div><dt>{t('accountSettings.columnRole')}</dt><dd>{roleLabel(record.role)}</dd></div>
+            <div><dt>{t('settingsPage.created')}</dt><dd>{new Date(record.createdAt).toLocaleDateString(i18n?.resolvedLanguage)}</dd></div>
+          </dl>
+          {accountActions}
+        </SettingsDetail>}
+      </div>
 
       <Modal
         title={t('accountSettings.createModalTitle')}

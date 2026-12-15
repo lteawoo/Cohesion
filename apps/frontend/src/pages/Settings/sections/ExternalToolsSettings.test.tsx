@@ -22,3 +22,17 @@ it('opens a linked tool, distinguishes partial support, then refreshes both capa
   expect(apiFetch).toHaveBeenLastCalledWith('/api/external-tools/ffmpeg/install', expect.objectContaining({ method: 'POST' }));
   expect(view.queryByRole('button', { name: 'tools.install' })).toBeNull();
 });
+
+it('opens a single tool by default and lets the user collapse its diagnostics', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json([{
+    id: 'ffmpeg', binaries: [{ name: 'ffmpeg', path: '/usr/bin/ffmpeg', version: '8' }],
+    canInstall: false, os: 'linux', capabilities: { thumbnail: true },
+  }]));
+  const view = render(<MemoryRouter><ExternalToolsSettings /></MemoryRouter>);
+  const toggle = await view.findByRole('button', { name: /tools.ffmpegPurpose/ });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(view.getByText('/usr/bin/ffmpeg')).toBeTruthy();
+  await userEvent.setup().click(toggle);
+  expect(view.queryByText('/usr/bin/ffmpeg')).toBeNull();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});

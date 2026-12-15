@@ -44,7 +44,7 @@ it('fetches relative paths on expansion, pages with opaque cursors and ignores a
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
     .mockResolvedValueOnce(detail('films/current.mkv'));
   const view = render(<FileProcessingSettings />);
-  await view.findByText('Films');
+  await view.findByRole('heading', { name: 'Films' });
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(view.getByText('processing.installHint')).toBeTruthy();
   await user.click(view.getByRole('button', { name: 'processing.unresolved-2' }));
@@ -103,4 +103,39 @@ it('offers recovery for a failed read without retaining old file details', async
   await user.click(view.getByText('processing.reload'));
   await view.findByText('restored.mkv');
   expect(view.queryByRole('alert')).toBeNull();
+});
+
+it('shows the affected space before opening diagnostics and links to failures', async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ slots: 2, ffmpegAvailable: true,
+    spaces: [{ ...space, diagnostics: { watch: 'degraded', nextRetry: 123456, thumbnailStalled: true } }] }))
+    .mockResolvedValueOnce(detail('film.mp4'));
+  const view = render(<FileProcessingSettings />);
+  await view.findByText('diagnostics.watchIssue');
+  expect(view.getByText('diagnostics.thumbnailIssue')).toBeTruthy();
+  expect(view.container.querySelectorAll('.processing-warning button')).toHaveLength(2);
+  const summary = view.container.querySelector('summary')!;
+  expect(summary.parentElement?.hasAttribute('open')).toBe(false);
+  await user.click(summary);
+  expect(summary.parentElement?.hasAttribute('open')).toBe(true);
+  expect(view.getByText(/diagnostics.retry/)).toBeTruthy();
+  await user.click(view.getByText('diagnostics.view'));
+  await view.findByText('film.mp4');
+});
+
+it('shows failures only for the chosen space and keeps estimates scoped', async () => {
+  const user = userEvent.setup();
+  const diagnostics = { watch: 'healthy', eta: 80 };
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ slots: 2, ffmpegAvailable: true, spaces: [
+    { ...space, failed: 0, diagnostics }, { ...space, spaceId: 4, spaceName: 'Photos', diagnostics },
+  ] })).mockResolvedValueOnce(detail('photo.jpg'));
+  const view = render(<FileProcessingSettings />);
+  await view.findByRole('heading', { name: 'Films' });
+  expect(view.container.querySelector('.processing-overview dl')?.textContent).not.toContain('diagnostics.minutes');
+  await user.click(view.getByRole('button', { name: /Photos/ }));
+  await user.click(view.getByRole('button', { name: 'processing.unresolved-2' }));
+  expect(apiFetch).toHaveBeenLastCalledWith('/api/library/processing/4/failures?limit=50', expect.anything());
+  await view.findByText('photo.jpg');
+  await user.click(view.getByRole('button', { name: /Films/ }));
+  expect(view.queryByText('photo.jpg')).toBeNull();
 });

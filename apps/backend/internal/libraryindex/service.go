@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -24,6 +25,8 @@ const searchFreshnessWait = 2 * time.Second
 type Renderer func(context.Context, *os.File) ([]byte, error)
 type Service struct {
 	// scanActivity is guarded by mu and exists only while a walk is in progress.
+	metrics      map[int64]*progressMetrics
+	lastWork     time.Time
 	rootChanged  map[int64]bool
 	scanActivity map[int64]ActivityItem
 
@@ -51,7 +54,7 @@ type Service struct {
 
 func New(db *sql.DB, render Renderer, exclude ...func(string) (bool, error)) (*Service, error) {
 	s := &Service{
-		db: db, search: spacestore.NewSearchIndexStore(db), render: render,
+		lastWork: time.Now(), db: db, search: spacestore.NewSearchIndexStore(db), render: render,
 		rootChanged: make(map[int64]bool), pending: make(map[int64]map[string]bool), progress: make(map[int64]int), roots: make(map[int64]string),
 		requested: make(map[int64]uint64), settled: make(map[int64]uint64), advanced: make(chan struct{}),
 		changed: make(chan struct{}, 1), work: make(chan struct{}),
@@ -157,7 +160,7 @@ func (s *Service) replaceWatcher(ctx context.Context) error {
 		return err
 	}
 	w := &catalogWatcher{Watcher: native, changed: s.onFilesystemChange}
-	w.reader.Go(func() { s.watch(ctx, native) })
+	w.reader.Go(func() { s.watch(ctx, w) })
 	s.mu.Lock()
 	old := s.watcher
 	s.watcher = w
@@ -199,6 +202,13 @@ func (s *Service) Run(ctx context.Context) {
 				return
 			case <-time.After(250 * time.Millisecond):
 			}
+			if s.watcher == nil || s.watcher.lost.Load() {
+				if err := s.replaceWatcher(ctx); err == nil {
+					s.Notify(0)
+				} else {
+					slog.Warn("library watcher unavailable", "error", err)
+				}
+			}
 			if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("library reconciliation", "error", err)
 			}
@@ -206,7 +216,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) watch(ctx context.Context, w *fsnotify.Watcher) {
+func (s *Service) watch(ctx context.Context, w *catalogWatcher) {
+	defer w.lost.Store(true)
 	for {
 		select {
 		case <-ctx.Done():
@@ -233,6 +244,8 @@ func (s *Service) watch(ctx context.Context, w *fsnotify.Watcher) {
 type catalogWatcher struct {
 	*fsnotify.Watcher
 	subtreeWatches
+	lost    atomic.Bool
+	faults  sync.Map // root paths with incomplete coverage
 	reader  sync.WaitGroup
 	changed func(string)
 	// Only the reconciliation loop reads or sets this flag.

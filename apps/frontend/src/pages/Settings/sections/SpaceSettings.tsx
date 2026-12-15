@@ -1,6 +1,6 @@
 import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
 import { ReloadOutlined } from '@ant-design/icons';
-import { App, Button, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Input, InputNumber, Select, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -48,7 +48,7 @@ const SpaceSettings = () => {
   const [memberSaving, setMemberSaving] = useState(false);
   const [memberAccounts, setMemberAccounts] = useState<AccountUser[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<SpaceMember[]>([]);
-  const [selectedMemberSpaceId, setSelectedMemberSpaceId] = useState<number | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
   const [memberPermissionMap, setMemberPermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const renameSpace = useSpaceStore((state) => state.renameSpace);
@@ -59,7 +59,8 @@ const SpaceSettings = () => {
   const canWriteSpaceSettings = permissions.includes('space.write');
   const canReadSpaceMembers = canReadSpaceSettings && permissions.includes('account.read');
   const canWriteSpaceMembers = canWriteSpaceSettings && permissions.includes('account.write');
-  const activeMemberSpaceId = selectedMemberSpaceId ?? spaceUsages[0]?.spaceId ?? null;
+  const current = spaceUsages.find(item => item.spaceId === selectedSpaceId) ?? spaceUsages[0];
+  const activeSpaceId = current?.spaceId ?? null;
 
   const permissionLabel = useCallback((permission?: SpacePermission) => {
     switch (permission) {
@@ -143,21 +144,13 @@ const SpaceSettings = () => {
   }, [canReadSpaceSettings, refreshSpaceSettings]);
 
   useEffect(() => {
-    if (!canReadSpaceMembers) {
-      setSelectedMemberSpaceId(null);
+    if (!canReadSpaceMembers || !spaceUsages.length) {
+      setLoadedMemberSpaceId(null);
       setMemberAccounts([]);
       setSpaceMembers([]);
       setMemberPermissionMap({});
-      return;
     }
-    if (spaceUsages.length === 0) {
-      setSelectedMemberSpaceId(null);
-      setMemberAccounts([]);
-      setSpaceMembers([]);
-      setMemberPermissionMap({});
-      return;
-    }
-    setSelectedMemberSpaceId((current) => (
+    setSelectedSpaceId((current) => (
       current != null && spaceUsages.some((item) => item.spaceId === current)
         ? current
         : spaceUsages[0]?.spaceId ?? null
@@ -165,12 +158,12 @@ const SpaceSettings = () => {
   }, [canReadSpaceMembers, spaceUsages]);
 
   useEffect(() => {
-    if (!canReadSpaceMembers || activeMemberSpaceId == null) {
+    if (!canReadSpaceMembers || activeSpaceId == null) {
       return;
     }
-    void loadMembers(activeMemberSpaceId);
+    void loadMembers(activeSpaceId);
     return () => { memberRequest.current = null; };
-  }, [activeMemberSpaceId, canReadSpaceMembers, loadMembers]);
+  }, [activeSpaceId, canReadSpaceMembers, loadMembers]);
 
   const handleNameDraftChange = (spaceId: number, value: string) => {
     setNameDrafts((prev) => ({
@@ -274,7 +267,7 @@ const SpaceSettings = () => {
   };
 
   const handleSaveMembers = async () => {
-    if (activeMemberSpaceId == null || loadedMemberSpaceId !== activeMemberSpaceId) {
+    if (activeSpaceId == null || loadedMemberSpaceId !== activeSpaceId) {
       return;
     }
     if (!canWriteSpaceMembers) {
@@ -288,13 +281,13 @@ const SpaceSettings = () => {
         .filter(([, permission]) => Boolean(permission))
         .map(([userId, permission]) => ({
           userId: Number(userId),
-          spaceId: activeMemberSpaceId,
+          spaceId: activeSpaceId,
           permission: permission as SpacePermission,
         }));
 
-      await updateSpaceMembers(activeMemberSpaceId, payload);
+      await updateSpaceMembers(activeSpaceId, payload);
       await Promise.all([
-        loadMembers(activeMemberSpaceId),
+        loadMembers(activeSpaceId),
         fetchSpaces(),
       ]);
       message.success(t('spaceSettings.saveMembersSuccess'));
@@ -382,138 +375,120 @@ const SpaceSettings = () => {
       assignedPermission: member.permission,
     }));
 
-  const memberColumns = [
-    {
-      title: t('spaceSettings.memberColumnUsername'),
-      dataIndex: 'username',
-      key: 'username',
-      render: (value: string) => <Text code>{value}</Text>,
-    },
-    {
-      title: t('spaceSettings.memberColumnNickname'),
-      dataIndex: 'nickname',
-      key: 'nickname',
-    },
-    {
-      title: t('spaceSettings.memberColumnRole'),
-      dataIndex: 'role',
-      key: 'role',
-      render: (value: string) => <Tag>{value}</Tag>,
-    },
-    {
-      title: t('spaceSettings.memberColumnPermission'),
-      key: 'permission',
-      render: (_: unknown, item: SpaceMemberRow) => (
-        canWriteSpaceMembers ? (
-          <Select<SpacePermission>
-            size="small"
-            value={memberPermissionMap[item.id]}
-            allowClear
-            placeholder={t('spaceSettings.memberPermissionNone')}
-            style={{ minWidth: 140 }}
-            options={[
-              { value: 'read', label: permissionLabel('read') },
-              { value: 'write', label: permissionLabel('write') },
-              { value: 'manage', label: permissionLabel('manage') },
-            ]}
-            onChange={(value: SpacePermission | undefined) => handleMemberPermissionChange(item.id, value)}
-          />
-        ) : item.assignedPermission ? (
-          <Tag color="processing">{permissionLabel(item.assignedPermission)}</Tag>
-        ) : (
-          <Text type="secondary">{permissionLabel(undefined)}</Text>
-        )
-      ),
-    },
-  ];
-
+  const memberControl = (item: SpaceMemberRow) => canWriteSpaceMembers ? (
+    <Select<SpacePermission>
+      aria-label={item.username + ' · ' + t('spaceSettings.memberColumnPermission')}
+      disabled={memberLoading || memberSaving}
+      value={memberPermissionMap[item.id]}
+      allowClear
+      placeholder={t('spaceSettings.memberPermissionNone')}
+      className="member-permission"
+      options={[
+        { value: 'read', label: permissionLabel('read') },
+        { value: 'write', label: permissionLabel('write') },
+        { value: 'manage', label: permissionLabel('manage') },
+      ]}
+      onChange={(value: SpacePermission | undefined) => handleMemberPermissionChange(item.id, value)}
+    />
+  ) : item.assignedPermission ? (
+    <Tag color="processing">{permissionLabel(item.assignedPermission)}</Tag>
+  ) : (
+    <Text type="secondary">{permissionLabel(undefined)}</Text>
+  );
   return (
     <div className="settings-section" lang={i18n?.resolvedLanguage}>
       <SettingSectionHeader title={t('spaceSettings.sectionTitle')} subtitle={t('spaceSettings.sectionSubtitle')} />
 
       {indexTarget && <IndexDialog target={indexTarget} onClose={() => setIndexTarget(undefined)} />}
-      <SettingGroup
-        title={t('spaceSettings.usageTitle')}
-        action={(
-          <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
-            {t('spaceSettings.refresh')}
-          </Button>
-        )}
-      >
-        <div className="space-settings-usage-list" aria-busy={usageLoading}>
-          {spaceUsages.map((item) => (
-            <article key={item.spaceId} className="space-settings-usage-item" aria-labelledby={`space-usage-${item.spaceId}`}>
-              <h3 id={`space-usage-${item.spaceId}`}>{item.spaceName}</h3>
-              <SpaceCapacity item={item} />
-              {user?.role === 'admin' && !item.unavailable && <Button size="small"
-                onClick={() => setIndexTarget({ id: item.spaceId, name: item.spaceName, settings: true })}>{t('indexing.settings')}</Button>}
-              {canWriteSpaceSettings && (
-                <details className="space-settings-editor">
-                  <summary>{t('spaceSettings.editSpace')}</summary>
-                  {renderSpaceEditor(item)}
-                </details>
+      <div className="settings-toolbar space-picker">
+        <label htmlFor="settings-space">{t('spaceSettings.memberSpacePlaceholder')}</label>
+        <Select<number>
+          id="settings-space"
+          disabled={memberSaving || usageLoading || !current || rowSaving[current.spaceId]}
+          value={activeSpaceId ?? undefined}
+          placeholder={t('spaceSettings.memberSpacePlaceholder')}
+          aria-label={t('spaceSettings.memberSpacePlaceholder')}
+          className="settings-input-compact"
+          options={spaceUsages.map((item) => ({
+            value: item.spaceId,
+            label: item.spaceName,
+          }))}
+          onChange={(value: number | undefined) => setSelectedSpaceId(value ?? null)}
+        />
+        <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
+          {t('spaceSettings.refresh')}
+        </Button>
+      </div>
+
+      <div className={canReadSpaceMembers ? 'admin-columns' : 'admin-single'}>
+        <SettingGroup title={t('spaceSettings.usageTitle')} action={current && user?.role === 'admin' && !current.unavailable
+          ? <Button onClick={() => setIndexTarget({ id: current.spaceId, name: current.spaceName, settings: true })}>{t('indexing.settings')}</Button>
+          : undefined}>
+          {current && <SpaceCapacity item={current} />}
+          {current && canWriteSpaceSettings && (
+            <details key={current.spaceId} className="space-settings-editor">
+              <summary>{t('spaceSettings.editSpace')}</summary>
+              {renderSpaceEditor(current)}
+            </details>
+          )}
+          {!current && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
+        </SettingGroup>
+        {canReadSpaceMembers ? (
+          <SettingGroup title={t('spaceSettings.memberTitle')}>
+            <Space orientation="vertical" size="middle" className="settings-stack-full">
+              <Space size={8} wrap>
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => activeSpaceId != null ? void loadMembers(activeSpaceId) : undefined}
+                  loading={memberLoading}
+                  disabled={activeSpaceId == null}
+                >
+                  {t('spaceSettings.refreshMembers')}
+                </Button>
+                {canWriteSpaceMembers ? (
+                  <Button
+                    type="primary"
+                    onClick={() => void handleSaveMembers()}
+                    loading={memberSaving}
+                    disabled={memberLoading || activeSpaceId == null || loadedMemberSpaceId !== activeSpaceId}
+                  >
+                    {t('spaceSettings.saveMembersAction')}
+                  </Button>
+                ) : null}
+              </Space>
+              <Text type="secondary">
+                {canWriteSpaceMembers ? t('spaceSettings.memberDescription') : t('spaceSettings.memberReadOnlyDescription')}
+              </Text>
+              {activeSpaceId == null ? (
+                <Text type="secondary">{t('spaceSettings.memberEmptySpaces')}</Text>
+              ) : (
+                <div aria-busy={memberLoading}>
+                  {loadedMemberSpaceId === activeSpaceId && (memberRows.length ? memberRows.map(item => (
+                    <div className="member-row" key={item.id}>
+                      <div>
+                        <strong>{item.nickname || item.username}</strong>
+                        <small>{item.nickname && <bdi>{item.username}</bdi>} {item.role && <span>{item.role}</span>}</small>
+                      </div>
+                      {memberControl(item)}
+                    </div>
+                  )) : <Text type="secondary">{t('spaceSettings.memberEmptyAccounts')}</Text>)}
+                </div>
               )}
+            </Space>
+          </SettingGroup>
+        ) : null}
+      </div>
+      {spaceUsages.length > 1 && <details className="settings-card admin-disclosure">
+        <summary>{t('settingsPage.admin.compareUsage')}</summary>
+        <div className="space-settings-usage-list">
+          {spaceUsages.filter(item => item.spaceId !== activeSpaceId).map(item => (
+            <article className="space-settings-usage-item" key={item.spaceId}>
+              <h3>{item.spaceName}</h3>
+              <SpaceCapacity item={item} />
             </article>
           ))}
-          {spaceUsages.length === 0 && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
         </div>
-      </SettingGroup>
-
-      {canReadSpaceMembers ? (
-        <SettingGroup title={t('spaceSettings.memberTitle')}>
-          <Space orientation="vertical" size="middle" className="settings-stack-full">
-            <Space size={8} wrap>
-              <Select<number>
-                disabled={memberSaving}
-                value={activeMemberSpaceId ?? undefined}
-                placeholder={t('spaceSettings.memberSpacePlaceholder')}
-                aria-label={t('spaceSettings.memberSpacePlaceholder')}
-                className="settings-input-compact"
-                options={spaceUsages.map((item) => ({
-                  value: item.spaceId,
-                  label: item.spaceName,
-                }))}
-                onChange={(value: number | undefined) => setSelectedMemberSpaceId(value ?? null)}
-              />
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => activeMemberSpaceId != null ? void loadMembers(activeMemberSpaceId) : undefined}
-                loading={memberLoading}
-                disabled={activeMemberSpaceId == null}
-              >
-                {t('spaceSettings.refreshMembers')}
-              </Button>
-              {canWriteSpaceMembers ? (
-                <Button
-                  type="primary"
-                  onClick={() => void handleSaveMembers()}
-                  loading={memberSaving}
-                  disabled={memberLoading || activeMemberSpaceId == null || loadedMemberSpaceId !== activeMemberSpaceId}
-                >
-                  {t('spaceSettings.saveMembersAction')}
-                </Button>
-              ) : null}
-            </Space>
-            <Text type="secondary">
-              {canWriteSpaceMembers ? t('spaceSettings.memberDescription') : t('spaceSettings.memberReadOnlyDescription')}
-            </Text>
-            {activeMemberSpaceId == null ? (
-              <Text type="secondary">{t('spaceSettings.memberEmptySpaces')}</Text>
-            ) : (
-              <Table<SpaceMemberRow>
-                size="small"
-                rowKey={(item: SpaceMemberRow) => item.id}
-                loading={memberLoading}
-                columns={memberColumns}
-                dataSource={loadedMemberSpaceId === activeMemberSpaceId ? memberRows : []}
-                pagination={false}
-                scroll={{ x: 'max-content' }}
-                locale={{ emptyText: t('spaceSettings.memberEmptyAccounts') }}
-              />
-            )}
-          </Space>
-        </SettingGroup>
-      ) : null}
+      </details>}
     </div>
   );
 };

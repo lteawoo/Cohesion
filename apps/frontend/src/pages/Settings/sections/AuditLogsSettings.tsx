@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { App, Button, Input, Pagination, Select, Space, Spin, Table, Tag, Typography } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Button, Input, Pagination, Select, Space, Spin, Tag, Typography } from 'antd';
+import SettingsDetail from '../components/SettingsDetail';
 import {
   cleanupAuditLogs,
   exportAuditLogsCsv,
@@ -128,6 +128,11 @@ const AuditLogsSettings = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
+  const closeDetail = useCallback(() => {
+    detailRequest.current++;
+    setDetailLoading(false);
+    setSelectedLog(null);
+  }, []);
   const canCleanup = (user?.permissions ?? []).includes('account.write');
 
   const fetchLogs = useCallback(async (targetPage: number, targetPageSize: number, targetFilters: AuditFilterState) => {
@@ -141,17 +146,13 @@ const AuditLogsSettings = () => {
       setItems(response.items);
       setTotal(response.total);
       setRetentionDays(response.retentionDays);
-      if (response.items.length === 0) {
-        detailRequest.current++;
-        setDetailLoading(false);
-        setSelectedLog(null);
-      }
+      closeDetail();
     } catch (error) {
       if (request === listRequest.current) message.error(error instanceof Error ? error.message : t('auditSettings.loadFailed'));
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
-  }, [message, t]);
+  }, [closeDetail, message, t]);
 
   useEffect(() => {
     void fetchLogs(page, pageSize, appliedFilters);
@@ -181,72 +182,6 @@ const AuditLogsSettings = () => {
       if (request === detailRequest.current) setDetailLoading(false);
     }
   }, [message, t]);
-
-  const columns: ColumnsType<AuditLogItem> = useMemo(() => [
-    {
-      title: t('auditSettings.columnOccurredAt'),
-      dataIndex: 'occurredAt',
-      key: 'occurredAt',
-      width: 180,
-      render: (value: string, record: AuditLogItem) => (
-        <button
-          type="button"
-          className="settings-table-link"
-          onClick={(event) => {
-            event.stopPropagation();
-            void handleSelectLog(record);
-          }}
-        >
-          {formatDateTime(value)}
-        </button>
-      ),
-    },
-    {
-      title: t('auditSettings.columnActor'),
-      dataIndex: 'actor',
-      key: 'actor',
-      width: 120,
-      ellipsis: true,
-    },
-    {
-      title: t('auditSettings.columnAction'),
-      dataIndex: 'action',
-      key: 'action',
-      width: 180,
-      ellipsis: true,
-      render: (value: string) => <Text code>{value}</Text>,
-    },
-    {
-      title: t('auditSettings.columnResult'),
-      dataIndex: 'result',
-      key: 'result',
-      width: 100,
-      render: (value: AuditResult) => (
-        <Tag color={resultTagColor[value]}>{t(`auditSettings.result.${value}`)}</Tag>
-      ),
-    },
-    {
-      title: t('auditSettings.columnSpace'),
-      dataIndex: 'spaceId',
-      key: 'spaceId',
-      width: 90,
-      render: (value?: number) => (value ? String(value) : '-'),
-    },
-    {
-      title: t('auditSettings.columnTarget'),
-      dataIndex: 'target',
-      key: 'target',
-      ellipsis: true,
-    },
-    {
-      title: t('auditSettings.columnRequestId'),
-      dataIndex: 'requestId',
-      key: 'requestId',
-      width: 150,
-      ellipsis: true,
-      render: (value: string) => <Text type="secondary">{value}</Text>,
-    },
-  ], [handleSelectLog, t]);
 
   const handleSearch = () => {
     setPage(1);
@@ -298,9 +233,7 @@ const AuditLogsSettings = () => {
         setCleaning(true);
         try {
           const response = await cleanupAuditLogs();
-          detailRequest.current++;
-          setDetailLoading(false);
-          setSelectedLog(null);
+          closeDetail();
           setPage(1);
           await fetchLogs(1, pageSize, appliedFilters);
           message.success(t('auditSettings.cleanupSuccess', { count: response.deletedCount }));
@@ -319,12 +252,21 @@ const AuditLogsSettings = () => {
 
   return (
     <div className="settings-section">
-      <SettingSectionHeader
-        title={t('auditSettings.sectionTitle')}
-        subtitle={t('auditSettings.sectionSubtitle')}
-      />
+      <div className="settings-toolbar">
+        <SettingSectionHeader
+          title={t('auditSettings.sectionTitle')}
+          subtitle={t('auditSettings.sectionSubtitle')}
+        />
+        <Button onClick={() => void handleExport()} loading={exporting}>
+          {t('auditSettings.exportAction')}
+        </Button>
+      </div>
 
-      <Space orientation="vertical" size="middle" className="settings-stack-full">
+      <details className="settings-card admin-disclosure">
+        <summary>
+          {t('settingsPage.admin.filters')}
+          {Object.values(appliedFilters).some(Boolean) && <Tag>{t('settingsPage.admin.applied')}</Tag>}
+        </summary>
         <div className="settings-audit-filters">
           <label className="settings-label-stack">
             <span>{t('auditSettings.fromPlaceholder')}</span>
@@ -379,81 +321,90 @@ const AuditLogsSettings = () => {
           <Button onClick={handleReset}>
             {t('auditSettings.reset')}
           </Button>
-          <Button onClick={() => void handleExport()} loading={exporting}>
-            {t('auditSettings.exportAction')}
-          </Button>
+        </Space>
+      </details>
+
+      <div className="settings-split audit-layout">
+        <SettingGroup title={t('auditSettings.listTitle')}>
+          <Spin spinning={loading}>
+            {items.map(record => (
+              <button key={record.id} type="button" className="settings-choice audit-event"
+                aria-current={selectedLog?.id === record.id || undefined}
+                aria-pressed={selectedLog?.id === record.id}
+                onClick={() => void handleSelectLog(record)}>
+                <span className="settings-toolbar">
+                  <strong>{record.action}</strong>
+                  <Tag color={resultTagColor[record.result]}>{t(`auditSettings.result.${record.result}`)}</Tag>
+                </span>
+                <span>{record.target}</span>
+                <span className="settings-toolbar">
+                  <small>{record.actor}</small>
+                  <small>{formatDateTime(record.occurredAt)}</small>
+                </span>
+              </button>
+            ))}
+            {!loading && !items.length && <Text type="secondary">{t('auditSettings.emptyLogs')}</Text>}
+          </Spin>
+          <Pagination
+            className="settings-table-pagination"
+            current={page}
+            pageSize={pageSize}
+            total={total}
+            showSizeChanger
+            pageSizeOptions={[10, 20, 50, 100]}
+            onChange={(nextPage: number, nextPageSize: number) => {
+              setPage(nextPage);
+              setPageSize(nextPageSize);
+            }}
+            showTotal={(value: number) => t('auditSettings.totalCount', { count: value })}
+            size="small"
+            showLessItems
+          />
+        </SettingGroup>
+
+        <SettingsDetail title={t('auditSettings.detailTitle')} open={!!selectedLog} onClose={closeDetail}>
+          <section aria-label={t('auditSettings.detailTitle')}>
+            <h2>{t('auditSettings.detailTitle')}</h2>
+            <Spin spinning={detailLoading}>
+              {selectedLog ? (
+                <div className="settings-audit-detail settings-section--compact">
+                  <Space size={8} wrap className="settings-audit-detail-summary">
+                    <h3 className="settings-audit-detail-action"><code>{selectedLog.action}</code></h3>
+                    <Tag color={resultTagColor[selectedLog.result]}>
+                      {t(`auditSettings.result.${selectedLog.result}`)}
+                    </Tag>
+                  </Space>
+                  <div className="settings-row-list">
+                    <SettingRow left={t('auditSettings.columnOccurredAt')} right={formatDateTime(selectedLog.occurredAt)} />
+                    <SettingRow left={t('auditSettings.columnActor')} right={selectedLog.actor} />
+                    <SettingRow left={t('auditSettings.columnSpace')} right={selectedLog.spaceId ?? '—'} />
+                    <SettingRow left={t('auditSettings.columnTarget')} right={selectedLog.target} />
+                    <SettingRow
+                      left={t('auditSettings.columnRequestId')}
+                      right={<Text type="secondary">{selectedLog.requestId}</Text>}
+                    />
+                  </div>
+                  <div className="settings-audit-detail-metadata">
+                    <h3>{t('auditSettings.metadataTitle')}</h3>
+                    <pre>{JSON.stringify(selectedLog.metadata, null, 2)}</pre>
+                  </div>
+                </div>
+              ) : (
+                <Text type="secondary">{t('auditSettings.selectRowHint')}</Text>
+              )}
+            </Spin>
+          </section>
+        </SettingsDetail>
+      </div>
+      <SettingGroup title={t('settingsPage.admin.retention')}>
+        <div className="settings-toolbar">
+          <Text type="secondary">{retentionMessage}</Text>
           {canCleanup && (
             <Button danger onClick={handleCleanup} loading={cleaning}>
               {t('auditSettings.cleanupAction')}
             </Button>
           )}
-        </Space>
-        <Text type="secondary">{retentionMessage}</Text>
-      </Space>
-
-      <SettingGroup title={t('auditSettings.listTitle')}>
-        <Table<AuditLogItem>
-          className="settings-audit-table"
-          rowKey="id"
-          size="small"
-          loading={loading}
-          columns={columns}
-          dataSource={items}
-          pagination={false}
-          onRow={(record: AuditLogItem) => ({
-            'aria-current': selectedLog?.id === record.id ? true : undefined,
-            onClick: () => {
-              void handleSelectLog(record);
-            },
-            style: { cursor: 'pointer' },
-          })}
-          locale={{ emptyText: t('auditSettings.emptyLogs') }}
-          scroll={{ x: 980 }}
-        />
-        <Pagination
-          className="settings-table-pagination"
-          current={page}
-          pageSize={pageSize}
-          total={total}
-          showSizeChanger
-          pageSizeOptions={[10, 20, 50, 100]}
-          onChange={(nextPage: number, nextPageSize: number) => {
-            setPage(nextPage);
-            setPageSize(nextPageSize);
-          }}
-          showTotal={(value: number) => t('auditSettings.totalCount', { count: value })}
-          responsive
-        />
-      </SettingGroup>
-
-      <SettingGroup title={t('auditSettings.detailTitle')}>
-        <Spin spinning={detailLoading}>
-          {selectedLog ? (
-            <div className="settings-audit-detail settings-section--compact">
-              <Space size={8} wrap className="settings-audit-detail-summary">
-                <h3 className="settings-audit-detail-action"><code>{selectedLog.action}</code></h3>
-                <Tag color={resultTagColor[selectedLog.result]}>
-                  {t(`auditSettings.result.${selectedLog.result}`)}
-                </Tag>
-              </Space>
-              <div className="settings-row-list">
-                <SettingRow left={t('auditSettings.columnOccurredAt')} right={formatDateTime(selectedLog.occurredAt)} />
-                <SettingRow left={t('auditSettings.columnActor')} right={selectedLog.actor} />
-                <SettingRow left={t('auditSettings.columnTarget')} right={selectedLog.target} />
-                <SettingRow
-                  left={t('auditSettings.columnRequestId')}
-                  right={<Text type="secondary">{selectedLog.requestId}</Text>}
-                />
-              </div>
-              <div className="settings-audit-detail-metadata">
-                <h3>{t('auditSettings.metadataTitle')}</h3>
-                <pre>{JSON.stringify(selectedLog.metadata, null, 2)}</pre>
-              </div>
-            </div>
-          ) : (
-            <Text type="secondary">{t('auditSettings.selectRowHint')}</Text>
-          )}
-        </Spin>
+        </div>
       </SettingGroup>
     </div>
   );

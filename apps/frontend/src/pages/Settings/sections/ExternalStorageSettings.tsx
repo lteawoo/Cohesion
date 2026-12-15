@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { Alert, Button, Dropdown, Input, Modal, Space, Typography } from 'antd';
+import { Alert, Button, Input, Modal, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import SettingGroup from '../components/SettingGroup';
@@ -14,6 +14,8 @@ export default function ExternalStorageSettings() {
   const { t } = useTranslation();
   const [items, setItems] = useState<StorageConnection[]>([]);
   const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [tested, setTested] = useState<number>();
   const [pending, setPending] = useState(false);
   const [adding, setAdding] = useState<StorageKind>();
   const [driveSetup, setDriveSetup] = useState<GoogleDriveSetup>();
@@ -31,8 +33,8 @@ export default function ExternalStorageSettings() {
     }
   }, []);
   useEffect(() => {
-    void refresh();
     let active = true;
+    void refresh().finally(() => { if (active) setLoading(false); });
     externalStorageAPI.googleSetup().then(value => {
       if (active) setDriveSetup(value);
     }, () => {});
@@ -41,6 +43,7 @@ export default function ExternalStorageSettings() {
 
   async function run(action: () => Promise<unknown>, onSuccess?: () => void) {
     setPending(true);
+    setTested(undefined);
     setError(undefined);
     try {
       await action();
@@ -57,52 +60,64 @@ export default function ExternalStorageSettings() {
 
   function add(kind: StorageKind) {
     setPassed(false);
+    setTested(undefined);
     setError(undefined);
     setConfig(emptySMBConfig);
     setAdding(kind);
   }
 
   const info = error === 'externalStorage.googleAuthorizationCanceled' || error === 'externalStorage.googleAuthorizationCompleted';
-  const alert = error && <Alert showIcon type={info ? 'info' : 'error'} message={t(error)} />;
+  const alert = error && <Alert showIcon type={info ? 'info' : 'error'} title={t(error)} />;
   return <div className="settings-section">
     <SettingSectionHeader title={t('externalStorage.title')} />
-    <SettingGroup title={t('externalStorage.connections')} action={
-      <Dropdown disabled={pending} trigger={['click']} menu={{ items: [{ key: 'smb', label: 'SMB' }, { key: 'google_drive', label: 'Google Drive' }],
-        onClick: ({ key }: { key: string }) => add(key === 'google_drive' ? 'google_drive' : 'smb') }}>
-        <Button type="primary">{t('externalStorage.newConnection')}</Button>
-      </Dropdown>
-    }>
-      {driveSetup && <Typography.Text type="secondary">
-        {t(`externalStorage.googleSetupStatus.${driveSetup.status}`)}
-      </Typography.Text>}
-      {!adding && !editing && alert}
-      {!adding && authorizing && <Button onClick={cancelAuthorization}>{t('mainSider.cancel')}</Button>}
-      {items.length === 0 && <Typography.Text type="secondary">{t('externalStorage.empty')}</Typography.Text>}
-      {items.map(item => <div key={item.id} className="storage-form" style={{ padding: '8px 0' }}>
-        <Typography.Text strong>{item.name}</Typography.Text>
-        <Typography.Text>{[
-          item.kind === 'google_drive' ? 'Google Drive · ' + item.username : item.host + '/' + item.share,
-          t(item.paused ? 'externalStorage.paused' : 'externalStorage.active'),
-          item.lastSuccess ? new Date(item.lastSuccess * 1000).toLocaleString() : '',
-        ].filter(Boolean).join(' · ')}</Typography.Text>
-        <Typography.Text type="secondary">{t('externalStorage.usedBy', { names: item.spaces.join(', ') || '—' })}</Typography.Text>
-        <Space wrap>
-          <Button disabled={pending || item.paused} onClick={() => void run(() => externalStorageAPI.folders(item.id, ''))}>
-            {t('externalStorage.connectionTest')}
-          </Button>
-          {item.kind === 'google_drive' ? <Button disabled={pending || !driveEnabled} onClick={() => void run(
-            () => authorizeGoogle({ connectionId: item.id }),
-          )}>{t('externalStorage.googleReconnect')}</Button> : (
-            <Button disabled={pending} onClick={() => { setPassword(''); setError(undefined); setEditing(item); }}>
-              {t('externalStorage.changePassword')}
+    <div className="settings-split">
+      <SettingGroup title={t('externalStorage.connections')}>
+        {!adding && !editing && alert}
+        {!adding && authorizing && <Button onClick={cancelAuthorization}>{t('mainSider.cancel')}</Button>}
+        {loading && <span role="status">{t('processing.loading')}</span>}
+        {!loading && !error && !items.length && <Typography.Text type="secondary">
+          {t('externalStorage.empty')}
+        </Typography.Text>}
+        {items.map(item => <article key={item.id} className="storage-connection">
+          <div className="settings-toolbar">
+            <h3>{item.name}</h3>
+            <Tag color={item.paused ? 'default' : 'success'}>
+              {t(item.paused ? 'externalStorage.paused' : 'externalStorage.active')}
+            </Tag>
+          </div>
+          <bdi>{item.kind === 'google_drive' ? 'Google Drive · ' + item.username : 'SMB · ' + item.host + '/' + item.share}</bdi>
+          <Typography.Text type="secondary">
+            {t('externalStorage.usedBy', { names: item.spaces.join(', ') || '—' })}
+          </Typography.Text>
+          {item.lastSuccess > 0 && <Typography.Text type="secondary">
+            {t('externalStorage.lastSuccess')} · {new Date(item.lastSuccess * 1000).toLocaleString()}
+          </Typography.Text>}
+          <Space wrap>
+            <Button disabled={pending || item.paused} onClick={() => void run(() => externalStorageAPI.folders(item.id, ''), () => setTested(item.id))}>
+              {t('externalStorage.connectionTest')}
             </Button>
-          )}
-          <Button disabled={pending} onClick={() => void run(() => externalStorageAPI.pause(item.id, !item.paused))}>
-            {t(item.paused ? 'externalStorage.resume' : 'externalStorage.pause')}
-          </Button>
-        </Space>
-      </div>)}
-    </SettingGroup>
+            {item.kind === 'google_drive' ? <Button disabled={pending || !driveEnabled} onClick={() => void run(
+              () => authorizeGoogle({ connectionId: item.id }),
+            )}>{t('externalStorage.googleReconnect')}</Button> : (
+              <Button disabled={pending} onClick={() => { setTested(undefined); setPassword(''); setError(undefined); setEditing(item); }}>
+                {t('externalStorage.changePassword')}
+              </Button>
+            )}
+            <Button disabled={pending} onClick={() => void run(() => externalStorageAPI.pause(item.id, !item.paused))}>
+              {t(item.paused ? 'externalStorage.resume' : 'externalStorage.pause')}
+            </Button>
+          </Space>
+          {tested === item.id && <span role="status">{t('externalStorage.testPassed')}</span>}
+        </article>)}
+      </SettingGroup>
+      <SettingGroup title={t('externalStorage.newConnection')}>
+        <Button disabled={pending} onClick={() => add('smb')}>{t('externalStorage.smbConnection')}</Button>
+        <Button disabled={pending} onClick={() => add('google_drive')}>{t('externalStorage.googleConnection')}</Button>
+        {driveSetup && <Typography.Text type="secondary">
+          {t(`externalStorage.googleSetupStatus.${driveSetup.status}`)}
+        </Typography.Text>}
+      </SettingGroup>
+    </div>
     <Modal open={adding === 'smb'} title={t('externalStorage.smbConnection')} onCancel={() => setAdding(undefined)}
       onOk={() => void run(() => externalStorageAPI.addSMB(config), () => setAdding(undefined))}
       okText={t('externalStorage.save')} cancelText={t('mainSider.cancel')} confirmLoading={pending}
@@ -127,7 +142,7 @@ export default function ExternalStorageSettings() {
         <div className="storage-form">
           <label>{t('externalStorage.name')}<Input disabled={pending} value={config.name}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setConfig({ ...config, name: event.target.value })} /></label>
-          <Alert type="info" message={t('externalStorage.driveScope')} />
+          <Alert type="info" title={t('externalStorage.driveScope')} />
           {alert}
         </div>
       </Modal>

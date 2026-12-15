@@ -62,6 +62,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 		return err
 	}
 	s.mu.Lock()
+	for id := range s.metrics {
+		if roots[id] != s.roots[id] || roots[id] == "" {
+			delete(s.metrics, id)
+		}
+	}
 	s.roots = roots
 	for id := range s.rootChanged {
 		if _, ok := roots[id]; !ok {
@@ -179,7 +184,12 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		s.endScan(id)
 	}()
 	if watch != nil {
-		_ = watch.Add(filepath.Dir(dir))
+		if paths["."] {
+			watch.faults.Delete(dir)
+		}
+		if watch.Add(filepath.Dir(dir)) != nil {
+			watch.faults.Store(dir, true)
+		}
 	}
 	root, err := s.openRoot(ctx, id, dir)
 	if err != nil {

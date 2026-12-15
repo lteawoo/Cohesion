@@ -318,6 +318,12 @@ body.browse-shell-active .ant-select-dropdown [contenteditable] {
   }
 }
 
+@media (max-width: 420px) {
+  .layout-header-start:has(.processing-alert-link) .layout-header-brand > span:last-child {
+    display: none;
+  }
+}
+
 .layout-header-brand {
   display: inline-flex;
   align-items: center;

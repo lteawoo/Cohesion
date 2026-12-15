@@ -3,11 +3,12 @@ import { create } from 'zustand';
 export type Connection = 'changed' | 'offline' | 'checking' | 'paused';
 type Result = 'restored' | 'offline' | 'changed' | 'paused';
 interface ConnectionState {
+  adminAlerts: number;
   states: Partial<Record<number, Connection>>;
   pending: Map<number, (result: Result) => void>;
 }
 
-export const useConnectionStore = create<ConnectionState>(() => ({ states: {}, pending: new Map() }));
+export const useConnectionStore = create<ConnectionState>(() => ({ adminAlerts: 0, states: {}, pending: new Map() }));
 
 export function trackCheck(id: number, complete: (result: Result) => void) {
   useConnectionStore.setState(({ states, pending }) => ({
@@ -18,7 +19,7 @@ export function trackCheck(id: number, complete: (result: Result) => void) {
 
 // A poll started before a confirmation must not settle that request.
 export function publishConnections(spaces: { spaceId: number; connection?: Connection; offline: boolean }[],
-  startedWith: ConnectionState['pending']) {
+  startedWith: ConnectionState['pending'], adminAlerts = 0) {
   const { pending } = useConnectionStore.getState();
   if (startedWith !== pending) return;
   const states: ConnectionState['states'] = {};
@@ -31,9 +32,9 @@ export function publishConnections(spaces: { spaceId: number; connection?: Conne
     if (state === 'checking') remaining.set(spaceId, finish);
     else finish(state ?? 'restored');
   }
-  useConnectionStore.setState({ states, pending: remaining });
+  useConnectionStore.setState({ adminAlerts, states, pending: remaining });
 }
 
 export function clearConnections() {
-  useConnectionStore.setState({ states: {}, pending: new Map() });
+  useConnectionStore.setState({ adminAlerts: 0, states: {}, pending: new Map() });
 }

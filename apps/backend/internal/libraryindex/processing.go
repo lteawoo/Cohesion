@@ -3,23 +3,25 @@ package libraryindex
 import (
 	"context"
 	"encoding/base64"
+	"time"
 )
 
 type ProcessingSpace struct {
-	SpaceID   int64  `json:"spaceId"`
-	SpaceName string `json:"spaceName"`
-	Pending   int    `json:"pending"`
-	Running   int    `json:"running"`
-	Failed    int    `json:"failed"`
-	Retryable int    `json:"retryable"`
-	Scanning  bool   `json:"scanning"`
-	Paused    bool   `json:"paused"`
-	Offline   bool   `json:"offline"`
+	Diagnostics Diagnostics `json:"diagnostics"`
+	SpaceID     int64       `json:"spaceId"`
+	SpaceName   string      `json:"spaceName"`
+	Pending     int         `json:"pending"`
+	Running     int         `json:"running"`
+	Failed      int         `json:"failed"`
+	Retryable   int         `json:"retryable"`
+	Scanning    bool        `json:"scanning"`
+	Paused      bool        `json:"paused"`
+	Offline     bool        `json:"offline"`
 }
 
 const processingCounts = `SELECT s.id,s.space_name,s.space_path,COALESCE(l.offline,0),
  COUNT(*) FILTER(WHERE t.state='queued'),COUNT(*) FILTER(WHERE t.state='running'),
- COUNT(*) FILTER(WHERE t.state='failed' OR t.retry_reason IS NOT NULL),COUNT(*) FILTER(WHERE t.state='failed'),COALESCE(c.paused,0)
+ COUNT(*) FILTER(WHERE t.state='failed' OR t.retry_reason IS NOT NULL),COUNT(*) FILTER(WHERE t.state='failed'),COALESCE(c.paused,0),` + workTiming + `, COALESCE((SELECT unixepoch(last_indexed_at)*1000 FROM file_search_index_state WHERE space_id=s.id),0)
  FROM space s LEFT JOIN library_policy c ON c.space_id=s.id LEFT JOIN library_space_state l ON l.space_id=s.id
  LEFT JOIN library_thumbnails t ON t.space_id=s.id AND t.state IN ('queued','running','failed')
  GROUP BY s.id ORDER BY s.id`
@@ -33,12 +35,14 @@ func (s *Service) ProcessingSpaces(ctx context.Context, protected func(string) (
 	}
 	type candidate struct {
 		ProcessingSpace
-		root string
+		root    string
+		times   timing
+		indexed int64
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var v candidate
-		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.root, &v.Offline, &v.Pending, &v.Running, &v.Failed, &v.Retryable, &v.Paused); err != nil {
+		if err = rows.Scan(&v.SpaceID, &v.SpaceName, &v.root, &v.Offline, &v.Pending, &v.Running, &v.Failed, &v.Retryable, &v.Paused, &v.times.queued, &v.times.running, &v.times.retry, &v.indexed); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -57,6 +61,9 @@ func (s *Service) ProcessingSpaces(ctx context.Context, protected func(string) (
 		}
 		s.mu.Lock()
 		_, v.Scanning = s.progress[v.SpaceID]
+		v.Diagnostics = s.diagnose(v.SpaceID, v.Offline || v.Paused, v.times, time.Now())
+		v.Diagnostics.LastIndexed = v.indexed
+		v.Diagnostics.ETA = v.Diagnostics.estimate(v.Pending + v.Running)
 		s.mu.Unlock()
 		result = append(result, v.ProcessingSpace)
 	}

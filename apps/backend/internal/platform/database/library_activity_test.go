@@ -46,7 +46,7 @@ func TestMigrateThumbnailFailureReasonsPreservesPriorHistory(t *testing.T) {
 	}
 	// Reconstruct the previous release's layout, including an existing failed job and recent result.
 	_, err = db.Exec(`DROP TRIGGER library_activity_rendered;
- DROP INDEX library_processing_counts;
+ DROP INDEX library_processing_counts_v2;
  DROP INDEX library_processing_failures;
  ALTER TABLE library_thumbnails DROP COLUMN poster_revision;
  ALTER TABLE library_thumbnails DROP COLUMN retry_reason;

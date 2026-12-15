@@ -50,8 +50,8 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
+vi.mock('react-i18next', () => {
+  const translation = {
     t: (key: string, options?: Record<string, unknown>) => {
       if (options?.error) {
         return `${key}:${String(options.error)}`;
@@ -61,8 +61,9 @@ vi.mock('react-i18next', () => ({
       }
       return key;
     },
-  }),
-}));
+  };
+  return { useTranslation: () => translation };
+});
 
 vi.mock('@/api/config', () => ({
   getConfig: h.getConfig,
@@ -269,6 +270,19 @@ describe('ServerSettings', () => {
       });
     });
     expect(h.messageApi.success).toHaveBeenCalledWith('serverSettings.saveSuccess');
+  });
+
+  it('explains that restarting with edits will save them before requesting confirmation', async () => {
+    const view = render(<ServerSettings />);
+    const port = await view.findByDisplayValue('3000');
+    changeInputValue(port as HTMLInputElement, '3300');
+    (await view.findByRole('button', { name: 'serverSettings.saveRestart' })).click();
+    expect(h.modalApi.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      content: 'serverSettings.saveRestartConfirm',
+      okText: 'serverSettings.saveRestart',
+    }));
+    expect(h.updateConfig).not.toHaveBeenCalled();
+    expect(h.restartServer).not.toHaveBeenCalled();
   });
 
   it('runs the restart confirmation flow and surfaces reconnect failure', async () => {

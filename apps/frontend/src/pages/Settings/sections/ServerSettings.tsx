@@ -136,11 +136,12 @@ const ServerSettings = () => {
     }
   };
 
+  const restartLabel = t(hasChanges ? 'serverSettings.saveRestart' : 'serverSettings.restartButton');
   const handleRestart = async () => {
     modal.confirm({
       title: t('serverSettings.restartTitle'),
-      content: t('serverSettings.restartConfirmContent'),
-      okText: t('serverSettings.restartButton'),
+      content: t(hasChanges ? 'serverSettings.saveRestartConfirm' : 'serverSettings.restartConfirmContent'),
+      okText: restartLabel,
       cancelText: t('serverSettings.cancel'),
       onOk: async () => {
         if (!config || !canWriteServerSettings) return;
@@ -246,236 +247,240 @@ const ServerSettings = () => {
   const serverPortValue = parsePortValue(server.port);
 
   return (
-    <div className="settings-section settings-section--compact">
+    <div className="settings-section">
       <SettingSectionHeader title={t('serverSettings.sectionTitle')} />
-      {restartDestination && (
-        <a href={restartDestination.href}>
-          {t('serverSettings.openRestartPort', { port: restartDestination.port || '80' })}
-        </a>
-      )}
-
-      {validationError && (
-        <Alert
-          title={validationError}
-          type="error"
-          showIcon
-          className="settings-alert-compact"
-        />
-      )}
-
-      {!canWriteServerSettings && (
-        <Text type="secondary">{t('serverSettings.readOnlyHint')}</Text>
-      )}
-
-      <Space orientation="vertical" size="small">
-        <Space size="small" wrap>
-          <Button
-            icon={<SaveOutlined />}
-            onClick={handleSave}
-            loading={saving}
-            disabled={!canWriteServerSettings || !hasChanges || Boolean(validationError)}
-            type="primary"
-          >
-            {t('serverSettings.save')}
-          </Button>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={handleRestart}
-            loading={restarting}
-            disabled={!canWriteServerSettings || Boolean(validationError)}
-          >
-            {t('serverSettings.restartButton')}
-          </Button>
-        </Space>
-        <Text type="secondary">{t('serverSettings.restartRequired')}</Text>
-      </Space>
-
-      <SettingGroup title={t('serverSettings.webServerCard')}>
-        <div className="settings-row-list">
-          <SettingRow
-            left={(
-              <Space direction="vertical" size={4}>
-                <label htmlFor="web-server-port">{t('serverSettings.portLabel')}</label>
-                {config.httpPortManaged && <Text type="secondary">{t('serverSettings.dockerPortHint')}</Text>}
-              </Space>
-            )}
-            right={(
-              <InputNumber
-                id="web-server-port"
-                size="small"
-                min={1}
-                max={65535}
-                value={serverPortValue}
-                onChange={(value: number | null) => {
-                  if (value !== null) {
-                    updateServerConfig('port', value.toString());
-                  }
-                }}
-                disabled={!canWriteServerSettings || config.httpPortManaged}
-                className="settings-port-input"
+      <div className="settings-split">
+        <div>
+          <SettingGroup title={t('serverSettings.webServerCard')}>
+            <div className="settings-row-list">
+              <SettingRow
+                left={(
+                  <Space direction="vertical" size={4}>
+                    <label htmlFor="web-server-port">{t('serverSettings.portLabel')}</label>
+                    {config.httpPortManaged && <Text type="secondary">{t('serverSettings.dockerPortHint')}</Text>}
+                  </Space>
+                )}
+                right={(
+                  <InputNumber
+                    id="web-server-port"
+                    size="small"
+                    min={1}
+                    max={65535}
+                    value={serverPortValue}
+                    onChange={(value: number | null) => {
+                      if (value !== null) {
+                        updateServerConfig('port', value.toString());
+                      }
+                    }}
+                    disabled={!canWriteServerSettings || config.httpPortManaged}
+                    className="settings-port-input"
+                  />
+                )}
               />
-            )}
-          />
-          <div className="settings-public-origin">
+              <div className="settings-public-origin">
+                <SettingRow
+                  left={<label htmlFor="public-origin">{t('serverSettings.publicOrigin')}</label>}
+                  right={(
+                    <Input
+                      id="public-origin"
+                      type="url"
+                      className="settings-input-compact"
+                      allowClear
+                      aria-label={t('serverSettings.publicOrigin')}
+                      value={config.publicOrigin ?? ''}
+                      placeholder="https://files.example.com"
+                      disabled={!canWriteServerSettings}
+                      onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                        setConfig({ ...config, publicOrigin: event.target.value });
+                        setHasChanges(true);
+                      }}
+                    />
+                  )}
+                />
+                <details className="settings-disclosure">
+                  <summary>{t('serverSettings.originHelp')}</summary>
+                  <p>{t('serverSettings.originHint')}</p>
+                </details>
+              </div>
+            </div>
+          </SettingGroup>
+
+          <SettingGroup title={t('serverSettings.protocols')}>
+            <div className="settings-row-list">
+              <div>
+                <SettingRow
+                  left="WebDAV"
+                  right={(
+                    <Switch
+                      aria-label="WebDAV"
+                      checked={server.webdavEnabled}
+                      onChange={(checked: boolean) => updateServerConfig('webdavEnabled', checked)}
+                      disabled={!canWriteServerSettings}
+                    />
+                  )}
+                />
+
+                {server.webdavEnabled && (
+                  <div className="settings-row-details">
+                    <SettingRow
+                      left={t('serverSettings.pathLabel')}
+                      right={<Text code>/dav/</Text>}
+                    />
+                    <Text type="secondary">
+                      {config.httpPortManaged
+                        ? t('serverSettings.dockerWebDavHint')
+                        : t('serverSettings.httpPortInUse', { port: server.port })}
+                    </Text>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <SettingRow
+                  left={t('serverSettings.ftpServerCard')}
+                  right={(
+                    <Switch
+                      aria-label={t('serverSettings.ftpServerCard')}
+                      checked={server.ftpEnabled}
+                      onChange={(checked: boolean) => updateServerConfig('ftpEnabled', checked)}
+                      disabled={!canWriteServerSettings}
+                    />
+                  )}
+                />
+
+                {server.ftpEnabled && (
+                  <div className="settings-row-details">
+                    <SettingRow
+                      left={<label htmlFor="ftp-server-port">{t('serverSettings.portLabel')}</label>}
+                      right={(
+                        <InputNumber
+                          id="ftp-server-port"
+                          size="small"
+                          min={1}
+                          max={65535}
+                          value={server.ftpPort}
+                          onChange={(value: number | null) => {
+                            if (value !== null) {
+                              updateServerConfig('ftpPort', value);
+                            }
+                          }}
+                          disabled={!canWriteServerSettings}
+                          className="settings-port-input"
+                        />
+                      )}
+                    />
+                    <Text type="warning">
+                      {t('serverSettings.ftpSecurityWarning')}
+                    </Text>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <SettingRow
+                  left={t('serverSettings.sftpServerCard')}
+                  right={(
+                    <Switch
+                      aria-label={t('serverSettings.sftpServerCard')}
+                      checked={server.sftpEnabled}
+                      onChange={(checked: boolean) => updateServerConfig('sftpEnabled', checked)}
+                      disabled={!canWriteServerSettings}
+                    />
+                  )}
+                />
+
+                {server.sftpEnabled && (
+                  <div className="settings-row-details">
+                    <SettingRow
+                      left={<label htmlFor="sftp-server-port">{t('serverSettings.portLabel')}</label>}
+                      right={(
+                        <InputNumber
+                          id="sftp-server-port"
+                          size="small"
+                          min={1}
+                          max={65535}
+                          value={server.sftpPort}
+                          onChange={(value: number | null) => {
+                            if (value !== null) {
+                              updateServerConfig('sftpPort', value);
+                            }
+                          }}
+                          disabled={!canWriteServerSettings}
+                          className="settings-port-input"
+                        />
+                      )}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </SettingGroup>
+          <SettingGroup title={t('serverSettings.auditCard')}>
             <SettingRow
-              left={<label htmlFor="public-origin">{t('serverSettings.publicOrigin')}</label>}
+              left={(
+                <div className="settings-label-stack">
+                  <label htmlFor="audit-retention-days">{t('serverSettings.auditRetentionDaysLabel')}</label>
+                  <Text type="secondary">{t('serverSettings.auditRetentionDaysHelp')}</Text>
+                </div>
+              )}
               right={(
-                <Input
-                  id="public-origin"
-                  type="url"
-                  className="settings-input-compact"
-                  allowClear
-                  aria-label={t('serverSettings.publicOrigin')}
-                  value={config.publicOrigin ?? ''}
-                  placeholder="https://files.example.com"
+                <InputNumber
+                  id="audit-retention-days"
+                  size="small"
+                  min={0}
+                  value={config.auditLogRetentionDays}
+                  onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
                   disabled={!canWriteServerSettings}
-                  onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-                    setConfig({ ...config, publicOrigin: event.target.value });
-                    setHasChanges(true);
-                  }}
+                  className="settings-port-input"
                 />
               )}
             />
-            <details className="settings-disclosure">
-              <summary>{t('serverSettings.originHelp')}</summary>
-              <p>{t('serverSettings.originHint')}</p>
-            </details>
-          </div>
+          </SettingGroup>
         </div>
-      </SettingGroup>
+        <div className="server-controls">
+          <SettingGroup title={t('serverSettings.apply')}>
+            {restartDestination && (
+              <a href={restartDestination.href}>
+                {t('serverSettings.openRestartPort', { port: restartDestination.port || '80' })}
+              </a>
+            )}
 
-      <div className="settings-row-list">
-        <div>
-          <SettingRow
-            left="WebDAV"
-            right={(
-              <Switch
-                aria-label="WebDAV"
-                checked={server.webdavEnabled}
-                onChange={(checked: boolean) => updateServerConfig('webdavEnabled', checked)}
-                disabled={!canWriteServerSettings}
+            {validationError && (
+              <Alert
+                title={validationError}
+                type="error"
+                showIcon
+                className="settings-alert-compact"
               />
             )}
-          />
 
-          {server.webdavEnabled && (
-            <div className="settings-row-details">
-              <SettingRow
-                left={t('serverSettings.pathLabel')}
-                right={<Text code>/dav/</Text>}
-              />
-              <Text type="secondary">
-                {config.httpPortManaged
-                  ? t('serverSettings.dockerWebDavHint')
-                  : t('serverSettings.httpPortInUse', { port: server.port })}
-              </Text>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <SettingRow
-            left={t('serverSettings.ftpServerCard')}
-            right={(
-              <Switch
-                aria-label={t('serverSettings.ftpServerCard')}
-                checked={server.ftpEnabled}
-                onChange={(checked: boolean) => updateServerConfig('ftpEnabled', checked)}
-                disabled={!canWriteServerSettings}
-              />
+            {!canWriteServerSettings && (
+              <Text type="secondary">{t('serverSettings.readOnlyHint')}</Text>
             )}
-          />
-
-          {server.ftpEnabled && (
-            <div className="settings-row-details">
-              <SettingRow
-                left={<label htmlFor="ftp-server-port">{t('serverSettings.portLabel')}</label>}
-                right={(
-                  <InputNumber
-                    id="ftp-server-port"
-                    size="small"
-                    min={1}
-                    max={65535}
-                    value={server.ftpPort}
-                    onChange={(value: number | null) => {
-                      if (value !== null) {
-                        updateServerConfig('ftpPort', value);
-                      }
-                    }}
-                    disabled={!canWriteServerSettings}
-                    className="settings-port-input"
-                  />
-                )}
-              />
-              <Text type="warning">
-                {t('serverSettings.ftpSecurityWarning')}
-              </Text>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <SettingRow
-            left={t('serverSettings.sftpServerCard')}
-            right={(
-              <Switch
-                aria-label={t('serverSettings.sftpServerCard')}
-                checked={server.sftpEnabled}
-                onChange={(checked: boolean) => updateServerConfig('sftpEnabled', checked)}
-                disabled={!canWriteServerSettings}
-              />
-            )}
-          />
-
-          {server.sftpEnabled && (
-            <div className="settings-row-details">
-              <SettingRow
-                left={<label htmlFor="sftp-server-port">{t('serverSettings.portLabel')}</label>}
-                right={(
-                  <InputNumber
-                    id="sftp-server-port"
-                    size="small"
-                    min={1}
-                    max={65535}
-                    value={server.sftpPort}
-                    onChange={(value: number | null) => {
-                      if (value !== null) {
-                        updateServerConfig('sftpPort', value);
-                      }
-                    }}
-                    disabled={!canWriteServerSettings}
-                    className="settings-port-input"
-                  />
-                )}
-              />
-            </div>
-          )}
+            <Text type="secondary">{t('serverSettings.restartRequired')}</Text>
+            <Space wrap>
+              <Button
+                icon={<SaveOutlined />}
+                onClick={handleSave}
+                loading={saving}
+                disabled={saving || restarting || !canWriteServerSettings || !hasChanges || Boolean(validationError)}
+                type="primary"
+              >
+                {t('serverSettings.save')}
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={handleRestart}
+                loading={restarting}
+                disabled={saving || restarting || !canWriteServerSettings || Boolean(validationError)}
+              >
+                {restartLabel}
+              </Button>
+            </Space>
+          </SettingGroup>
+          {user?.role === 'admin' && <ServiceSettings writable={canWriteServerSettings} />}
         </div>
       </div>
-
-      {user?.role === 'admin' && <ServiceSettings writable={canWriteServerSettings} />}
-
-      <SettingGroup title={t('serverSettings.auditCard')}>
-        <SettingRow
-          left={(
-            <div className="settings-label-stack">
-              <label htmlFor="audit-retention-days">{t('serverSettings.auditRetentionDaysLabel')}</label>
-              <Text type="secondary">{t('serverSettings.auditRetentionDaysHelp')}</Text>
-            </div>
-          )}
-          right={(
-            <InputNumber
-              id="audit-retention-days"
-              size="small"
-              min={0}
-              value={config.auditLogRetentionDays}
-              onChange={(value: number | null) => updateAuditLogRetentionDays(value ?? 0)}
-              disabled={!canWriteServerSettings}
-              className="settings-port-input"
-            />
-          )}
-        />
-      </SettingGroup>
     </div>
   );
 };

@@ -2,7 +2,8 @@ CREATE INDEX IF NOT EXISTS library_space_dispatch ON library_thumbnails(space_id
 CREATE INDEX IF NOT EXISTS library_thumbnail_dispatch ON library_thumbnails(priority DESC,next_attempt,updated) WHERE state='queued';
 -- Finished rows describe work actually performed. An unfinished thumbnail row
 -- owns all pending/running files for that folder, including work after restart.
-CREATE INDEX IF NOT EXISTS library_processing_counts ON library_thumbnails(space_id,state,retry_reason)
+DROP INDEX IF EXISTS library_processing_counts;
+CREATE INDEX IF NOT EXISTS library_processing_counts_v2 ON library_thumbnails(space_id,state,retry_reason,next_attempt,updated)
     WHERE state IN ('queued','running','failed');
 CREATE INDEX IF NOT EXISTS library_processing_failures ON library_thumbnails(space_id,path)
     WHERE state='failed' OR retry_reason IS NOT NULL;
