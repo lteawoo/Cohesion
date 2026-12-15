@@ -210,7 +210,7 @@ def rollback(f, pid):
                            "--launch-mode", "background"], env=env) as update:
         wait_for("candidate started", lambda: f.api("system/version")["version"] == "1.1.0", 40)
         assert update.wait(timeout=120) == 1
-    result = json.loads(status.read_text())["status"]
+    result = json.loads(status.read_text(encoding="utf-8"))["status"]
     assert result["state"] == "failed" and result["runtimeState"] == "healthy"
     assert digest(f.exe) == original
     f.ready(pid)
@@ -234,7 +234,7 @@ def shared_folder(root):
     try:
         letter = run("pwsh", "-NoProfile", "-File", HERE / "volume.ps1", image)
         assert re.fullmatch("[A-Z]", letter)
-        share = Path(letter + ":/Recovery")
+        share = Path(letter + ":/CohesionFixture")
         share.mkdir()
         yield share
     finally:
@@ -257,7 +257,7 @@ def exercise(f, share):
         if WINDOWS:
             logs = f.root / "logs"
             logs.mkdir()
-            for folder, access in [(f.root, "RX"), (logs, "M"), (f.state, "M"), (share, "RX")]:
+            for folder, access in [(f.root, "RX"), (logs, "M"), (f.state, "M"), (share.parent, "RX"), (share, "RX")]:
                 run("icacls", folder, "/grant", f"NT SERVICE\\Cohesion:(OI)(CI)({access})")
         assert f.service("enable")["autoStart"] == "boot"
         f.service("start")
