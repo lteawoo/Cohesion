@@ -181,3 +181,42 @@ aside.settings-detail { position: sticky; top: 0; }
   .account-filter { max-width: 100%; }
   .account-row { padding: 16px 0; }
 }
+
+.processing-overview {
+  border-radius: 12px;
+  padding: 18px 24px;
+  color: white;
+  background: #15355c;
+}
+.processing-overview h2 { margin: 0; font-size: 17px; }
+.processing-overview .settings-toolbar { justify-content: start; }
+.processing-overview dl { display: flex; margin: 16px 0 0; gap: 12px; }
+.processing-overview dl > div { flex: 1; min-width: 0; }
+.processing-overview dt { color: #c6dcf5; font-size: 13px; }
+.processing-overview dd { font-size: 20px; font-weight: 600; margin: 4px 0 0; }
+.processing-overview progress { width: 100%; height: 6px; accent-color: #6fd4fa; display: block; margin-top: 12px; }
+.processing-overview details { padding: 0; margin-top: 12px; background: transparent; }
+.processing-overview summary { color: #c6dcf5; font-size: 13px; }
+.processing-overview section { border-color: #416080; color: #d6e7fa; }
+.processing-overview strong { color: white; }
+.processing-choice { gap: 12px; padding: 14px 12px; }
+.processing-name { flex: 1; min-width: 0; }
+.processing-state {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: var(--ant-color-fill-tertiary);
+  color: var(--ant-color-text);
+  max-width: 40%;
+}
+.processing-overview .processing-state { background: #1d5464; color: #a5f6d9; }
+.processing-hint a { white-space: nowrap; }
+@media (max-width: 640px) {
+  .processing-choice { padding: 12px 0; gap: 8px; }
+  .processing-overview { padding: 16px; }
+  .processing-overview dd { font-size: 16px; }
+  .processing-state { padding: 4px 8px; }
+}
+@media (max-width: 390px) {
+  .settings-choice .settings-avatar { display: none; }
+}

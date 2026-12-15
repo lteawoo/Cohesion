@@ -6,6 +6,8 @@ import { apiFetch } from '@/api/client';
 import { useAuth } from '@/features/auth/useAuth';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingRow from '../components/SettingRow';
+import { FolderOutlined } from '@ant-design/icons';
+import SettingsDetail from '../components/SettingsDetail';
 import SettingGroup from '../components/SettingGroup';
 
 import ProcessingDiagnostics, { type Diagnostic } from './ProcessingDiagnostics';
@@ -144,6 +146,9 @@ function ProcessingPanel() {
   const resource = useProcessingResource<Summary>('/api/library/processing', revision);
   const summary = resource?.data;
   const target = Number(new URLSearchParams(window.location.search).get('space'));
+  const [selectedId, setSelectedId] = useState(target);
+  const [showDetail, setShowDetail] = useState(target > 0);
+  const current = summary?.spaces.find(space => space.spaceId === selectedId) ?? summary?.spaces[0];
   const targetLoaded = summary?.spaces.some(space => space.spaceId === target);
   useEffect(() => {
     if (targetLoaded) document.querySelector(`[data-processing-space="${target}"]`)?.scrollIntoView?.({ block: 'center' });
@@ -159,49 +164,74 @@ function ProcessingPanel() {
     } catch { void message.error(t('indexing.error')); }
     finally { setSaving(false); }
   }
-  return <div className="settings-section settings-section--compact">
+  return <div className="settings-section">
     {indexTarget && <IndexDialog target={indexTarget} onSaved={refresh} onClose={() => setIndexTarget(undefined)} />}
-    <SettingSectionHeader title={t('settingsPage.sections.processing')} />
+    <SettingSectionHeader title={t('settingsPage.sections.processing')} subtitle={t('settingsPage.processingHint')} />
     {resource?.error && <p role="alert">{t('processing.loadError')} <Button size="small" onClick={refresh}>{t('processing.reload')}</Button></p>}
     {!resource && <p role="status">{t('processing.loading')}</p>}
     {summary && <>
       <ProcessingDiagnostics spaces={summary.spaces} slots={summary.slots}
         inspect={space => setIndexTarget({ id: space.spaceId, name: space.spaceName })}
         failures={id => {
+          setSelectedId(id);
+          setShowDetail(true);
           setExpanded(id);
-          document.querySelector<HTMLButtonElement>(`[aria-controls="processing-failures-${id}"]`)?.focus();
+          document.querySelector<HTMLButtonElement>(`[data-processing-space="${id}"]`)?.focus();
         }} />
-      <div className="settings-row-list">
-        {summary.slots && <SettingRow left={<>{t('indexing.slots')}<div><Typography.Text type="secondary">{t('indexing.slotsHint')}</Typography.Text></div></>}
-          right={<Select aria-label={t('indexing.slots')} disabled={saving || !user?.permissions?.includes('server.config.write')}
-            value={summary.slots} onChange={changeSlots} options={[1, 2, 3, 4].map(value => ({ value, label: String(value) }))} />} />}
-        <SettingRow left={t('processing.videoThumbnails')} right={<span>{t(summary.ffmpegAvailable ? 'processing.detected' : 'processing.missing')}</span>} />
-        {!summary.ffmpegAvailable && <Typography.Paragraph type="secondary" className="processing-hint">{t('processing.installHint')} <a href="/settings/external-tools#ffmpeg">{t('tools.manage')}</a></Typography.Paragraph>}
-      </div>
-      <SettingGroup title={t('processing.spaces')}>
-        {!summary.spaces.length && <p>{t('processing.noSpaces')}</p>}
-        <div className="settings-row-list">
-          {summary.spaces.map(space => {
-            const open = expanded === space.spaceId && space.failed > 0;
-            const states = [
-              space.paused && t('indexing.pauseState'), space.offline && t('processing.offline'), space.scanning && t('processing.scanning'),
-              space.pending > 0 && t('processing.pendingCount', { count: space.pending }),
-              space.running > 0 && t('processing.runningCount', { count: space.running }),
-            ].filter(Boolean);
-            return <section key={space.spaceId} data-processing-space={space.spaceId}>
-              <SettingRow left={<bdi>{space.spaceName}</bdi>} right={<div className="processing-controls">
-                <span>{states.join(' · ') || (!space.failed && t('processing.idle'))}</span>
-                <Button size="small" onClick={() => setIndexTarget({ id: space.spaceId, name: space.spaceName, settings: space.paused })}>{t('indexing.title')}</Button>
-                {space.failed > 0 && <Button size="small" aria-expanded={open} aria-controls={`processing-failures-${space.spaceId}`}
-                  onClick={() => setExpanded(open ? undefined : space.spaceId)}>{t('processing.unresolved', { count: space.failed })}</Button>}
-              </div>} />
-              {open && <div id={`processing-failures-${space.spaceId}`}>
-                <SpaceFailures space={space} revision={revision} refresh={refresh} />
-              </div>}
-            </section>;
-          })}
+      <div className="settings-split">
+        <div>
+          <SettingGroup title={t('settingsPage.jobs')}>
+            {!summary.spaces.length && <p>{t('processing.noSpaces')}</p>}
+            <div>
+              {summary.spaces.map(space => {
+                const status = space.paused ? t('indexing.pauseState') : space.offline ? t('processing.offline')
+                  : space.scanning ? t('processing.scanning') : space.running ? t('processing.runningCount', { count: space.running })
+                  : space.pending ? t('processing.pendingCount', { count: space.pending }) : t('processing.idle');
+                const indexed = space.diagnostics?.lastIndexed;
+                return <button type="button" key={space.spaceId} data-processing-space={space.spaceId}
+                  aria-pressed={space.spaceId === current?.spaceId} className="settings-choice settings-identity processing-choice"
+                  onClick={() => { setSelectedId(space.spaceId); setShowDetail(true); }}>
+                  <span className="settings-avatar"><FolderOutlined /></span>
+                  <span className="processing-name"><strong><bdi>{space.spaceName}</bdi></strong>
+                    {!!indexed && <small>{t('diagnostics.indexed')} · {new Date(indexed).toLocaleString()}</small>}
+                  </span>
+                  <span className="processing-state">{status}</span>
+                  <span className="settings-chevron" aria-hidden="true">›</span>
+                </button>;
+              })}
+            </div>
+          </SettingGroup>
+          <SettingGroup title={t('settingsPage.controls')}>
+            <div className="settings-row-list">
+              {summary.slots && <SettingRow left={<>{t('indexing.slots')}<div><Typography.Text type="secondary">{t('indexing.slotsHint')}</Typography.Text></div></>}
+                right={<Select aria-label={t('indexing.slots')} disabled={saving || !user?.permissions?.includes('server.config.write')}
+                  value={summary.slots} onChange={changeSlots} options={[1, 2, 3, 4].map(value => ({ value, label: String(value) }))} />} />}
+              <SettingRow left={t('processing.videoThumbnails')} right={<span>{t(summary.ffmpegAvailable ? 'processing.detected' : 'processing.missing')}</span>} />
+              {!summary.ffmpegAvailable && <Typography.Paragraph type="secondary" className="processing-hint">{t('processing.installHint')} <a href="/settings/external-tools#ffmpeg">{t('tools.manage')}</a></Typography.Paragraph>}
+            </div>
+          </SettingGroup>
         </div>
-      </SettingGroup>
+        {current && <SettingsDetail title={t('settingsPage.spaceDetails')} open={showDetail && current.spaceId === selectedId}
+          onClose={() => setShowDetail(false)}>
+          <h2><bdi>{current.spaceName}</bdi></h2>
+          <dl>
+            <div><dt>{t('settingsPage.spaceStatus')}</dt><dd>{current.paused ? t('indexing.pauseState') : current.offline ? t('processing.offline')
+              : current.diagnostics ? t('diagnostics.' + current.diagnostics.watch) : '—'}</dd></div>
+            <div><dt>{t('diagnostics.indexed')}</dt><dd>{current.diagnostics?.lastIndexed ? new Date(current.diagnostics.lastIndexed).toLocaleString() : '—'}</dd></div>
+            <div><dt>{t('fileOperations.jobThumbnail')}</dt><dd>{t('processing.runningCount', { count: current.running })} · {t('processing.pendingCount', { count: current.pending })}</dd></div>
+            {!!current.diagnostics?.eta && <div><dt>{t('settingsPage.eta')}</dt><dd>{t(current.diagnostics.eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes',
+              { count: current.diagnostics.eta < 60 ? current.diagnostics.eta : Math.ceil(current.diagnostics.eta / 60) })}</dd></div>}
+          </dl>
+          <div className="processing-controls">
+            <Button onClick={() => setIndexTarget({ id: current.spaceId, name: current.spaceName, settings: current.paused })}>{t('indexing.title')}</Button>
+            {current.failed > 0 && <Button aria-expanded={expanded === current.spaceId} aria-controls={`processing-failures-${current.spaceId}`}
+              onClick={() => setExpanded(expanded === current.spaceId ? undefined : current.spaceId)}>{t('processing.unresolved', { count: current.failed })}</Button>}
+          </div>
+          {expanded === current.spaceId && current.failed > 0 && <div id={`processing-failures-${current.spaceId}`}>
+            <SpaceFailures key={current.spaceId} space={current} revision={revision} refresh={refresh} />
+          </div>}
+        </SettingsDetail>}
+      </div>
     </>}
   </div>;
 }

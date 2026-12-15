@@ -38,6 +38,9 @@ export default function ProcessingDiagnostics({ spaces, slots, inspect, failures
   const date = (ms: number) => new Date(ms).toLocaleString(i18n?.resolvedLanguage);
   const alerts = spaces.map(space => ({ space, reasons: issues(space) })).filter(item => item.reasons.length);
   const running = spaces.reduce((sum, space) => sum + space.running, 0);
+  const active = spaces.filter(space => space.running || space.pending);
+  const eta = active.length === 1 ? active[0].diagnostics?.eta : undefined;
+  const watching = spaces.length > 0 && spaces.every(space => !space.offline && !space.paused && space.diagnostics?.watch === 'healthy');
   const queued = spaces.reduce((sum, space) => sum + space.pending, 0);
   if (!spaces.some(space => space.diagnostics)) return null;
   return <div className="processing-diagnostics">
@@ -52,8 +55,21 @@ export default function ProcessingDiagnostics({ spaces, slots, inspect, failures
           <Button size="small" onClick={() => failures(space.spaceId)}>{t('diagnostics.view')}</Button>}
       </div>
     </div>)}
-    <details>
-      <summary>{t('diagnostics.title')} · {t('diagnostics.slots', { running, slots: slots ?? '–' })} · {t('processing.pendingCount', { count: queued })}</summary>
+    <div className="processing-overview">
+      <div className="settings-toolbar">
+        <h2>{t('settingsPage.overview')}</h2>
+        {watching && <span className="processing-state">{t('diagnostics.healthy')}</span>}
+      </div>
+      <dl>
+        <div><dt>{t('settingsPage.running')}</dt><dd>{running}</dd></div>
+        <div><dt>{t('settingsPage.queued')}</dt><dd>{queued}</dd></div>
+        <div><dt>{t('settingsPage.eta')}</dt><dd>{eta ? t(eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes',
+          { count: eta < 60 ? eta : Math.ceil(eta / 60) }) : '—'}</dd></div>
+      </dl>
+      {!!slots && <progress aria-label={t('indexing.slots')} max={slots} value={Math.min(slots, running)} />}
+      <details>
+      <summary>{t('settingsPage.diagnostic')} · {t('diagnostics.slots', { running, slots: slots ?? '–' })}</summary>
+      {active.length > 1 && <p>{t('settingsPage.estimateHint')}</p>}
       {spaces.map(space => {
         const d = space.diagnostics;
         if (!d) return null;
@@ -70,6 +86,7 @@ export default function ProcessingDiagnostics({ spaces, slots, inspect, failures
           {!!d.nextRetry && <div>{t('diagnostics.retry')} · {date(d.nextRetry)}</div>}
         </section>;
       })}
-    </details>
+      </details>
+    </div>
   </div>;
 }
