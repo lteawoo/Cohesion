@@ -1,8 +1,7 @@
-import { Layout, Menu, Button, theme, Grid, Drawer } from 'antd';
+import { Layout, Button, theme, Grid, Drawer } from 'antd';
 import {
   UserOutlined,
   AppstoreOutlined,
-  BgColorsOutlined,
   InfoCircleOutlined,
   GlobalOutlined,
   ClusterOutlined,
@@ -18,7 +17,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/useAuth';
 import GeneralSettings from './sections/GeneralSettings';
-import AppearanceSettings from './sections/AppearanceSettings';
 import FileProcessingSettings from './sections/FileProcessingSettings';
 import ExternalStorageSettings from './sections/ExternalStorageSettings';
 import ExternalToolsSettings from './sections/ExternalToolsSettings';
@@ -34,13 +32,13 @@ import HeaderGroup from '@/components/common/HeaderGroup';
 import SidePanelShell from '@/components/common/SidePanelShell';
 import { useTranslation } from 'react-i18next';
 import '@/assets/css/settings.css';
+import './layout.css';
 
 const { Sider, Content, Header } = Layout;
 
 type SettingsSection =
   | 'profile'
   | 'general'
-  | 'appearance'
   | 'processing'
   | 'external-storage'
   | 'external-tools'
@@ -59,23 +57,10 @@ const SettingsPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const path = useLocation().pathname.replace(/\/$/, '');
-  const routeSection = path === '/settings/processing' ? 'processing' : path === '/settings/external-tools' ? 'external-tools' : path === '/settings/external-storage' ? 'external-storage' : undefined;
-  const isAdmin = user?.role === 'admin';
-  const [localSection, setLocalSection] = useState<SettingsSection>('profile');
   const [isNavOpen, setIsNavOpen] = useState(false);
-
-  const selectedSection = routeSection ?? localSection;
-  useEffect(() => {
-    if (routeSection && !isAdmin) navigate('/settings', { replace: true });
-  }, [routeSection, isAdmin, navigate]);
-
-  const selectSection = (section: SettingsSection) => {
-    if (section === 'processing' || section === 'external-tools' || section === 'external-storage') {
-      if (isAdmin && section !== routeSection) navigate('/settings/' + section);
-    } else {
-      setLocalSection(section);
-      if (routeSection) navigate('/settings');
-    }
+  const isAdmin = user?.role === 'admin';
+  const selectSection = (section: string) => {
+    navigate(section === 'profile' ? '/settings' : '/settings/' + section);
     setIsNavOpen(false);
   };
   const permissions = user?.permissions ?? [];
@@ -94,11 +79,6 @@ const SettingsPage = () => {
       key: 'general',
       icon: <AppstoreOutlined />,
       label: t('settingsPage.sections.general'),
-    },
-    {
-      key: 'appearance',
-      icon: <BgColorsOutlined />,
-      label: t('settingsPage.sections.appearance'),
     },
     ...(canAccessServerSettings ? [{
       key: 'server',
@@ -141,16 +121,31 @@ const SettingsPage = () => {
     },
   ], [isAdmin, canAccessAccountSettings, canAccessAuditLogs, canAccessServerSettings, canAccessSpaceSettings, t]);
 
-  const effectiveSection: SettingsSection = (
-    (routeSection && !isAdmin) ||
-    (selectedSection === 'server' && !canAccessServerSettings) ||
-    (selectedSection === 'spaces' && !canAccessSpaceSettings) ||
-    (selectedSection === 'permissions' && !canAccessAccountSettings) ||
-    (selectedSection === 'accounts' && !canAccessAccountSettings) ||
-    (selectedSection === 'auditLogs' && !canAccessAuditLogs)
-  )
-    ? 'profile'
-    : selectedSection;
+  const requested = path === '/settings' ? 'profile' : path.split('/').pop();
+  const active = menuItems.find(item => item.key === requested);
+  const effectiveSection = active?.key ?? 'profile';
+  useEffect(() => {
+    if (!active) navigate('/settings', { replace: true });
+  }, [active, navigate]);
+
+  const groups: [string, SettingsSection[]][] = [
+    ['personal', ['profile', 'general']],
+    ['connections', ['server', 'processing', 'external-storage', 'external-tools']],
+    ['access', ['spaces', 'accounts', 'permissions']],
+    ['system', ['auditLogs', 'about']],
+  ];
+  const navigation = <nav className="settings-navigation" aria-label={t('settingsPage.sideTitle')}>
+    {groups.map(([name, keys]) => {
+      const items = keys.flatMap(key => menuItems.filter(item => item.key === key));
+      if (!items.length) return null;
+      return <section key={name}>
+        <h2>{t('settingsPage.' + name)}</h2>
+        {items.map(item => <button type="button" key={item.key}
+          aria-current={effectiveSection === item.key ? 'page' : undefined}
+          onClick={() => selectSection(item.key)}>{item.icon}{item.label}</button>)}
+      </section>;
+    })}
+  </nav>;
 
   const renderContent = () => {
     switch (effectiveSection) {
@@ -158,8 +153,6 @@ const SettingsPage = () => {
         return <ProfileSettings />;
       case 'general':
         return <GeneralSettings />;
-      case 'appearance':
-        return <AppearanceSettings />;
       case 'external-storage':
         return <ExternalStorageSettings key={user?.id} />;
       case 'external-tools':
@@ -184,7 +177,7 @@ const SettingsPage = () => {
   };
 
   return (
-    <Layout className="layout-page">
+    <Layout className="layout-page settings-page">
       <Header
         className="layout-header"
         style={{
@@ -209,7 +202,10 @@ const SettingsPage = () => {
             ariaLabel={t('mainLayout.goHome')}
             title={t('mainLayout.goHome')}
           />
+          <span className="settings-brand-label">{t('settingsPage.sideTitle')}</span>
         </HeaderGroup>
+        <button className="settings-avatar" type="button" aria-label={t('settingsPage.sections.profile')}
+          onClick={() => selectSection('profile')}>{Array.from(user?.nickname || user?.username || '?')[0]}</button>
       </Header>
 
       <Layout className="layout-body">
@@ -222,14 +218,7 @@ const SettingsPage = () => {
             }}
           >
             <SidePanelShell title={t('settingsPage.sideTitle')}>
-              <Menu
-                aria-label={t('settingsPage.sideTitle')}
-                className="settings-nav-menu"
-                mode="inline"
-                selectedKeys={[effectiveSection]}
-                items={menuItems}
-                onClick={({ key }: { key: string }) => selectSection(key as SettingsSection)}
-              />
+              {navigation}
             </SidePanelShell>
           </Sider>
         )}
@@ -238,7 +227,7 @@ const SettingsPage = () => {
           key={effectiveSection}
           className="layout-content-scroll settings-content"
           style={{
-            background: token.colorBgContainer,
+            background: token.colorBgLayout,
           }}
         >
           {renderContent()}
@@ -274,14 +263,7 @@ const SettingsPage = () => {
                 />
               )}
             >
-              <Menu
-                aria-label={t('settingsPage.sideTitle')}
-                className="settings-nav-menu"
-                mode="inline"
-                selectedKeys={[effectiveSection]}
-                items={menuItems}
-                onClick={({ key }: { key: string }) => selectSection(key as SettingsSection)}
-              />
+              {navigation}
             </SidePanelShell>
           </div>
         </Drawer>

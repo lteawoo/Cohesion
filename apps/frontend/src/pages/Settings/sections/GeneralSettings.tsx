@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { ReloadOutlined } from '@ant-design/icons';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
+import AppearanceSettings from './AppearanceSettings';
 import SettingRow from '../components/SettingRow';
 import { useTranslation } from 'react-i18next';
 
@@ -40,6 +41,7 @@ const GeneralSettings = () => {
             />
           )}
         />
+        <AppearanceSettings />
       </div>
 
       <SettingGroup title={t('generalSettings.dataCardTitle')}>

@@ -1,0 +1,95 @@
+.settings-page .layout-header { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.settings-brand-label {
+  border-inline-start: 1px solid var(--ant-color-border);
+  padding-inline-start: 16px;
+  color: var(--ant-color-text-secondary);
+}
+.settings-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary-text);
+  font: inherit;
+  line-height: 1;
+  font-weight: 600;
+}
+button.settings-avatar { cursor: pointer; }
+.settings-sider .layout-sider-header { display: none; }
+.settings-navigation { padding: 16px 8px; }
+.settings-navigation section + section { margin-top: 20px; }
+.settings-navigation h2 {
+  margin: 0 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary);
+}
+.settings-navigation button {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 8px 12px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  border-radius: 8px;
+  font: inherit;
+  text-align: start;
+  color: var(--ant-color-text);
+}
+.settings-navigation button .anticon { font-size: 17px; }
+.settings-navigation button:hover { background: var(--ant-color-fill-tertiary); }
+.settings-navigation button[aria-current] {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary-text);
+  font-weight: 600;
+}
+.settings-page .settings-content {
+  padding: 32px 32px calc(48px + env(safe-area-inset-bottom));
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.settings-content > .settings-section {
+  max-width: 1216px;
+  gap: 20px;
+}
+.settings-content > .settings-section--compact > * { width: min(100%, 840px); }
+.settings-content .settings-section-heading h1 { letter-spacing: -.04em; }
+.settings-content .settings-section-heading p { margin-top: 4px; }
+.settings-content .ant-typography-secondary,
+.settings-content .settings-row-control,
+.settings-content .settings-row-label { overflow-wrap: anywhere; }
+.settings-content :is(.ant-typography-secondary, .processing-hint),
+.settings-detail .ant-typography-secondary { color: var(--ant-color-text-secondary); }
+.settings-content .settings-group,
+.settings-content .settings-section > .settings-row-list,
+.settings-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-bg-container);
+  border-radius: 12px;
+}
+.settings-card h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.settings-content .settings-group > .settings-row-list { border: 0; }
+.settings-content .settings-section > .settings-row-list { padding-block: 8px; }
+.settings-content .settings-section > .ant-space { flex-wrap: wrap; }
+.settings-content .ant-btn-sm, .settings-detail .ant-btn-sm { min-height: 32px; padding-inline: 10px; }
+.settings-content .ant-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
+@media (max-width: 991px) {
+  .settings-page .settings-content { padding: 24px 16px 48px; }
+  .settings-content > .settings-section { gap: 16px; }
+  .settings-content .settings-group,
+  .settings-content .settings-section > .settings-row-list,
+  .settings-card { padding: 16px; }
+  .settings-content .ant-btn, .settings-detail .ant-btn { min-height: 36px; }
+}
+@media (max-width: 480px) {
+  .settings-brand-label { display: none; }
+}

@@ -6,20 +6,6 @@
   border-inline-end: 1px solid var(--ant-color-border-secondary);
 }
 
-.settings-sider .layout-sider-header {
-  border-bottom: 0;
-}
-
-.settings-nav-menu.ant-menu.ant-menu-root {
-  border-inline-end: 0;
-  background: transparent;
-}
-
-.settings-nav-menu .ant-menu-item {
-  margin-block: 0 4px;
-  padding-inline: 12px !important;
-}
-
 .settings-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -468,11 +454,6 @@
 
   .settings-section-heading h1 {
     font-size: 24px;
-  }
-
-  .settings-nav-menu .ant-menu-item {
-    min-height: 44px;
-    line-height: 44px;
   }
 
   .settings-row {
