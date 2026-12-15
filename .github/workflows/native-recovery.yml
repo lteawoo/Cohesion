@@ -1,0 +1,44 @@
+name: Native recovery
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/issue-*-check-native-recovery', 'test/issue-*-diagnostics-native-recovery']
+  pull_request:
+    paths:
+      - .github/workflows/native-recovery.yml
+      - scripts/native-recovery/**
+      - apps/backend/internal/servicemanager/**
+      - apps/backend/internal/system/service_handler.go
+      - apps/backend/service_command.go
+      - apps/backend/cmd/updater/**
+      - apps/backend/internal/libraryindex/storage_recovery_test.go
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+      - name: Check storage identity, thumbnails and playback position
+        run: go test -v -count=1 -run '^TestStorageRecoveryWithProgress$' ./internal/libraryindex
+      - name: Check native service recovery and shared files
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 -u ../../scripts/native-recovery/check.py
