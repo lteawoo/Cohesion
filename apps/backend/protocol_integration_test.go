@@ -759,7 +759,6 @@ func verifyFTPTransfers(t *testing.T, port int, password string) {
 		t.Fatal(err)
 	}
 	defer legacy.Close()
-	legacy.SetDeadline(time.Now().Add(time.Second * 3))
 	portLegacy := legacy.Addr().(*net.TCPAddr).Port
 	if _, err := control.Cmd("LPRT 4,4,127,0,0,1,2,%d,%d", portLegacy/256, portLegacy%256); err != nil {
 		t.Fatal(err)
@@ -767,17 +766,11 @@ func verifyFTPTransfers(t *testing.T, port int, password string) {
 	if _, _, err := control.ReadResponse(200); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := control.Cmd("RETR /Visible/active.bin"); err != nil {
-		t.Fatal(err)
-	}
-	received, err := legacy.Accept()
+	received, err := control.startTransfer(legacy, "RETR")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer received.Close()
-	if _, _, err := control.ReadResponse(150); err != nil {
-		t.Fatal(err)
-	}
 	back, err := io.ReadAll(received)
 	if err != nil || !bytes.Equal(back, payload) {
 		t.Fatalf("LPRT data %x %v", back, err)
@@ -788,14 +781,76 @@ func verifyFTPTransfers(t *testing.T, port int, password string) {
 	t.Logf("LPRT download bytes=%x", back)
 }
 
-func beginActiveUpload(t *testing.T, port int, password string) (*textproto.Conn, net.Conn) {
+type activeFTPControl struct {
+	*textproto.Conn
+	raw      net.Conn
+	deadline time.Time
+}
+
+// ftpserverlib connects to the listening socket before sending 150. Read the
+// control reply first so a refused transfer isn't reported as an Accept timeout.
+func (c activeFTPControl) startTransfer(listener *net.TCPListener, verb string) (net.Conn, error) {
+	start := time.Now()
+	deadline := start.Add(3 * time.Second)
+	if c.deadline.Before(deadline) {
+		deadline = c.deadline
+	}
+	if err := c.raw.SetReadDeadline(deadline); err != nil {
+		return nil, err
+	}
+	defer c.raw.SetReadDeadline(c.deadline)
+	if err := listener.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
+	if _, err := c.Cmd("%s /Visible/active.bin", verb); err != nil {
+		return nil, fmt.Errorf("FTP %s send: %w", verb, err)
+	}
+	code, _, err := c.ReadResponse(0)
+	if err != nil {
+		return nil, fmt.Errorf("FTP %s control after %s: %w", verb, time.Since(start), err)
+	}
+	if code != 150 {
+		return nil, fmt.Errorf("FTP %s control after %s: expected 150, received %d", verb, time.Since(start), code)
+	}
+	data, err := listener.Accept()
+	if err != nil {
+		return nil, fmt.Errorf("FTP %s data after 150 (%s): %w", verb, time.Since(start), err)
+	}
+	return data, nil
+}
+
+func TestFTPTransferRejection(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	control := activeFTPControl{textproto.NewConn(client), client, time.Now().Add(15 * time.Second)}
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn := textproto.NewConn(server)
+		defer conn.Close()
+		if _, err := conn.ReadLine(); err == nil {
+			conn.PrintfLine("425 unavailable")
+		}
+	}()
+	if _, err := control.startTransfer(listener, "STOR"); err == nil || !strings.Contains(err.Error(), "received 425") {
+		t.Fatalf("missing FTP refusal code: %v", err)
+	}
+}
+
+func beginActiveUpload(t *testing.T, port int, password string) (activeFTPControl, net.Conn) {
 	t.Helper()
 	raw, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw.SetDeadline(time.Now().Add(15 * time.Second))
-	control := textproto.NewConn(raw)
+	deadline := time.Now().Add(15 * time.Second)
+	raw.SetDeadline(deadline)
+	t.Cleanup(func() { raw.Close() })
+	control := activeFTPControl{textproto.NewConn(raw), raw, deadline}
 	if _, _, err := control.ReadResponse(220); err != nil {
 		t.Fatal(err)
 	}
@@ -804,9 +859,9 @@ func beginActiveUpload(t *testing.T, port int, password string) (*textproto.Conn
 		if _, err := control.Cmd(line, args...); err != nil {
 			t.Fatal(err)
 		}
-		_, msg, err := control.ReadResponse(expect)
+		code, msg, err := control.ReadResponse(expect)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("FTP %s expected %d, received %d", strings.Fields(line)[0], expect, code)
 		}
 		return msg
 	}
@@ -823,17 +878,10 @@ func beginActiveUpload(t *testing.T, port int, password string) (*textproto.Conn
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	listener.SetDeadline(time.Now().Add(3 * time.Second))
 	p := listener.Addr().(*net.TCPAddr).Port
 	command(200, "PORT 127,0,0,1,%d,%d", p/256, p%256)
-	if _, err := control.Cmd("STOR /Visible/active.bin"); err != nil {
-		t.Fatal(err)
-	}
-	data, err := listener.Accept()
+	data, err := control.startTransfer(listener, "STOR")
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := control.ReadResponse(150); err != nil {
 		t.Fatal(err)
 	}
 	return control, data

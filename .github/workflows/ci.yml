@@ -41,7 +41,7 @@ jobs:
           $env:COHESION_TEST_TOOL_ARCHIVE = $archive
           $env:COHESION_TEST_CONFIGURED_MEDIA = "1"
           $env:Path = "$tools;$env:Path"
-          go test -count=1 -v -run '^Test(Windows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)|RepresentativeVideoPosters|PDFCover.*|PackagedDocumentCovers|ComicReader|AudioAttachedArtwork|AudioCoverLimitsAndMissing|WAVEmbeddedID3AndFrontPreference)$' ./internal/space/handler
+          go test -count=1 -v -run '^Test(Windows(MediaToolDiscovery|ConfiguredFFmpegWithRegularInput)|PublishCompleteToolPair|RepresentativeVideoPosters|PDFCover.*|PackagedDocumentCovers|ComicReader|AudioAttachedArtwork|AudioCoverLimitsAndMissing|WAVEmbeddedID3AndFrontPreference)$' ./internal/space/handler
           exit $LASTEXITCODE
 
       - name: Test background indexing and thumbnail jobs on Windows
@@ -64,7 +64,7 @@ jobs:
 
       - name: Test rooted file operations and protocol clients on Windows
         working-directory: apps/backend
-        run: go test -count=1 -run 'TestRenameThroughDirectories|TestResolveSpacePath|TestProtocolClients' ./internal/platform/fsops ./internal/protocolfs .
+        run: go test -count=1 -run 'TestRenameThroughDirectories|TestResolveSpacePath|TestProtocolClients|TestFTPTransferRejection' ./internal/platform/fsops ./internal/protocolfs .
 
   validate:
     runs-on: ubuntu-latest
@@ -96,6 +96,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Test release checks
+        run: node --test scripts/release/require-ci.test.mjs scripts/ci/failures.test.mjs
+
       - name: Run lint
         run: pnpm lint
 
@@ -111,3 +114,23 @@ jobs:
       - name: Run backend tests
         run: go test ./...
         working-directory: apps/backend
+
+  failure-summary:
+    needs: [validate, windows-admin-recovery]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Compare failed steps with earlier CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/failures.mjs

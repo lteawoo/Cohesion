@@ -41,6 +41,10 @@ func waitForPlayback(ctx context.Context) error {
 // demuxer can only read that descriptor, including when a container references
 // an external resource.
 func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
+	return renderVideoThumbnail(ctx, file, posterDuration)
+}
+
+func renderVideoThumbnail(ctx context.Context, file *os.File, probe func(context.Context, *os.File) (float64, error)) ([]byte, error) {
 	if err := waitForPlayback(ctx); err != nil {
 		return nil, err
 	}
@@ -58,15 +62,27 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	input := tool.input(info.Size())
 	// The cache wrapper seeks by consuming a pipe. Only native fd input can
 	// jump into a large file without reading everything before the target.
+	offsets := []string{"1", "0"}
 	if input == "fd:" {
-		if duration := posterDuration(ctx, file); duration > 0 {
-			data, err := tool.representativeFrame(ctx, file, info.Size(), duration)
+		duration, err := probe(ctx, file)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if duration > 0 || errors.Is(err, context.DeadlineExceeded) {
+			first, alternate := duration/10, duration/3
+			if duration == 0 {
+				// On a slow probe, look beyond a black intro without guessing
+				// the duration. A short clip can still fall back to frame zero.
+				first, alternate = 1, 4
+				offsets = offsets[1:]
+			}
+			data, err := tool.representativeFrame(ctx, file, info.Size(), first, alternate)
 			if len(data) > 0 || err != nil && !errors.Is(err, libraryindex.FailureDecodeFailed) {
 				return data, err
 			}
 		}
 	}
-	for _, offset := range []string{"1", "0"} {
+	for _, offset := range offsets {
 		data, err := tool.frame(ctx, file, info.Size(), input, offset)
 		if err != nil {
 			if offset == "1" && errors.Is(err, libraryindex.FailureDecodeFailed) {
@@ -85,11 +101,11 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	return nil, libraryindex.FailureDecodeFailed
 }
 
-func (t posterTool) representativeFrame(ctx context.Context, file *os.File, size int64, duration float64) ([]byte, error) {
+func (t posterTool) representativeFrame(ctx context.Context, file *os.File, size int64, start, alternate float64) ([]byte, error) {
 	frameAt := func(seconds float64) ([]byte, error) {
 		return t.frame(ctx, file, size, "fd:", strconv.FormatFloat(seconds, 'f', 6, 64))
 	}
-	first, err := frameAt(duration / 10)
+	first, err := frameAt(start)
 	if err != nil || len(first) == 0 {
 		return nil, err
 	}
@@ -100,7 +116,7 @@ func (t posterTool) representativeFrame(ctx context.Context, file *os.File, size
 	if !black {
 		return first, nil
 	}
-	other, err := frameAt(duration / 3)
+	other, err := frameAt(alternate)
 	if ctx.Err() == context.Canceled {
 		return nil, ctx.Err()
 	}
@@ -112,22 +128,25 @@ func (t posterTool) representativeFrame(ctx context.Context, file *os.File, size
 	return first, nil
 }
 
-func posterDuration(ctx context.Context, file *os.File) float64 {
+func posterDuration(ctx context.Context, file *os.File) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if _, err := file.Seek(0, 0); err != nil {
-		return 0
+		return 0, err
 	}
 	args := []string{"-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"}
 	out, err := mediaCommand(ctx, "ffprobe", file, 256, append(args, inputArgs()...)...)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
 	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
-		return 0
+		return 0, libraryindex.FailureDecodeFailed
 	}
-	return seconds
+	return seconds, nil
 }
 
 // Allow a few compression artifacts while retaining small, visibly lit subjects.

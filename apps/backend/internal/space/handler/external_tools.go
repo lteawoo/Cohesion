@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -30,21 +32,24 @@ type toolReport struct {
 	OS           string          `json:"os"`
 }
 
-func versionAt(ctx context.Context, path, name string) string {
+func versionAt(ctx context.Context, path, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "-version")
 	cmd.Dir = filepath.Dir(path)
 	out := limitedOutput{limit: 64 << 10}
 	cmd.Stdout = &out
-	if cmd.Run() != nil {
-		return ""
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", fmt.Errorf("version command failed: %w", err)
 	}
 	words := strings.Fields(out.buf.String())
 	if len(words) < 3 || words[0] != name || words[1] != "version" {
-		return ""
+		return "", errors.New("invalid version output")
 	}
-	return words[2]
+	return words[2], nil
 }
 
 func (h *Handler) toolReport(ctx context.Context) toolReport {
@@ -53,7 +58,7 @@ func (h *Handler) toolReport(ctx context.Context) toolReport {
 		b := toolBinary{Name: name}
 		if p, err := resolveMediaTool(name); err == nil {
 			b.Path, _ = filepath.Abs(p)
-			b.Version = versionAt(ctx, b.Path, name)
+			b.Version, _ = versionAt(ctx, b.Path, name)
 		}
 		report.Binaries = append(report.Binaries, b)
 	}

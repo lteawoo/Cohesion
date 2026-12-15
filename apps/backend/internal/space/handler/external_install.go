@@ -82,7 +82,7 @@ func installFFmpeg(ctx context.Context, root string) error {
 	return publishBundle(ctx, root, archive, res.Body, bundleDigest, versionAt)
 }
 
-func publishBundle(ctx context.Context, root string, archive *os.File, src io.Reader, digest string, probe func(context.Context, string, string) string) error {
+func publishBundle(ctx context.Context, root string, archive *os.File, src io.Reader, digest string, probe func(context.Context, string, string) (string, error)) error {
 	hash := sha256.New()
 	const maxArchive = 128 << 20
 	size, err := io.Copy(io.MultiWriter(archive, hash), io.LimitReader(src, maxArchive+1))
@@ -125,8 +125,16 @@ func publishBundle(ctx context.Context, root string, archive *os.File, src io.Re
 		if err := errors.Join(copyErr, closeErr); err != nil {
 			return err
 		}
-		if n > maxBinary || !strings.HasPrefix(probe(ctx, path, name), bundleVersion+"-") {
-			return errors.New("invalid executable in package")
+		if n > maxBinary {
+			return fmt.Errorf("%s exceeds package size limit", name)
+		}
+		start := time.Now()
+		version, err := probe(ctx, path, name)
+		if err != nil {
+			return fmt.Errorf("%s version check after %s: %w", name, time.Since(start), err)
+		}
+		if !strings.HasPrefix(version, bundleVersion+"-") {
+			return fmt.Errorf("%s version mismatch, expected %s", name, bundleVersion)
 		}
 	}
 	if err := ctx.Err(); err != nil {

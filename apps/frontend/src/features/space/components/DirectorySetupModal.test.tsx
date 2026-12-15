@@ -157,10 +157,9 @@ describe('DirectorySetupModal', () => {
 
     await user.click(okButton);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(h.storeState.createSpace).toHaveBeenCalledWith('valid', '/valid');
     expect(h.messageApi.success).toHaveBeenCalledWith('directorySetup.createSuccess');
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('blocks submit and shows permission guidance when the selected root is unreadable', async () => {
@@ -213,7 +212,8 @@ describe('DirectorySetupModal', () => {
 
     await user.click(view.getByRole('button', { name: 'select-valid' }));
 
-    const okButton = await view.findByRole('button', { name: 'ok' });
+    await view.findByText('directorySetup.validation.valid');
+    const okButton = view.getByRole('button', { name: 'ok' });
     expect(okButton).toHaveProperty('disabled', false);
 
     await user.click(okButton);
