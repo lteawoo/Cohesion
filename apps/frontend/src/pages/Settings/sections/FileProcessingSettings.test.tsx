@@ -113,6 +113,7 @@ it('shows the affected space before opening diagnostics and links to failures', 
   const view = render(<FileProcessingSettings />);
   await view.findByText('diagnostics.watchIssue');
   expect(view.getByText('diagnostics.thumbnailIssue')).toBeTruthy();
+  expect(view.container.querySelectorAll('.processing-warning button')).toHaveLength(2);
   const summary = view.container.querySelector('summary')!;
   expect(summary.parentElement?.hasAttribute('open')).toBe(false);
   await user.click(summary);

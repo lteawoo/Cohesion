@@ -36,19 +36,21 @@ export default function ProcessingDiagnostics({ spaces, slots, inspect, failures
 }) {
   const { t, i18n } = useTranslation();
   const date = (ms: number) => new Date(ms).toLocaleString(i18n?.resolvedLanguage);
-  const alerts = spaces.filter(space => issues(space).length);
+  const alerts = spaces.map(space => ({ space, reasons: issues(space) })).filter(item => item.reasons.length);
   const running = spaces.reduce((sum, space) => sum + space.running, 0);
   const queued = spaces.reduce((sum, space) => sum + space.pending, 0);
   if (!spaces.some(space => space.diagnostics)) return null;
   return <div className="processing-diagnostics">
-    {alerts.map(space => <div key={space.spaceId} className="processing-warning">
+    {alerts.map(({ space, reasons }) => <div key={space.spaceId} className="processing-warning">
       <strong><WarningFilled /> <bdi>{space.spaceName}</bdi></strong>
-      {issues(space).map(key => <div className="processing-controls" key={String(key)}>
-        <span>{t(`diagnostics.${key}`)}</span>
-        {space.offline ? <a href="/">{t('diagnostics.explorer')}</a> : key === 'failure'
-          ? <Button size="small" onClick={() => failures(space.spaceId)}>{t('diagnostics.view')}</Button>
-          : <Button size="small" onClick={() => inspect(space)}>{t('indexing.title')}</Button>}
-      </div>)}
+      {reasons.map(key => <div key={String(key)}>{t(`diagnostics.${key}`)}</div>)}
+      <div className="processing-controls">
+        {space.offline && <a href="/">{t('diagnostics.explorer')}</a>}
+        {!space.offline && reasons.some(key => key !== 'failure') &&
+          <Button size="small" onClick={() => inspect(space)}>{t('indexing.title')}</Button>}
+        {!space.offline && space.failed > 0 &&
+          <Button size="small" onClick={() => failures(space.spaceId)}>{t('diagnostics.view')}</Button>}
+      </div>
     </div>)}
     <details>
       <summary>{t('diagnostics.title')} · {t('diagnostics.slots', { running, slots: slots ?? '–' })} · {t('processing.pendingCount', { count: queued })}</summary>

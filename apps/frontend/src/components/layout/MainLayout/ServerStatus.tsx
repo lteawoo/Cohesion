@@ -236,7 +236,7 @@ export default function ServerStatus() {
 
   return (
     <>
-    {admin && alerts > 0 && <a href="/settings/processing" target="_blank" rel="noopener noreferrer"
+    {admin && alerts > 0 && <a className="processing-alert-link" href="/settings/processing" target="_blank" rel="noopener noreferrer"
       aria-label={alertLabel} title={alertLabel} style={{ color: token.colorWarningText, padding: 8 }}>
       <WarningFilled />
     </a>}

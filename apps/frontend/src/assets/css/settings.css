@@ -551,8 +551,7 @@
   border: 1px solid var(--ant-color-warning-border);
 }
 
-.processing-warning .processing-controls { margin-top: 8px; }
-.processing-warning .processing-controls > span { color: var(--ant-color-text); }
+.processing-warning > div { margin-top: 8px; color: var(--ant-color-text); }
 .processing-diagnostics summary { cursor: pointer; font-weight: 500; }
 .processing-diagnostics section {
   margin-top: 8px;
