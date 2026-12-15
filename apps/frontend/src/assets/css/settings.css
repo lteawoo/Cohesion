@@ -237,19 +237,6 @@
   display: inline-flex;
 }
 
-.settings-permission-list.ant-checkbox-group {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr));
-  gap: 0 24px;
-  width: 100%;
-}
-
-.settings-permission-list > .ant-checkbox-wrapper {
-  align-items: flex-start;
-  padding-block: 8px;
-  border-block-start: 1px solid var(--ant-color-border-secondary);
-}
-
 .settings-permission-label {
   display: grid;
   gap: 4px;

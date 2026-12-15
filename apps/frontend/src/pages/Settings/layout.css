@@ -268,3 +268,46 @@ aside.settings-detail { position: sticky; top: 0; }
   .space-picker .ant-select { flex: 1; min-width: 0; }
   .member-row .member-permission { min-height: 36px; }
 }
+
+.role-layout {
+  display: grid;
+  grid-template-columns: minmax(264px, 30%) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 20px;
+}
+.role-sidebar { min-width: 0; }
+.role-editor { grid-column: 2; grid-row: 1 / span 2; }
+.role-editor .settings-toolbar { margin-bottom: 8px; }
+.role-choice { display: grid; padding: 12px; gap: 4px; }
+.role-choice small { color: var(--ant-color-text-secondary); }
+.role-choice:disabled { cursor: wait; }
+.role-layout .role-picker { display: none; }
+.role-editor fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  border: 0;
+  min-width: 0;
+  margin: 20px 0;
+  padding: 12px 0 0;
+}
+.role-editor legend {
+  width: 100%;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  font-weight: 600;
+  font-size: 14px;
+}
+.role-editor .ant-checkbox-wrapper { align-items: flex-start; }
+.role-danger {
+  margin-top: 20px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+  padding-top: 16px;
+}
+@media (max-width: 928px) {
+  .role-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .role-editor { grid-column: auto; grid-row: auto; }
+  .role-list { display: none; }
+  .role-layout .role-picker { display: flex; width: 100%; min-width: 0; }
+}

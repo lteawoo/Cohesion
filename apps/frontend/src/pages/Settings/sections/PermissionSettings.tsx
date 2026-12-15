@@ -39,13 +39,16 @@ const PermissionSettings = () => {
     [roles, selectedRole]
   );
 
-  const roleOptions = useMemo(
-    () => roles.map((role) => ({
-      value: role.name,
-      label: role.name,
-    })),
-    [roles]
-  );
+  const [showCodes, setShowCodes] = useState(false);
+  const busy = loading || saving || creating || deleting;
+  const groups = new Map<string, PermissionItem[]>();
+  for (const permission of permissions) {
+    const prefix = permission.key.split('.')[0];
+    const name = ['account', 'file', 'profile', 'server', 'space'].includes(prefix) ? prefix : 'other';
+    const items = groups.get(name) ?? [];
+    items.push(permission);
+    groups.set(name, items);
+  }
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -78,7 +81,7 @@ const PermissionSettings = () => {
       setSelectedPermissionKeys([]);
       return;
     }
-    setSelectedPermissionKeys(selectedRoleInfo.permissions);
+    setSelectedPermissionKeys(selectedRoleInfo.permissions ?? []);
   }, [selectedRoleInfo]);
 
   const handleCreateRole = async () => {
@@ -103,9 +106,7 @@ const PermissionSettings = () => {
   };
 
   const handleDeleteRole = async () => {
-    if (!selectedRoleInfo) {
-      return;
-    }
+    if (!canWrite || !selectedRoleInfo || selectedRoleInfo.isSystem) return;
     setDeleting(true);
     try {
       await deleteRole(selectedRoleInfo.name);
@@ -121,9 +122,7 @@ const PermissionSettings = () => {
   };
 
   const handleSavePermissions = async () => {
-    if (!selectedRoleInfo) {
-      return;
-    }
+    if (!canWrite || !selectedRoleInfo) return;
     setSaving(true);
     try {
       await updateRolePermissions(selectedRoleInfo.name, selectedPermissionKeys);
@@ -144,100 +143,105 @@ const PermissionSettings = () => {
   };
 
   return (
-    <div className="settings-section settings-section--compact">
+    <div className="settings-section">
       <SettingSectionHeader title={t('permissionSettings.sectionTitle')} subtitle={t('permissionSettings.sectionSubtitle')} />
 
       <Spin spinning={loading}>
-        <Space orientation="vertical" size="middle" className="settings-stack-full">
-          <Space size="small" wrap>
-            <Select
-              value={selectedRole || undefined}
-              options={roleOptions}
-              onChange={(value: string) => setSelectedRole(value)}
-              className="settings-input-compact"
-              aria-label={t('permissionSettings.selectRolePlaceholder')}
-              placeholder={t('permissionSettings.selectRolePlaceholder')}
-            />
-            <Button
-              type="primary"
-              icon={<SaveOutlined />}
-              onClick={() => void handleSavePermissions()}
-              loading={saving}
-              disabled={!canWrite || !selectedRole}
-            >
-              {t('permissionSettings.savePermissionsButton')}
-            </Button>
-            <Popconfirm
-              title={t('permissionSettings.deleteRoleTitle')}
-              description={t('permissionSettings.deleteRoleDescription', { role: selectedRole || '' })}
-              okText={t('permissionSettings.delete')}
-              cancelText={t('permissionSettings.cancel')}
-              onConfirm={() => void handleDeleteRole()}
-              disabled={!canWrite || !selectedRoleInfo || selectedRoleInfo.isSystem}
-            >
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                disabled={!canWrite || !selectedRoleInfo || selectedRoleInfo.isSystem}
-                loading={deleting}
-              >
-                {t('permissionSettings.deleteRoleButton')}
-              </Button>
-            </Popconfirm>
-          </Space>
-
-          {selectedRoleInfo && (
-            <Space vertical size={4}>
-              <Text type="secondary">
-                {selectedRoleInfo.isSystem
-                  ? t('permissionSettings.systemRoleDescription')
-                  : (selectedRoleInfo.description || t('permissionSettings.noDescription'))}
-              </Text>
-            </Space>
-          )}
-
-          <Checkbox.Group
-            disabled={!canWrite}
-            value={selectedPermissionKeys}
-            onChange={(values) => setSelectedPermissionKeys(values as string[])}
-            className="settings-permission-list"
-          >
-            {permissions.map((permission) => (
-              <Checkbox key={permission.key} value={permission.key}>
-                <span className="settings-permission-label">
-                  <Text>{permission.description}</Text>
-                  <Text type="secondary" code>{permission.key}</Text>
-                </span>
+        <div className="role-layout">
+          <div className="role-sidebar">
+            <SettingGroup title={t('settingsPage.admin.roles')}>
+              <div className="role-list">
+                {roles.map(role => <button key={role.name} type="button" className="settings-choice role-choice"
+                  aria-pressed={role.name === selectedRole} disabled={busy} onClick={() => setSelectedRole(role.name)}>
+                  <strong>{role.name}</strong>
+                  <small>{t('settingsPage.admin.grants', { count: role.permissions?.length ?? 0 })}</small>
+                </button>)}
+              </div>
+              <Select className="role-picker" aria-label={t('permissionSettings.selectRolePlaceholder')}
+                disabled={busy} value={selectedRole || undefined} onChange={setSelectedRole}
+                options={roles.map(role => ({ value: role.name, label: role.name }))} />
+            </SettingGroup>
+          </div>
+          {selectedRoleInfo && <section className="settings-card role-editor">
+            <div className="settings-toolbar">
+              <h2>{selectedRole}</h2>
+              <Checkbox checked={showCodes} onChange={event => setShowCodes(event.target.checked)}>
+                {t('settingsPage.admin.showCodes')}
               </Checkbox>
+            </div>
+            <Text type="secondary">{selectedRoleInfo.isSystem
+              ? t('permissionSettings.systemRoleDescription')
+              : selectedRoleInfo.description || t('permissionSettings.noDescription')}</Text>
+            {Array.from(groups, ([name, items]) => (
+              <fieldset key={name}>
+                <legend>{t('settingsPage.admin.' + name)}</legend>
+                {items.map(permission => (
+                  <Checkbox key={permission.key} disabled={!canWrite || busy}
+                    checked={selectedPermissionKeys.includes(permission.key)}
+                    onChange={event => {
+                      const checked = event.target.checked;
+                      setSelectedPermissionKeys(previous => checked ? [...previous, permission.key]
+                        : previous.filter(key => key !== permission.key));
+                    }}>
+                    <span className="settings-permission-label">
+                      {permission.description}
+                      {showCodes && <Text type="secondary" code>{permission.key}</Text>}
+                    </span>
+                  </Checkbox>
+                ))}
+              </fieldset>
             ))}
-          </Checkbox.Group>
-        </Space>
+            {canWrite && <Button type="primary" icon={<SaveOutlined />} disabled={busy}
+              loading={saving} onClick={() => void handleSavePermissions()}>
+              {t('permissionSettings.savePermissionsButton')}
+            </Button>}
+            {canWrite && !selectedRoleInfo.isSystem && <div className="role-danger">
+              <Popconfirm key={selectedRole}
+                title={t('permissionSettings.deleteRoleTitle')}
+                description={t('permissionSettings.deleteRoleDescription', { role: selectedRole || '' })}
+                okText={t('permissionSettings.delete')}
+                cancelText={t('permissionSettings.cancel')}
+                onConfirm={() => void handleDeleteRole()}
+                disabled={busy}
+              >
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  disabled={busy}
+                  loading={deleting}
+                >
+                  {t('permissionSettings.deleteRoleButton')}
+                </Button>
+              </Popconfirm>
+            </div>}
+          </section>}
+          {canWrite && <SettingGroup title={t('permissionSettings.newRoleCardTitle')}>
+            <Space vertical size="small" className="settings-stack-full">
+              <Input
+                aria-label={t('permissionSettings.newRoleNamePlaceholder')}
+                placeholder={t('permissionSettings.newRoleNamePlaceholder')}
+                value={newRoleName}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleName(event.target.value)}
+              />
+              <Input
+                aria-label={t('permissionSettings.newRoleDescriptionPlaceholder')}
+                placeholder={t('permissionSettings.newRoleDescriptionPlaceholder')}
+                value={newRoleDescription}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleDescription(event.target.value)}
+              />
+              <Button
+                type="dashed"
+                icon={<PlusOutlined />}
+                onClick={() => void handleCreateRole()}
+                disabled={busy}
+                loading={creating}
+              >
+                {t('permissionSettings.addRoleButton')}
+              </Button>
+            </Space>
+          </SettingGroup>}
+        </div>
       </Spin>
-
-      {canWrite && <SettingGroup title={t('permissionSettings.newRoleCardTitle')}>
-        <Space vertical size="small" className="settings-stack-full">
-          <Input
-            aria-label={t('permissionSettings.newRoleNamePlaceholder')}
-            placeholder={t('permissionSettings.newRoleNamePlaceholder')}
-            value={newRoleName}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleName(event.target.value)}
-          />
-          <Input
-            aria-label={t('permissionSettings.newRoleDescriptionPlaceholder')}
-            placeholder={t('permissionSettings.newRoleDescriptionPlaceholder')}
-            value={newRoleDescription}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setNewRoleDescription(event.target.value)}
-          />
-          <Button
-            type="dashed"
-            icon={<PlusOutlined />}
-            onClick={() => void handleCreateRole()}
-            loading={creating}
-          >
-            {t('permissionSettings.addRoleButton')}
-          </Button>
-        </Space>
-      </SettingGroup>}
     </div>
   );
 };
