@@ -1,4 +1,4 @@
-import { render, within } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { externalStorageAPI } from '@/features/externalStorage/api';
@@ -25,8 +25,8 @@ it('offers both connection types when empty and requires a successful SMB test b
   await view.findByText('externalStorage.empty');
   expect(view.getByRole('button', { name: 'externalStorage.googleConnection' })).toBeTruthy();
   await user.click(view.getByRole('button', { name: 'externalStorage.smbConnection' }));
-  const dialog = within(await view.findByRole('dialog'));
-  expect(dialog.getByRole('button', { name: 'externalStorage.save' }).hasAttribute('disabled')).toBe(true);
+  await view.findByRole('dialog');
+  expect(view.getByRole('button', { name: 'externalStorage.save' }).hasAttribute('disabled')).toBe(true);
 });
 
 it('keeps test feedback on the tested connection and prevents testing a paused share', async () => {
@@ -38,13 +38,15 @@ it('keeps test feedback on the tested connection and prevents testing a paused s
     connection, { ...connection, id: 2, name: 'Archive', paused: true },
   ]);
   const view = render(<ExternalStorageSettings />);
-  const [team, archive] = (await view.findAllByRole('article')).map(row => within(row));
+  const [team, archive] = await view.findAllByRole('article');
+  const [testTeam, testArchive] = view.getAllByRole('button', { name: 'externalStorage.connectionTest' });
   const user = userEvent.setup();
-  await user.click(team.getByRole('button', { name: 'externalStorage.connectionTest' }));
+  await user.click(testTeam);
   expect(externalStorageAPI.folders).toHaveBeenCalledWith(1, '');
-  expect(await team.findByRole('status')).toBeTruthy();
-  expect(archive.queryByRole('status')).toBeNull();
-  expect(archive.getByRole('button', { name: 'externalStorage.connectionTest' }).hasAttribute('disabled')).toBe(true);
-  await user.click(archive.getByRole('button', { name: 'externalStorage.resume' }));
+  const status = await view.findByText('externalStorage.testPassed');
+  expect(team.contains(status)).toBe(true);
+  expect(archive.contains(status)).toBe(false);
+  expect(testArchive.hasAttribute('disabled')).toBe(true);
+  await user.click(view.getByRole('button', { name: 'externalStorage.resume' }));
   expect(externalStorageAPI.pause).toHaveBeenCalledWith(2, false);
 });
