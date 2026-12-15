@@ -477,4 +477,16 @@ describe('SpaceSettings', () => {
     expect(h.storeState.fetchSpaces).toHaveBeenCalled();
     expect(h.messageApi.success).toHaveBeenCalledWith('spaceSettings.saveMembersSuccess');
   });
+
+  it('uses the same selection for capacity and editing without account access', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([usageItem,
+      { ...usageItem, spaceId: 2, spaceName: 'Beta', unavailable: true }]));
+    const view = renderSection();
+    await view.findByText('Alpha');
+    await userEvent.selectOptions(view.getByRole('combobox'), '2');
+    await userEvent.click(view.getByText('spaceSettings.editSpace'));
+    expect((view.getByPlaceholderText('spaceSettings.spaceNamePlaceholder') as HTMLInputElement).value).toBe('Beta');
+    expect(view.getByText('spaceSettings.usageUnavailable').closest('.settings-group')).toBeTruthy();
+    expect(view.queryByText('spaceSettings.memberTitle')).toBeNull();
+  });
 });
