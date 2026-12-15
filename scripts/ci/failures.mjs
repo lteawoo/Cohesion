@@ -49,7 +49,7 @@ export function report(repo, current, api) {
   return lines.join('\n') + '\n';
 }
 
-if (import.meta.main) {
+if (import.meta.main ?? (import.meta.filename === process.argv[1])) {
   const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_STEP_SUMMARY: file } = process.env;
   const api = endpoint => JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/actions/' + endpoint],
     { encoding: 'utf8', timeout: 10000, maxBuffer: 8 << 20 }));

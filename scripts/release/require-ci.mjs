@@ -22,7 +22,7 @@ export function checkRelease({ repo, sha, tag, execute = run }) {
   return latest.html_url;
 }
 
-if (import.meta.main) {
+if (import.meta.main ?? (import.meta.filename === process.argv[1])) {
   try {
     const args = process.argv.slice(2);
     if (args.length && (args.length !== 2 || args[0] !== '--tag')) {
