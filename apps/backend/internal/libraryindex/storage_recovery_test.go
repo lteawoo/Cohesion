@@ -23,7 +23,12 @@ func TestStorageRecoveryWithProgress(t *testing.T) {
 	const name = "same.mkv"
 	info := f.write(name, "old")
 	key := ProgressFile{SpaceID: 1, Path: name, Size: info.Size(), ModTime: info.ModTime().UTC().Format(time.RFC3339Nano)}
-	source := func() ProgressSource { s, e := InspectProgressSource(f.dir, name); must(e); return s }
+	source := func() ProgressSource {
+		t.Helper()
+		current, err := InspectProgressSource(f.dir, name)
+		must(err)
+		return current
+	}
 	save := func(p float64) {
 		must(f.SaveProgress(ctx, 1, FileProgress{ProgressFile: key, Kind: "video", Position: p, Total: 120}, source()))
 	}
@@ -40,7 +45,7 @@ func TestStorageRecoveryWithProgress(t *testing.T) {
 		}
 		found, e := f.Search(ctx, []int64{1}, "same", 5)
 		must(e)
-		if len(found) != 1 {
+		if len(found) != 1 || found[0].Path != name {
 			t.Fatalf("search=%v", found)
 		}
 		rec, e := f.ProgressFor(ctx, 1, []ProgressFile{key})
@@ -56,7 +61,12 @@ func TestStorageRecoveryWithProgress(t *testing.T) {
 		}
 		t.Logf("thumbnail=%s search=1 visiblePosition=%.1f", data, pos)
 	}
-	process := func() { j, e := f.next(ctx); must(e); must(f.process(ctx, j)) }
+	process := func() {
+		t.Helper()
+		job, err := f.next(ctx)
+		must(err)
+		must(f.process(ctx, job))
+	}
 	f.scan()
 	process()
 	save(33.5)
