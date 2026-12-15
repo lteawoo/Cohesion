@@ -135,7 +135,7 @@ function SpaceFailures({ space, revision, refresh }: {
 }
 
 function ProcessingPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [revision, setRevision] = useState(0);
   const [expanded, setExpanded] = useState<number | undefined>(() => Number(new URLSearchParams(window.location.search).get('space')) || undefined);
   const [indexTarget, setIndexTarget] = useState<IndexTarget>();
@@ -193,9 +193,12 @@ function ProcessingPanel() {
                   onClick={() => { setSelectedId(space.spaceId); setShowDetail(true); }}>
                   <span className="settings-avatar"><FolderOutlined /></span>
                   <span className="processing-name"><strong><bdi>{space.spaceName}</bdi></strong>
-                    {!!indexed && <small>{t('diagnostics.indexed')} · {new Date(indexed).toLocaleString()}</small>}
+                    {space.failed > 0 && !!(space.paused || space.offline || space.scanning || space.running || space.pending) && <small>{status}</small>}
+                    {!!indexed && <small>{t('diagnostics.indexed')} · {new Date(indexed).toLocaleString(i18n?.resolvedLanguage, { dateStyle: 'short', timeStyle: 'short' })}</small>}
                   </span>
-                  <span className="processing-state">{status}</span>
+                  <span className="processing-state" data-error={space.failed > 0}>
+                    {space.failed > 0 ? t('processing.unresolved', { count: space.failed }) : status}
+                  </span>
                   <span className="settings-chevron" aria-hidden="true">›</span>
                 </button>;
               })}
@@ -217,7 +220,7 @@ function ProcessingPanel() {
           <dl>
             <div><dt>{t('settingsPage.spaceStatus')}</dt><dd>{current.paused ? t('indexing.pauseState') : current.offline ? t('processing.offline')
               : current.diagnostics ? t('diagnostics.' + current.diagnostics.watch) : '—'}</dd></div>
-            <div><dt>{t('diagnostics.indexed')}</dt><dd>{current.diagnostics?.lastIndexed ? new Date(current.diagnostics.lastIndexed).toLocaleString() : '—'}</dd></div>
+            <div><dt>{t('diagnostics.indexed')}</dt><dd>{current.diagnostics?.lastIndexed ? new Date(current.diagnostics.lastIndexed).toLocaleString(i18n?.resolvedLanguage) : '—'}</dd></div>
             <div><dt>{t('fileOperations.jobThumbnail')}</dt><dd>{t('processing.runningCount', { count: current.running })} · {t('processing.pendingCount', { count: current.pending })}</dd></div>
             {!!current.diagnostics?.eta && <div><dt>{t('settingsPage.eta')}</dt><dd>{t(current.diagnostics.eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes',
               { count: current.diagnostics.eta < 60 ? current.diagnostics.eta : Math.ceil(current.diagnostics.eta / 60) })}</dd></div>}

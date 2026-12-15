@@ -66,26 +66,26 @@ export default function ProcessingDiagnostics({ spaces, slots, inspect, failures
         <div><dt>{t('settingsPage.eta')}</dt><dd>{eta ? t(eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes',
           { count: eta < 60 ? eta : Math.ceil(eta / 60) }) : '—'}</dd></div>
       </dl>
-      {!!slots && <progress aria-label={t('indexing.slots')} max={slots} value={Math.min(slots, running)} />}
+      {!!slots && running > 0 && <progress aria-label={t('indexing.slots')} max={slots} value={Math.min(slots, running)} />}
       <details>
-      <summary>{t('settingsPage.diagnostic')} · {t('diagnostics.slots', { running, slots: slots ?? '–' })}</summary>
-      {active.length > 1 && <p>{t('settingsPage.estimateHint')}</p>}
-      {spaces.map(space => {
-        const d = space.diagnostics;
-        if (!d) return null;
-        const watch = space.paused ? t('indexing.pauseState') : space.offline ? t('processing.offline') : t(`diagnostics.${d.watch}`);
-        return <section key={space.spaceId}>
-          <strong><bdi>{space.spaceName}</bdi> · {watch}</strong>
-          {space.scanning && <div>{t('processing.scanning')} · <bdi>{d.scanScope || '/'}</bdi> · {t('fileOperations.jobFound', { count: d.discovered })}</div>}
-          <div>{t('diagnostics.indexed')} · {d.lastIndexed ? date(d.lastIndexed) : '–'}</div>
-          <div>{t('fileOperations.jobThumbnail')} · {t('processing.runningCount', { count: space.running })} · {t('processing.pendingCount', { count: space.pending })}
-            {!!d.perSecond && <> · {t('diagnostics.speed', { speed: Number(d.perSecond.toPrecision(2)) })}</>}
-            {!!d.eta && <> · {t(d.eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes', { count: d.eta < 60 ? d.eta : Math.ceil(d.eta / 60) })}</>}
-          </div>
-          {!!d.lastProgress && <div>{t('diagnostics.progress')} · {date(d.lastProgress)}</div>}
-          {!!d.nextRetry && <div>{t('diagnostics.retry')} · {date(d.nextRetry)}</div>}
-        </section>;
-      })}
+        <summary>{t('settingsPage.diagnostic')} · {t('diagnostics.slots', { running, slots: slots ?? '–' })}</summary>
+        {active.length > 1 && <p>{t('settingsPage.estimateHint')}</p>}
+        {spaces.map(space => {
+          const d = space.diagnostics;
+          if (!d) return null;
+          const watch = space.paused ? t('indexing.pauseState') : space.offline ? t('processing.offline') : t(`diagnostics.${d.watch}`);
+          return <section key={space.spaceId}>
+            <strong><bdi>{space.spaceName}</bdi> · {watch}</strong>
+            {space.scanning && <div>{t('processing.scanning')} · <bdi>{d.scanScope || '/'}</bdi> · {t('fileOperations.jobFound', { count: d.discovered })}</div>}
+            <div>{t('diagnostics.indexed')} · {d.lastIndexed ? date(d.lastIndexed) : '–'}</div>
+            <div>{t('fileOperations.jobThumbnail')} · {t('processing.runningCount', { count: space.running })} · {t('processing.pendingCount', { count: space.pending })}
+              {!!d.perSecond && <> · {t('diagnostics.speed', { speed: Number(d.perSecond.toPrecision(2)) })}</>}
+              {!!d.eta && <> · {t(d.eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes', { count: d.eta < 60 ? d.eta : Math.ceil(d.eta / 60) })}</>}
+            </div>
+            {!!d.lastProgress && <div>{t('diagnostics.progress')} · {date(d.lastProgress)}</div>}
+            {!!d.nextRetry && <div>{t('diagnostics.retry')} · {date(d.nextRetry)}</div>}
+          </section>;
+        })}
       </details>
     </div>
   </div>;

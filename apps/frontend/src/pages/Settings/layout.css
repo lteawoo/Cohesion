@@ -1,5 +1,14 @@
+.settings-page {
+  --settings-active: #e9f3ff;
+  --settings-accent: #175eab;
+}
+.app-theme-dark .settings-page {
+  --settings-active: #203c59;
+  --settings-accent: #9ed4ff;
+}
 .settings-page .layout-header { border-bottom: 1px solid var(--ant-color-border-secondary); }
 .settings-brand-label {
+  line-height: 24px;
   border-inline-start: 1px solid var(--ant-color-border);
   padding-inline-start: 16px;
   color: var(--ant-color-text-secondary);
@@ -12,8 +21,8 @@
   border-radius: 50%;
   width: 36px;
   height: 36px;
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-primary-text);
+  background: var(--settings-active, var(--ant-control-item-bg-active));
+  color: var(--settings-accent, var(--ant-color-text));
   font: inherit;
   line-height: 1;
   font-weight: 600;
@@ -46,8 +55,8 @@ button.settings-avatar { cursor: pointer; }
 .settings-navigation button .anticon { font-size: 17px; }
 .settings-navigation button:hover { background: var(--ant-color-fill-tertiary); }
 .settings-navigation button[aria-current] {
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-primary-text);
+  background: var(--settings-active, var(--ant-control-item-bg-active));
+  color: var(--settings-accent, var(--ant-color-text));
   font-weight: 600;
 }
 .settings-page .settings-content {
@@ -162,8 +171,8 @@ aside.settings-detail { position: sticky; top: 0; }
 }
 .settings-choice:hover { background: var(--ant-color-fill-tertiary); }
 .settings-choice[aria-pressed=true] {
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-primary-text);
+  background: var(--settings-active, var(--ant-control-item-bg-active));
+  color: var(--settings-accent, var(--ant-color-text));
 }
 .settings-choice[aria-pressed=true] .settings-avatar { background: var(--ant-color-bg-container); }
 .settings-chevron { font-size: 22px; text-align: center; color: inherit; }
@@ -175,7 +184,7 @@ aside.settings-detail { position: sticky; top: 0; }
 @media (max-width: 928px) {
   .settings-split { grid-template-columns: minmax(0,1fr); }
   .settings-choice[aria-pressed=true] { color: var(--ant-color-text); background: transparent; }
-  .settings-choice[aria-pressed=true] .settings-avatar { background: var(--ant-color-primary-bg); }
+  .settings-choice[aria-pressed=true] .settings-avatar { background: var(--settings-active, var(--ant-control-item-bg-active)); }
   .settings-choice + .settings-choice { border-top: 1px solid var(--ant-color-border-secondary); border-radius: 0; }
   .account-caption { display: none; }
   .account-filter { max-width: 100%; }
@@ -200,6 +209,11 @@ aside.settings-detail { position: sticky; top: 0; }
 .processing-overview section { border-color: #416080; color: #d6e7fa; }
 .processing-overview strong { color: white; }
 .processing-choice { gap: 12px; padding: 14px 12px; }
+.processing-state[data-error="true"] {
+  color: var(--ant-color-warning-text);
+  background: var(--ant-color-warning-bg);
+}
+.settings-detail .processing-failures { margin-top: 16px; }
 .processing-name { flex: 1; min-width: 0; }
 .processing-state {
   font-size: 12px;
@@ -212,6 +226,7 @@ aside.settings-detail { position: sticky; top: 0; }
 .processing-overview .processing-state { background: #1d5464; color: #a5f6d9; }
 .processing-hint a { white-space: nowrap; }
 @media (max-width: 640px) {
+  .settings-content .settings-row-label { flex-basis: 96px; }
   .processing-choice { padding: 12px 0; gap: 8px; }
   .processing-overview { padding: 16px; }
   .processing-overview dd { font-size: 16px; }
