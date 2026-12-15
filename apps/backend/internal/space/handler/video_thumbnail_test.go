@@ -218,6 +218,28 @@ func TestRepresentativeVideoPosters(t *testing.T) {
 				if err != nil || !black {
 					t.Fatal("missing ffprobe should select the one-second intro", err)
 				}
+				t.Run("slow-probe", func(t *testing.T) {
+					// Exceed only the duration probe budget, not the poster deadline.
+					if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte("#!/bin/sh\nexec /bin/sleep 2.3\n"), 0755); err != nil {
+						t.Fatal(err)
+					}
+					start := time.Now()
+					poster, err := RenderVideoThumbnail(t.Context(), f)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if elapsed := time.Since(start); elapsed > 12*time.Second {
+						t.Fatalf("poster took %v", elapsed)
+					}
+					img, err := jpeg.Decode(bytes.NewReader(poster))
+					if err != nil {
+						t.Fatal(err)
+					}
+					r, _, _, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+					if r <= 45000 {
+						t.Fatalf("slow probe selected black intro: red=%d", r)
+					}
+				})
 			}
 			t.Logf("rendered %v in %v", b, elapsed)
 		})
