@@ -328,3 +328,8 @@ aside.settings-detail { position: sticky; top: 0; }
 @media (max-width: 928px) {
   .settings-detail section > h2 { display: none; }
 }
+
+.server-controls { overflow-wrap: anywhere; }
+@media (min-width: 929px) {
+  .server-controls { position: sticky; top: 0; }
+}
