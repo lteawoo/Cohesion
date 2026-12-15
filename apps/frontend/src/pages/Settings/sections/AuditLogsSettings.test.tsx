@@ -1,5 +1,5 @@
 import { App } from 'antd';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AuditLogsSettings from './AuditLogsSettings';
@@ -7,12 +7,13 @@ import { cleanupAuditLogs, exportAuditLogsCsv, getAuditLog, listAuditLogs } from
 import type { AuditLogItem, AuditLogListResponse } from '@/api/audit';
 
 const h = vi.hoisted(() => ({
+  t: (key: string) => key,
   permissions: ['account.read', 'account.write'] as string[],
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: h.t,
   }),
 }));
 
@@ -99,6 +100,7 @@ describe('AuditLogsSettings', () => {
     });
     vi.mocked(listAuditLogs).mockClear();
 
+    await user.click(view.getByText('settingsPage.admin.filters'));
     await user.click(view.getByPlaceholderText('auditSettings.userPlaceholder'));
     await user.paste('alice');
     await user.click(view.getByPlaceholderText('auditSettings.actionPlaceholder'));
@@ -159,14 +161,14 @@ describe('AuditLogsSettings', () => {
     const view = renderSection();
     const firstTarget = await view.findByText(first.target);
     const secondTarget = view.getByText(second.target);
-    const firstRow = firstTarget.closest('tr');
-    const secondRow = secondTarget.closest('tr');
+    const firstRow = firstTarget.closest('button');
+    const secondRow = secondTarget.closest('button');
 
     await user.click(firstTarget);
     expect(firstRow?.getAttribute('aria-current')).toBe('true');
     expect(secondRow?.hasAttribute('aria-current')).toBe(false);
 
-    secondRow?.querySelector('button')?.focus();
+    secondRow?.focus();
     await user.keyboard('{Enter}');
 
     expect(getAuditLog).toHaveBeenCalledTimes(2);
@@ -174,6 +176,24 @@ describe('AuditLogsSettings', () => {
     expect(firstRow?.hasAttribute('aria-current')).toBe(false);
     expect(secondRow?.getAttribute('aria-current')).toBe('true');
     expect(await view.findByRole('heading', { name: second.action })).toBeTruthy();
+  });
+
+  it('ignores a late detail after replacing the list with filtered results', async () => {
+    const user = userEvent.setup();
+    let finish!: (item: AuditLogItem) => void;
+    const pending = new Promise<AuditLogItem>(resolve => { finish = resolve; });
+    vi.mocked(getAuditLog).mockReturnValueOnce(pending);
+    const view = renderSection();
+    await user.click(await view.findByText('docs/report.txt'));
+    expect(getAuditLog).toHaveBeenCalledOnce();
+    vi.mocked(listAuditLogs).mockResolvedValue(buildListResponse([buildLog({ id: 2, target: 'next.txt' })]));
+    await user.click(view.getByText('settingsPage.admin.filters'));
+    await user.type(view.getByPlaceholderText('auditSettings.userPlaceholder'), 'alice');
+    await user.click(view.getByRole('button', { name: 'auditSettings.search' }));
+    await view.findByText('next.txt');
+    await act(async () => finish(buildLog()));
+    expect(view.queryByText('docs/report.txt')).toBeNull();
+    expect(view.getByText('auditSettings.selectRowHint')).toBeTruthy();
   });
 
   it('exports csv with the currently applied filters', async () => {
@@ -185,6 +205,7 @@ describe('AuditLogsSettings', () => {
     });
     vi.mocked(listAuditLogs).mockClear();
 
+    await user.click(view.getByText('settingsPage.admin.filters'));
     await user.click(view.getByPlaceholderText('auditSettings.userPlaceholder'));
     await user.paste('alice');
     await user.click(view.getByPlaceholderText('auditSettings.actionPlaceholder'));

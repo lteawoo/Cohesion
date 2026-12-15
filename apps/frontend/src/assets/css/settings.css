@@ -167,14 +167,6 @@
   min-width: 0;
 }
 
-.settings-audit-table .ant-table-tbody > tr[aria-current="true"] > td.ant-table-cell {
-  background-color: var(--ant-control-item-bg-active, var(--ant-color-fill-secondary));
-}
-
-.settings-audit-table .ant-table-tbody > tr[aria-current="true"] > td:first-child {
-  box-shadow: inset 2px 0 var(--ant-color-text-secondary);
-}
-
 .settings-audit-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -215,18 +207,6 @@
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.settings-table-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ant-color-text);
-  font: inherit;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
 }
 
 .settings-table-pagination {

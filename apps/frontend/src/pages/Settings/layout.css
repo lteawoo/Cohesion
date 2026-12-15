@@ -311,3 +311,20 @@ aside.settings-detail { position: sticky; top: 0; }
   .role-list { display: none; }
   .role-layout .role-picker { display: flex; width: 100%; min-width: 0; }
 }
+
+.settings-audit-filters { margin-bottom: 12px; }
+.audit-event {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.audit-event .settings-toolbar { gap: 4px 12px; }
+.audit-event small { font-size: 12px; }
+.audit-layout .settings-table-pagination { margin-top: 16px; gap: 4px; }
+.audit-layout aside.settings-detail { max-height: 75dvh; overflow: auto; }
+.settings-detail section > h2 { margin-bottom: 12px; }
+@media (max-width: 928px) {
+  .settings-detail section > h2 { display: none; }
+}
