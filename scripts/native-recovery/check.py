@@ -92,6 +92,7 @@ class Fixture:
         self.marker = secrets.token_bytes(65536)
         (share / "marker.bin").write_bytes(self.marker)
         space = self.api("spaces", dict(space_name="Recovery", space_path=str(share)))
+        self.connection = f"library/connection?id={space['id']}"
         self.download = f"spaces/{space['id']}/files/download?path=marker.bin"
         self.verify()
 
@@ -141,6 +142,26 @@ def linux_restart(f, pid):
     wait_for("permission revoked", lambda: "restart" not in capabilities(), 15)
     f.verify()
     print("PASS systemd restart denied, allowed and revoked")
+
+
+def check_volume(f, share):
+    command = ["pwsh", "-NoProfile", "-File", HERE / "volume.ps1", f.root / "share.vhdx"]
+    letter = share.drive[0]
+
+    def refresh(offline):
+        f.api(f.connection, {"retry": True})
+        wait_for("volume offline=" + str(offline),
+                 lambda: f.api("library/processing")["spaces"][0]["offline"] == offline)
+
+    run(*command, "-Detach", letter)
+    try:
+        assert not share.exists()
+        refresh(True)
+    finally:
+        run(*command, "-Restore", letter)
+    refresh(False)
+    f.verify()
+    print("PASS NTFS drive removal and reconnection")
 
 
 def rollback(f, pid):
@@ -209,6 +230,8 @@ def exercise(f, share):
         pid = f.ready()
         assert f.service("status")["recovery"] == "on-failure"
         f.seed(share)
+        if WINDOWS:
+            check_volume(f, share)
         assert service_pid() == pid and pid > 1
         if WINDOWS:
             run("taskkill", "/F", "/PID", str(pid))

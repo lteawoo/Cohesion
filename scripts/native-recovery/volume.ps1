@@ -1,8 +1,20 @@
-param([string]$Image, [switch]$Remove)
+param([string]$Image, [switch]$Remove, [string]$Detach, [string]$Restore)
 $ErrorActionPreference = 'Stop'
 if ($Remove) {
     if ((Get-DiskImage -ImagePath $Image).Attached) {
         Dismount-DiskImage -ImagePath $Image | Out-Null
+    }
+    exit
+}
+if ($Detach -or $Restore) {
+    $Disk = Get-DiskImage -ImagePath $Image | Get-Disk
+    if ($Disk.IsSystem -or $Disk.IsBoot) { throw 'Unexpected disk' }
+    $Partition = Get-Partition -DiskNumber $Disk.Number -PartitionNumber 1
+    if ($Detach) {
+        if ($Partition.DriveLetter -ne $Detach) { throw 'Unexpected drive' }
+        $Partition | Remove-PartitionAccessPath -AccessPath "${Detach}:\"
+    } else {
+        $Partition | Add-PartitionAccessPath -AccessPath "${Restore}:\"
     }
     exit
 }
