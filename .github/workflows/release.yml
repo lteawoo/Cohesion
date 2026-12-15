@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -43,6 +44,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Require successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/require-ci.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -58,6 +64,11 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm -C apps/frontend test
+
+      - name: Recheck main CI before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/require-ci.mjs
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
