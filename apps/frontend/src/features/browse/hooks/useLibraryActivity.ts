@@ -5,6 +5,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { useSpaceStore } from '@/stores/spaceStore';
 
 export interface LibraryJob {
+  eta?: number;
   id: string;
   spaceId: number;
   spaceName: string;
@@ -23,6 +24,7 @@ export interface LibraryJob {
 }
 
 export interface LibraryActivity {
+  adminAlerts?: number;
   spaces: { spaceId: number; spaceName: string; revision: number; previewRevision: number; offline: boolean; connection?: Connection; unresolved?: number; paused?: boolean }[];
   active: LibraryJob[];
   recent: LibraryJob[];
@@ -76,7 +78,7 @@ export function useLibraryActivity(spaceId: number | undefined, refreshFolder: (
         }
         const report: LibraryActivity = await response.json();
         if (abort.signal.aborted) return;
-        publishConnections(report.spaces, pending);
+        publishConnections(report.spaces, pending, report.adminAlerts);
         setSnapshot({ access, report });
         if (useConnectionStore.getState().pending.size || report.active.some(job => job.status !== 'paused')) delay = 2000;
         const nextPreviews = new Map(report.spaces.map(space => [space.spaceId, space.previewRevision]));

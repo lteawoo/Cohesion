@@ -51,7 +51,11 @@ export default function LibraryJobRow({ job, onDismiss, offerRetry, resolved }: 
     {!terminal && <progress className="explorer-worker-progress"
       aria-label={t(scanning ? 'fileOperations.jobScan' : 'fileOperations.jobThumbnail')} aria-valuetext={counts} aria-describedby={countsId}
       data-paused={job.status === 'paused'} max={knownTotal ? job.total : undefined} value={knownTotal ? Math.min(processed, job.total) : undefined} />}
-    <small id={countsId}>{counts}{job.failed > 0 && ` · ${t('fileOperations.jobFailureCount', { count: job.failed })}`}</small>
+    <small id={countsId}>{counts}
+      {!terminal && knownTotal && processed < job.total && <> · {t('diagnostics.left', { count: job.total - processed })}</>}
+      {!scanning && job.status === 'running' && !!job.eta && <> · {t(job.eta < 60 ? 'diagnostics.seconds' : 'diagnostics.minutes',
+        { count: job.eta < 60 ? job.eta : Math.ceil(job.eta / 60) })}</>}
+      {job.failed > 0 && ` · ${t('fileOperations.jobFailureCount', { count: job.failed })}`}</small>
     {job.failurePaths?.length > 0 && <details className="explorer-worker-failures">
       <summary>{t('fileOperations.jobFailedPaths')}</summary>
       <ul>{job.failurePaths.map(path => {

@@ -104,3 +104,20 @@ it('offers recovery for a failed read without retaining old file details', async
   await view.findByText('restored.mkv');
   expect(view.queryByRole('alert')).toBeNull();
 });
+
+it('shows the affected space before opening diagnostics and links to failures', async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ slots: 2, ffmpegAvailable: true,
+    spaces: [{ ...space, diagnostics: { watch: 'degraded', nextRetry: 123456, thumbnailStalled: true } }] }))
+    .mockResolvedValueOnce(detail('film.mp4'));
+  const view = render(<FileProcessingSettings />);
+  await view.findByText('diagnostics.watchIssue');
+  expect(view.getByText('diagnostics.thumbnailIssue')).toBeTruthy();
+  const summary = view.container.querySelector('summary')!;
+  expect(summary.parentElement?.hasAttribute('open')).toBe(false);
+  await user.click(summary);
+  expect(summary.parentElement?.hasAttribute('open')).toBe(true);
+  expect(view.getByText(/diagnostics.retry/)).toBeTruthy();
+  await user.click(view.getByText('diagnostics.view'));
+  await view.findByText('film.mp4');
+});

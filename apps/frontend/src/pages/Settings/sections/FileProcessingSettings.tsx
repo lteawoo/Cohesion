@@ -8,7 +8,10 @@ import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingRow from '../components/SettingRow';
 import SettingGroup from '../components/SettingGroup';
 
-interface ProcessingSpace {
+import ProcessingDiagnostics, { type Diagnostic } from './ProcessingDiagnostics';
+
+export interface ProcessingSpace {
+  diagnostics?: Diagnostic;
   spaceId: number;
   spaceName: string;
   pending: number;
@@ -162,6 +165,12 @@ function ProcessingPanel() {
     {resource?.error && <p role="alert">{t('processing.loadError')} <Button size="small" onClick={refresh}>{t('processing.reload')}</Button></p>}
     {!resource && <p role="status">{t('processing.loading')}</p>}
     {summary && <>
+      <ProcessingDiagnostics spaces={summary.spaces} slots={summary.slots}
+        inspect={space => setIndexTarget({ id: space.spaceId, name: space.spaceName })}
+        failures={id => {
+          setExpanded(id);
+          document.querySelector<HTMLButtonElement>(`[aria-controls="processing-failures-${id}"]`)?.focus();
+        }} />
       <div className="settings-row-list">
         {summary.slots && <SettingRow left={<>{t('indexing.slots')}<div><Typography.Text type="secondary">{t('indexing.slotsHint')}</Typography.Text></div></>}
           right={<Select aria-label={t('indexing.slots')} disabled={saving || !user?.permissions?.includes('server.config.write')}

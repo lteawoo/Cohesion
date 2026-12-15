@@ -1,3 +1,6 @@
+import { WarningFilled } from '@ant-design/icons';
+import { useAuth } from '@/features/auth/useAuth';
+import { useConnectionStore } from '@/stores/connectionStore';
 import { useState } from 'react';
 import MobileAccess from './MobileAccess';
 import { App, Button, Popover, theme } from 'antd';
@@ -226,10 +229,17 @@ export default function ServerStatus() {
   const { updateInfo } = useUpdateCheck();
 
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const alerts = useConnectionStore(store => store.adminAlerts);
+  const admin = useAuth().user?.role === 'admin';
+  const alertLabel = t('diagnostics.attention', { count: alerts });
   const dotColor = isServerUp ? token.colorSuccess : token.colorError;
 
   return (
     <>
+    {admin && alerts > 0 && <a href="/settings/processing" target="_blank" rel="noopener noreferrer"
+      aria-label={alertLabel} title={alertLabel} style={{ color: token.colorWarningText, padding: 8 }}>
+      <WarningFilled />
+    </a>}
     <Popover
       content={
         status?.protocols ? (

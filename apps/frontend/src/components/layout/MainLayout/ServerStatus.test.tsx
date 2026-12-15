@@ -1,7 +1,11 @@
 import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { useConnectionStore } from '@/stores/connectionStore';
 import ServerStatus from './ServerStatus';
+
+const session = vi.hoisted(() => ({ role: 'admin' }));
+vi.mock('@/features/auth/useAuth', () => ({ useAuth: () => ({ user: session }) }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -70,4 +74,15 @@ describe('ServerStatus', () => {
     expect(view.getByText('serverStatus.binaryStatus.normal')).toBeTruthy();
     expect(view.queryByText('ok')).toBeNull();
   });
+});
+
+it('only links admins to processing alerts', () => {
+  useConnectionStore.setState({ adminAlerts: 2 });
+  const view = render(<ServerStatus />);
+  expect(view.getByRole('link', { name: 'diagnostics.attention' }).getAttribute('href')).toBe('/settings/processing');
+  session.role = 'user';
+  view.rerender(<ServerStatus />);
+  expect(view.queryByRole('link', { name: 'diagnostics.attention' })).toBeNull();
+  session.role = 'admin';
+  useConnectionStore.setState({ adminAlerts: 0 });
 });

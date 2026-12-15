@@ -274,7 +274,9 @@ it('shows measured thumbnail progress, discovery without a percentage, and busy 
   const scan: LibraryJob = { ...worker, id: 'scan', kind: 'scan', total: 0, discovered: 8 };
   const failed: LibraryJob = { ...worker, id: 'failure', status: 'failed' };
   const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()}
-    activity={{ spaces: [], active: [worker, scan], recent: [failed] }} />);
+    activity={{ spaces: [], active: [{ ...worker, eta: 62 }, scan], recent: [failed] }} />);
+  expect(view.getAllByText(/diagnostics.left/)).toHaveLength(1);
+  expect(view.getByText(/diagnostics.minutes/)).toBeTruthy();
   const measured = view.getByRole('progressbar', { name: 'fileOperations.jobThumbnail' }) as HTMLProgressElement;
   expect(measured.value).toBe(2);
   expect(measured.max).toBe(4);
