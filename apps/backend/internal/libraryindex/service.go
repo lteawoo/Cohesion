@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -39,6 +41,7 @@ type Service struct {
 	progress map[int64]int
 	roots    map[int64]string
 	watcher  *catalogWatcher
+	polling  map[int64]string // Roots over the kqueue limit, owned by the reconciliation loop.
 	changed  chan struct{}
 	work     chan struct{}
 
@@ -169,6 +172,23 @@ func (s *Service) replaceWatcher(ctx context.Context) error {
 	return nil
 }
 
+func watchLimit(err error) bool {
+	return runtime.GOOS == "darwin" && (errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE))
+}
+
+// kqueue holds descriptors for individual files, including implicit watches.
+// Release them before creating a replacement, which itself needs free descriptors.
+func (s *Service) resetLimitedWatcher(ctx context.Context) {
+	s.mu.Lock()
+	old := s.watcher
+	s.watcher = nil
+	s.mu.Unlock()
+	old.stop()
+	if err := s.replaceWatcher(ctx); err != nil {
+		slog.Warn("could not restore library watcher", "error", err)
+	}
+}
+
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	if err := s.replaceWatcher(ctx); err != nil {
@@ -202,7 +222,9 @@ func (s *Service) Run(ctx context.Context) {
 				return
 			case <-time.After(250 * time.Millisecond):
 			}
-			if s.watcher == nil || s.watcher.lost.Load() {
+			if s.watcher != nil && s.watcher.exhausted.Load() {
+				s.resetLimitedWatcher(ctx)
+			} else if s.watcher == nil || s.watcher.lost.Load() {
 				if err := s.replaceWatcher(ctx); err == nil {
 					s.Notify(0)
 				} else {
@@ -227,6 +249,9 @@ func (s *Service) watch(ctx context.Context, w *catalogWatcher) {
 				return
 			}
 			if err != nil {
+				if watchLimit(err) {
+					w.exhausted.Store(true)
+				}
 				s.Notify(0)
 			}
 		case event, ok := <-w.Events:
@@ -244,12 +269,14 @@ func (s *Service) watch(ctx context.Context, w *catalogWatcher) {
 type catalogWatcher struct {
 	*fsnotify.Watcher
 	subtreeWatches
-	lost    atomic.Bool
-	faults  sync.Map // root paths with incomplete coverage
-	reader  sync.WaitGroup
-	changed func(string)
-	// Only the reconciliation loop reads or sets this flag.
-	retire bool
+	lost      atomic.Bool
+	exhausted atomic.Bool
+	faults    sync.Map // root paths with incomplete coverage
+	reader    sync.WaitGroup
+	changed   func(string)
+	// Only the reconciliation loop reads or sets these fields.
+	limitErr error
+	retire   bool
 }
 
 func (w *catalogWatcher) stop() {

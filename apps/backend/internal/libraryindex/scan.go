@@ -67,6 +67,11 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 			delete(s.metrics, id)
 		}
 	}
+	for id, dir := range s.polling {
+		if roots[id] != dir {
+			delete(s.polling, id)
+		}
+	}
 	s.roots = roots
 	for id := range s.rootChanged {
 		if _, ok := roots[id]; !ok {
@@ -132,6 +137,24 @@ func (s *Service) reconcile(ctx context.Context) (resultErr error) {
 			continue
 		}
 		err = s.scanSpace(ctx, id, dir, paths, policy)
+		if watchLimit(err) && s.watcher != nil && s.polling[id] != dir && ctx.Err() == nil {
+			// A background create may exhaust another root's watches mid-scan.
+			// Rebuild first so a synchronous registration identifies the affected root.
+			if !s.watcher.exhausted.Load() {
+				if s.polling == nil {
+					s.polling = make(map[int64]string)
+				}
+				s.polling[id] = dir
+				slog.Warn("watch limit reached, using periodic scans", "space", id)
+			}
+			s.resetLimitedWatcher(ctx)
+			for other := range roots {
+				if other != id {
+					s.Notify(other)
+				}
+			}
+			err = s.scanSpace(ctx, id, dir, map[string]bool{".": true}, policy)
+		}
 		s.mu.Lock()
 		s.rootChanged[id] = errors.Is(err, errRootChanged)
 		s.mu.Unlock()
@@ -183,11 +206,18 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
 		}
 		s.endScan(id)
 	}()
+	if watch != nil && s.polling[id] == dir {
+		watch.faults.Store(dir, true)
+		watch = nil
+	}
 	if watch != nil {
 		if paths["."] {
 			watch.faults.Delete(dir)
 		}
-		if watch.Add(filepath.Dir(dir)) != nil {
+		if err := watch.Add(filepath.Dir(dir)); err != nil {
+			if watchLimit(err) {
+				return err
+			}
 			watch.faults.Store(dir, true)
 		}
 	}
@@ -459,6 +489,9 @@ func (s *Service) walk(ctx context.Context, parent *os.Root, name, rel, base str
 	}
 	if watch != nil {
 		watch.watchDirectory(base, rel)
+		if watch.limitErr != nil {
+			return watch.limitErr
+		}
 	}
 	fd, err := child.Open(".")
 	if errors.Is(err, os.ErrPermission) {

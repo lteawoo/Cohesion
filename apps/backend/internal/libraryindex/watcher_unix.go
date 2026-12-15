@@ -7,7 +7,10 @@ import "path/filepath"
 type subtreeWatches struct{}
 
 func (w *catalogWatcher) watchDirectory(root, rel string) {
-	if w.Add(filepath.Join(root, filepath.FromSlash(rel))) != nil {
+	if err := w.Add(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+		if watchLimit(err) {
+			w.limitErr = err
+		}
 		w.faults.Store(root, true)
 	}
 }
