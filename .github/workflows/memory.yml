@@ -25,9 +25,9 @@ jobs:
         with:
           go-version: '1.25.7'
           cache-dependency-path: apps/backend/go.sum
-      - name: Check macOS watch retirement and remaining index updates
+      - name: Check macOS watch limits, retirement and index updates
         working-directory: apps/backend
-        run: go test -race -count=3 -run '^Test(CatalogRetiresImplicitWatches|CatalogRetiresMovedSubtrees|ExternalChangeAndStop)$' ./internal/libraryindex
+        run: go test -race -count=3 -v -run '^Test(CatalogWatchLimit|CatalogRetiresImplicitWatches|CatalogRetiresMovedSubtrees|ExternalChangeAndStop)$' ./internal/libraryindex
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
