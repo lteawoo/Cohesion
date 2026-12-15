@@ -41,6 +41,10 @@ func waitForPlayback(ctx context.Context) error {
 // demuxer can only read that descriptor, including when a container references
 // an external resource.
 func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
+	return renderVideoThumbnail(ctx, file, posterDuration)
+}
+
+func renderVideoThumbnail(ctx context.Context, file *os.File, probe func(context.Context, *os.File) (float64, error)) ([]byte, error) {
 	if err := waitForPlayback(ctx); err != nil {
 		return nil, err
 	}
@@ -60,7 +64,7 @@ func RenderVideoThumbnail(ctx context.Context, file *os.File) ([]byte, error) {
 	// jump into a large file without reading everything before the target.
 	offsets := []string{"1", "0"}
 	if input == "fd:" {
-		duration, err := posterDuration(ctx, file)
+		duration, err := probe(ctx, file)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

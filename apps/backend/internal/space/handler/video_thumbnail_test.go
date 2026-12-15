@@ -203,6 +203,28 @@ func TestRepresentativeVideoPosters(t *testing.T) {
 					t.Fatal("lost illuminated subject in dark scene")
 				}
 			}
+			// Exercise the timeout path with real FFmpeg on Windows too, where
+			// executable discovery deliberately ignores shell wrappers.
+			t.Run("duration-timeout", func(t *testing.T) {
+				poster, err := renderVideoThumbnail(t.Context(), f, func(context.Context, *os.File) (float64, error) {
+					return 0, context.DeadlineExceeded
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				img, err := jpeg.Decode(bytes.NewReader(poster))
+				if err != nil {
+					t.Fatal(err)
+				}
+				b := img.Bounds()
+				r, _, _, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA()
+				if tc.name == "black-intro" && r <= 45000 {
+					t.Fatal("timeout selected black intro")
+				}
+				if tc.name == "dark-concert" && r > 45000 {
+					t.Fatal("timeout skipped illuminated subject")
+				}
+			})
 			if tc.name == "black-intro" && runtime.GOOS != "windows" {
 				// Present the same FFmpeg through PATH without exposing ffprobe.
 				dir := t.TempDir()
