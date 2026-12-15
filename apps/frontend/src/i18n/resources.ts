@@ -66,6 +66,8 @@ const koTranslations = {
   },
   tools: {
     ffmpegPurpose: "영상 섬네일 및 해상도 변환",
+    capabilities: "지원 기능",
+    executables: "실행 파일",
     ready: "사용 가능",
     partial: "일부 사용 가능",
     unavailable: "사용 불가",
@@ -1310,6 +1312,8 @@ const enTranslations = {
   },
   tools: {
     ffmpegPurpose: "Video thumbnails and resolution conversion",
+    capabilities: "Capabilities",
+    executables: "Executables",
     ready: "Available",
     partial: "Partially available",
     unavailable: "Unavailable",

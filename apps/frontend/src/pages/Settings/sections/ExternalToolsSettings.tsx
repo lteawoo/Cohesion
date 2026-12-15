@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from 'antd';
+import { DownOutlined, UpOutlined } from '@ant-design/icons';
+import { Button, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { apiFetch } from '@/api/client';
@@ -17,7 +18,7 @@ interface Tool {
 export default function ExternalToolsSettings() {
   const { t } = useTranslation();
   const { hash } = useLocation();
-  const [expanded, setExpanded] = useState(hash?.slice(1) || '');
+  const [expanded, setExpanded] = useState<string | undefined>(hash?.slice(1) || undefined);
   const [tools, setTools] = useState<Tool[]>([]);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
@@ -61,18 +62,23 @@ export default function ExternalToolsSettings() {
     {tools.map(tool => {
       const statuses = Object.values(tool.capabilities);
       const state = statuses.every(Boolean) ? 'ready' : statuses.some(Boolean) ? 'partial' : 'unavailable';
-      const open = expanded === tool.id;
+      const open = expanded === undefined ? tools.length === 1 : expanded === tool.id;
       const title = t('tools.' + tool.id, { defaultValue: tool.id });
-      return <section key={tool.id} className="external-tool">
+      return <section key={tool.id} className="settings-card external-tool">
         <button type="button" className="external-tool-summary" aria-expanded={open}
           onClick={() => setExpanded(open ? '' : tool.id)}>
           <span><strong>{title}</strong><small>{t('tools.' + tool.id + 'Purpose')}</small></span>
-          <span>{t('tools.' + state)} {open ? '▴' : '▾'}</span>
+          <Tag color={state === 'ready' ? 'success' : state === 'partial' ? 'warning' : 'default'}>
+            {t('tools.' + state)}
+          </Tag>
+          {open ? <UpOutlined /> : <DownOutlined />}
         </button>
         {open && <div className="external-tool-detail">
+          <h3>{t('tools.capabilities')}</h3>
           <dl>{Object.entries(tool.capabilities).map(([key, available]) => <div key={key}>
             <dt>{t('tools.' + key)}</dt><dd>{t(available ? 'tools.ready' : 'tools.unavailable')}</dd>
           </div>)}</dl>
+          <h3>{t('tools.executables')}</h3>
           <dl>{tool.binaries.map(binary => <div key={binary.name}>
             <dt>{binary.name}</dt><dd>{binary.version || t(binary.path ? 'tools.broken' : 'tools.missing')}
               {binary.path && <small><bdi>{binary.path}</bdi></small>}</dd>
@@ -88,6 +94,7 @@ export default function ExternalToolsSettings() {
         </div>}
       </section>;
     })}
+    {!busy && !tools.length && !notice && <p role="status">{t('tools.unavailable')}</p>}
     {notice && <p role={notice.endsWith('Error') ? 'alert' : 'status'}>{t('tools.' + notice)}
       {!tools.length && <Button size="small" onClick={() => void load()}>{t('processing.reload')}</Button>}
     </p>}
