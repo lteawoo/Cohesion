@@ -18,6 +18,7 @@ from contextlib import contextmanager
 
 WINDOWS = sys.platform == "win32"
 LINUX = sys.platform == "linux"
+MAC = sys.platform == "darwin"
 SUDO = [] if WINDOWS else ["sudo", "-n"]
 HERE = Path(__file__).resolve().parent
 
@@ -220,6 +221,12 @@ def exercise(f, share):
     build(f.exe, "1.0.0")
     assert f.service("status")["registration"] == "absent", "existing service"
     user = [] if WINDOWS else ["--user", getpass.getuser()]
+    if MAC:
+        # Use a non-login service account. The hosted runner exceeds Darwin's
+        # supplementary group limit for the installer's access checks.
+        user = ["--user", "_www"]
+        f.root.chmod(0o755)
+        run(*SUDO, "chown", "_www", f.state)
     f.service("install", "--state-root", f.state, *user)
     try:
         if WINDOWS:
@@ -251,6 +258,8 @@ def exercise(f, share):
     finally:
         f.service("uninstall")
     assert f.service("status")["registration"] == "absent"
+    if MAC:
+        run(*SUDO, "chown", "-R", getpass.getuser(), f.state)
     db = f.state / "data/cohesion.db"
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
@@ -262,7 +271,7 @@ if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or not __debug__:
         sys.exit("Requires a disposable GitHub-hosted runner and Python assertions")
     # SQLite opens parent directories too. SCM cannot traverse a desktop user's AppData.
-    parent = os.environ["ProgramData"] if WINDOWS else None
+    parent = os.environ["ProgramData"] if WINDOWS else ("/private/tmp" if MAC else None)
     with tempfile.TemporaryDirectory(prefix="cohesion-recovery-", dir=parent) as directory:
         root = Path(directory).resolve()
         with shared_folder(root) as share:

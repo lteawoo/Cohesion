@@ -3,7 +3,7 @@ name: Native recovery
 on:
   workflow_dispatch:
   push:
-    branches: ['test/issue-*-native-recovery']
+    branches: ['test/issue-*-check-native-recovery', 'test/issue-*-diagnostics-native-recovery']
   pull_request:
     paths:
       - .github/workflows/native-recovery.yml
