@@ -2,6 +2,8 @@ import { useAuth } from '@/features/auth/useAuth';
 import { App, Button, Space, Typography } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { SiGithub } from 'react-icons/si';
+import taeuLogo from '@/assets/taeu.svg';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
 import SettingRow from '../components/SettingRow';
@@ -22,6 +24,8 @@ function AboutLink({ href, children }: { href: string; children: string }) {
 
 export default function AboutSettings() {
   const { t, i18n } = useTranslation();
+  const githubLabel = t('aboutSettings.github');
+  const taeuLabel = t('aboutSettings.taeu');
   const site = i18n?.resolvedLanguage?.split('-')[0] === 'ko'
     ? 'https://cohesion.taeu.dev/ko/'
     : 'https://cohesion.taeu.dev/';
@@ -169,16 +173,20 @@ export default function AboutSettings() {
         <SettingGroup title={t('aboutSettings.cohesionCardTitle')}>
           <Space vertical size="small" className="settings-stack-full">
             <Text type="secondary">{t('aboutSettings.cohesionDescription')}</Text>
-            <dl className="about-addresses">
-              <dt>{t('aboutSettings.website')}</dt>
-              <dd><AboutLink href={site}>cohesion.taeu.dev</AboutLink></dd>
-              <dt>GitHub</dt>
-              <dd><AboutLink href={REPO_URL}>lteawoo/Cohesion</AboutLink></dd>
-            </dl>
-            <Space size={16} wrap>
+            <div className="about-links">
+              <AboutLink href={site}>{t('aboutSettings.website')}</AboutLink>
               <AboutLink href={`${site}docs/getting-started/`}>{t('aboutSettings.userGuide')}</AboutLink>
               <AboutLink href={`${site}changelog/`}>{t('aboutSettings.changelog')}</AboutLink>
-            </Space>
+              <AboutLink href={`${REPO_URL}/issues`}>{t('aboutSettings.reportIssue')}</AboutLink>
+            </div>
+            <div className="about-icons">
+              <a href={REPO_URL} target="_blank" rel="noreferrer" title={githubLabel} aria-label={githubLabel}>
+                <SiGithub size={20} aria-hidden="true" />
+              </a>
+              <a href="https://taeu.dev" target="_blank" rel="noreferrer" title={taeuLabel} aria-label={taeuLabel}>
+                <img src={taeuLogo} width={20} height={20} alt="" />
+              </a>
+            </div>
           </Space>
         </SettingGroup>
       </div>

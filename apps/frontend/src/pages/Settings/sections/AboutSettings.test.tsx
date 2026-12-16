@@ -120,15 +120,24 @@ describe('AboutSettings', () => {
       const site = `https://cohesion.taeu.dev/${prefix}`;
       const repo = 'https://github.com/lteawoo/Cohesion';
       for (const [name, href] of [
-        ['cohesion.taeu.dev', site],
+        ['aboutSettings.website', site],
         ['aboutSettings.userGuide', `${site}docs/getting-started/`],
         ['aboutSettings.changelog', `${site}changelog/`],
-        ['lteawoo/Cohesion', repo],
+        ['aboutSettings.reportIssue', `${repo}/issues`],
+        ['aboutSettings.github', repo],
+        ['aboutSettings.taeu', 'https://taeu.dev'],
         ['aboutSettings.releaseNotes', `${repo}/releases/latest`],
       ]) {
         const link = view.getByRole('link', { name });
         expect(link.getAttribute('href')).toBe(href);
         expect(link.getAttribute('rel')).toBe('noreferrer');
+        expect(link.getAttribute('target')).toBe('_blank');
+      }
+      for (const name of ['aboutSettings.github', 'aboutSettings.taeu']) {
+        const link = view.getByRole('link', { name });
+        expect(link.title).toBe(name);
+        expect(link.textContent).toBe('');
+        expect(link.querySelector('svg, img')).toBeTruthy();
       }
     }
   });

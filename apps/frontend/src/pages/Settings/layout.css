@@ -121,13 +121,42 @@ button.settings-avatar { cursor: pointer; }
 .settings-split .settings-group { margin: 0; }
 .settings-split > div > .settings-group + .settings-group { margin-top: 16px; }
 .about-layout a { overflow-wrap: anywhere; }
-.about-addresses {
+.about-links {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 16px;
   margin: 8px 0;
 }
-.about-addresses dd { margin: 0; }
+.about-links a {
+  justify-self: start;
+  color: var(--settings-accent);
+}
+.about-links a:is(:hover, :focus-visible) { text-decoration: underline; }
+.about-icons {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--ant-color-border-secondary);
+  padding-top: 8px;
+}
+.about-icons a {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  color: var(--ant-color-text-secondary);
+}
+.about-icons img {
+  border-radius: 4px;
+  filter: grayscale(1) brightness(0.78);
+}
+.about-icons a:is(:hover, :focus-visible, :active) { color: var(--settings-accent); }
+.about-icons a:is(:hover, :focus-visible, :active) img { filter: none; }
+.about-icons a:focus-visible { outline: 2px solid var(--settings-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .about-icons a { transition: color 200ms; }
+  .about-icons img { transition: filter 200ms; }
+}
 .settings-detail {
   overflow-wrap: anywhere;
   word-break: keep-all;
