@@ -248,16 +248,19 @@ def exercise(f, share):
     user = [] if WINDOWS else ["--user", getpass.getuser()]
     if MAC:
         print("macOS account groups", len(run("id", "-G").split()))
+        original_mode = f.state.stat().st_mode & 0o777
         f.state.chmod(0o500)
         try:
-            f.service("install", "--state-root", f.state, *user)
-        except subprocess.CalledProcessError:
+            subprocess.run([*SUDO, f.exe, "service", "install", "--state-root", f.state, *user],
+                           stderr=subprocess.PIPE, text=True, check=True, timeout=120)
+        except subprocess.CalledProcessError as error:
+            assert f"access to {f.state}: exit status 1" in error.stderr, error.stderr
             assert f.service("status")["registration"] == "absent"
         else:
             f.service("uninstall")
             raise AssertionError("read-only state was accepted")
         finally:
-            f.state.chmod(0o700)
+            f.state.chmod(original_mode)
         f.service("install", "--state-root", f.state, *user)
         try:
             assert f.service("status")["registration"] == "registered"
@@ -267,7 +270,21 @@ def exercise(f, share):
         # Exercise the full lifecycle separately with a non-login account.
         user = ["--user", "_www"]
         f.root.chmod(0o755)
-        run(*SUDO, "chown", "_www", f.state)
+    try:
+        if MAC:
+            run(*SUDO, "chown", "_www", f.state)
+        service_lifecycle(f, share, user)
+    finally:
+        if MAC:
+            run(*SUDO, "chown", "-R", getpass.getuser(), f.state)
+    db = f.state / "data/cohesion.db"
+    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    connection.close()
+    print("PASS uninstall and database integrity")
+
+
+def service_lifecycle(f, share, user):
     f.service("install", "--state-root", f.state, *user)
     try:
         if WINDOWS:
@@ -299,13 +316,6 @@ def exercise(f, share):
     finally:
         f.service("uninstall")
     assert f.service("status")["registration"] == "absent"
-    if MAC:
-        run(*SUDO, "chown", "-R", getpass.getuser(), f.state)
-    db = f.state / "data/cohesion.db"
-    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as connection:
-        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-    connection.close()
-    print("PASS uninstall and database integrity")
 
 
 if __name__ == "__main__":
