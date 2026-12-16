@@ -112,7 +112,7 @@ def digest(path):
 
 
 @contextmanager
-def restart_policy():
+def restart_policy(probe_only=False):
     samples = HERE.parents[1] / "docs/polkit"
     policy = Path("/usr/share/polkit-1/actions/kr.taeu.cohesion.policy")
     rule = Path("/etc/polkit-1/rules.d") / ("49-cohesion-" + secrets.token_hex(8) + ".rules")
@@ -127,11 +127,14 @@ def restart_policy():
     try:
         run(*SUDO, "install", "-m", "0644", samples / policy.name, policy)
         # First grant the UI probe alone. systemd must still reject execution.
-        set_rule("""polkit.addRule(function(action, subject) {
-            if (subject.user === %s && action.id === "kr.taeu.cohesion.restart")
-                return polkit.Result.YES;
-        });""" % json.dumps(getpass.getuser()))
-        yield lambda: set_rule(grants)
+        if probe_only:
+            set_rule("""polkit.addRule(function(action, subject) {
+                if (subject.user === %s && action.id === "kr.taeu.cohesion.restart")
+                    return polkit.Result.YES;
+            });""" % json.dumps(getpass.getuser()))
+        else:
+            set_rule(grants)
+        yield
     finally:
         run(*SUDO, "rm", "-f", rule, policy)
 
@@ -152,19 +155,13 @@ def linux_restart(f, pid):
 
     assert "restart" not in capabilities()
     rejected(409)
-    with restart_policy() as grant_restart:
+    with restart_policy(probe_only=True):
         wait_for("restart-only permission", lambda: capabilities() == ["restart"], 15)
         rejected(503)
-        grant_restart()
-        # Wait for polkit to reload before exercising the real request.
-        def accepted():
-            try:
-                f.api("system/service/restart", {})
-                return True
-            except urllib.error.HTTPError as error:
-                assert error.code == 503 and service_pid() == pid
-                return False
-        wait_for("systemd restart", accepted, 15)
+    wait_for("probe revoked", lambda: "restart" not in capabilities(), 15)
+    with restart_policy():
+        wait_for("restart rule loaded", lambda: capabilities() == ["restart"], 15)
+        f.api("system/service/restart", {})
         pid = f.ready(pid)
         print("PASS restart accepted 202", pid)
     wait_for("permission revoked", lambda: "restart" not in capabilities(), 15)
