@@ -113,59 +113,62 @@ def digest(path):
 
 @contextmanager
 def restart_policy():
-    # Disposable runner only. Allow the account to query unit-specific details.
-    policy = Path("/usr/share/polkit-1/actions/org.freedesktop.systemd1.policy")
-    saved = policy.read_bytes()
-    tag = b'<action id="org.freedesktop.systemd1.manage-units">'
-    assert saved.count(tag) == 1
-    owner = f'<annotate key="org.freedesktop.policykit.owner">unix-user:{getpass.getuser()}</annotate>'
+    samples = HERE.parents[1] / "docs/polkit"
+    policy = Path("/usr/share/polkit-1/actions/kr.taeu.cohesion.policy")
+    rule = Path("/etc/polkit-1/rules.d") / ("49-cohesion-" + secrets.token_hex(8) + ".rules")
+    assert not policy.exists() and not policy.is_symlink()
+    template = (samples / "49-cohesion.rules").read_text()
+    grants = template.replace('"REPLACE_WITH_SERVICE_USER"', json.dumps(getpass.getuser()))
 
-    def write_policy(data):
-        subprocess.run([*SUDO, "tee", policy], input=data, stdout=subprocess.DEVNULL, check=True)
-
-    # Only the test account can restart this one unit. No unit-file privileges.
-    path = "/etc/polkit-1/rules.d/40-cohesion-" + secrets.token_hex(8) + ".rules"
-    rule = """polkit.addRule(function(action, subject) {
-        if (subject.user === %s && action.id === "org.freedesktop.systemd1.manage-units" &&
-            action.lookup("unit") === "cohesion.service" && action.lookup("verb") === "restart")
-            return polkit.Result.YES;
-    });""" % json.dumps(getpass.getuser())
-    try:
-        write_policy(saved.replace(tag, tag + owner.encode()))
-        subprocess.run([*SUDO, "tee", path], input=rule, text=True,
+    def set_rule(data):
+        subprocess.run([*SUDO, "tee", rule], input=data, text=True,
                        stdout=subprocess.DEVNULL, check=True)
-        yield
+
+    try:
+        run(*SUDO, "install", "-m", "0644", samples / policy.name, policy)
+        # First grant the UI probe alone. systemd must still reject execution.
+        set_rule("""polkit.addRule(function(action, subject) {
+            if (subject.user === %s && action.id === "kr.taeu.cohesion.restart")
+                return polkit.Result.YES;
+        });""" % json.dumps(getpass.getuser()))
+        yield lambda: set_rule(grants)
     finally:
-        write_policy(saved)
-        run(*SUDO, "rm", "-f", path)
-        assert policy.read_bytes() == saved
+        run(*SUDO, "rm", "-f", rule, policy)
 
 
 def linux_restart(f, pid):
     def capabilities():
         return f.api("system/service")["capabilities"]
-    assert "restart" not in capabilities()
-    try:
-        f.api("system/service/restart", {})
-    except urllib.error.HTTPError as error:
-        assert error.code == 409
-    else:
-        raise AssertionError("unexpected restart permission")
-    # Test a host configured to let systemctl return before killing remaining children.
-    override = "/run/systemd/system/cohesion.service.d"
-    run(*SUDO, "mkdir", override)
-    try:
-        subprocess.run([*SUDO, "tee", override + "/recovery.conf"], input="[Service]\nKillMode=mixed\n", text=True, check=True)
-        run(*SUDO, "systemctl", "daemon-reload")
-        with restart_policy():
-            wait_for("restart-only permission", lambda: capabilities() == ["restart"], 15)
+
+    def rejected(status):
+        try:
             f.api("system/service/restart", {})
-            f.ready(pid)
-    finally:
-        run(*SUDO, "rm", "-f", override + "/recovery.conf")
-        run(*SUDO, "rmdir", override)
-        run(*SUDO, "systemctl", "daemon-reload")
+        except urllib.error.HTTPError as error:
+            assert error.code == status
+        else:
+            raise AssertionError("unexpected restart permission")
+        assert service_pid() == pid
+        print("PASS restart rejected", status, "PID unchanged")
+
+    assert "restart" not in capabilities()
+    rejected(409)
+    with restart_policy() as grant_restart:
+        wait_for("restart-only permission", lambda: capabilities() == ["restart"], 15)
+        rejected(503)
+        grant_restart()
+        # Wait for polkit to reload before exercising the real request.
+        def accepted():
+            try:
+                f.api("system/service/restart", {})
+                return True
+            except urllib.error.HTTPError as error:
+                assert error.code == 503 and service_pid() == pid
+                return False
+        wait_for("systemd restart", accepted, 15)
+        pid = f.ready(pid)
+        print("PASS restart accepted 202", pid)
     wait_for("permission revoked", lambda: "restart" not in capabilities(), 15)
+    rejected(409)
     f.verify()
     print("PASS systemd restart denied, allowed and revoked")
 
@@ -247,8 +250,24 @@ def exercise(f, share):
     assert f.service("status")["registration"] == "absent", "existing service"
     user = [] if WINDOWS else ["--user", getpass.getuser()]
     if MAC:
-        # Use a non-login service account. The hosted runner exceeds Darwin's
-        # supplementary group limit for the installer's access checks.
+        print("macOS account groups", len(run("id", "-G").split()))
+        f.state.chmod(0o500)
+        try:
+            f.service("install", "--state-root", f.state, *user)
+        except subprocess.CalledProcessError:
+            assert f.service("status")["registration"] == "absent"
+        else:
+            f.service("uninstall")
+            raise AssertionError("read-only state was accepted")
+        finally:
+            f.state.chmod(0o700)
+        f.service("install", "--state-root", f.state, *user)
+        try:
+            assert f.service("status")["registration"] == "registered"
+        finally:
+            f.service("uninstall")
+        print("PASS macOS service account access checks")
+        # Exercise the full lifecycle separately with a non-login account.
         user = ["--user", "_www"]
         f.root.chmod(0o755)
         run(*SUDO, "chown", "_www", f.state)

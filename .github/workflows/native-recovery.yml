@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/native-recovery.yml
       - scripts/native-recovery/**
+      - docs/polkit/**
       - apps/backend/internal/servicemanager/**
       - apps/backend/internal/system/service_handler.go
       - apps/backend/service_command.go
