@@ -13,6 +13,7 @@ const h = vi.hoisted(() => {
   const useSelfUpdate = vi.fn();
 
   return {
+    i18n: { resolvedLanguage: 'en' },
     messageApi,
     useUpdateCheck,
     useSystemVersion,
@@ -26,6 +27,7 @@ vi.mock('@/features/auth/useAuth', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: h.i18n,
     t: (key: string) => key,
   }),
 }));
@@ -74,16 +76,6 @@ vi.mock('antd', () => ({
       {children}
     </section>
   ),
-  Descriptions: ({ items }: { items: Array<{ key: string; label: ReactNode; children: ReactNode }> }) => (
-    <dl>
-      {items.map((item) => (
-        <div key={item.key}>
-          <dt>{item.label}</dt>
-          <dd>{item.children}</dd>
-        </div>
-      ))}
-    </dl>
-  ),
   Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Typography: {
     Text: ({ children }: { children: ReactNode; type?: string; code?: boolean }) => <span>{children}</span>,
@@ -93,6 +85,7 @@ vi.mock('antd', () => ({
 describe('AboutSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.i18n.resolvedLanguage = 'en';
     h.useUpdateCheck.mockReturnValue({
       updateInfo: {
         currentVersion: 'v0.5.17',
@@ -117,6 +110,27 @@ describe('AboutSettings', () => {
       isUpdating: false,
       startUpdate: vi.fn().mockResolvedValue(undefined),
     });
+  });
+
+  it('switches site links with the language and keeps GitHub and release notes unchanged', () => {
+    const view = render(<AboutSettings />);
+    for (const [language, prefix] of [['en', ''], ['ko', 'ko/'], ['ko-KR', 'ko/'], ['en-US', '']]) {
+      h.i18n.resolvedLanguage = language;
+      view.rerender(<AboutSettings />);
+      const site = `https://cohesion.taeu.dev/${prefix}`;
+      const repo = 'https://github.com/lteawoo/Cohesion';
+      for (const [name, href] of [
+        ['cohesion.taeu.dev', site],
+        ['aboutSettings.userGuide', `${site}docs/getting-started/`],
+        ['aboutSettings.changelog', `${site}changelog/`],
+        ['lteawoo/Cohesion', repo],
+        ['aboutSettings.releaseNotes', `${repo}/releases/latest`],
+      ]) {
+        const link = view.getByRole('link', { name });
+        expect(link.getAttribute('href')).toBe(href);
+        expect(link.getAttribute('rel')).toBe('noreferrer');
+      }
+    }
   });
 
   it('shows Homebrew guidance for Homebrew installs', () => {

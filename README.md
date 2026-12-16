@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://cohesion.taeu.dev/">cohesion.taeu.dev</a></strong>
+</p>
+
+<p align="center">
   <a href="https://github.com/lteawoo/Cohesion/releases/latest"><img src="https://img.shields.io/github/v/release/lteawoo/Cohesion?style=flat-square&label=Release" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square" alt="License" /></a>
   <a href="https://github.com/lteawoo/Cohesion/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey?style=flat-square" alt="Platforms" /></a>
@@ -17,7 +21,9 @@
 
 <p align="center">
   <a href="#features">Features</a> |
-  <a href="#quick-start">Quick Start</a> |
+  <a href="https://cohesion.taeu.dev/download/">Download</a> |
+  <a href="https://cohesion.taeu.dev/docs/getting-started/">Quick Start</a> |
+  <a href="https://cohesion.taeu.dev/changelog/">Changelog</a> |
   <a href="#how-it-runs-and-security">How It Runs</a> |
   <a href="docs/user-guide.md">User Guide</a> |
   <a href="README.ko.md">한국어</a>

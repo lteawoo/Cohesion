@@ -1,6 +1,6 @@
 class Cohesion < Formula
   desc "Self-hosted file service for browsing and sharing files"
-  homepage "https://github.com/lteawoo/Cohesion"
+  homepage "https://cohesion.taeu.dev/"
   version "0.15.1"
   license "AGPL-3.0-only"
 

@@ -1,5 +1,5 @@
 import { useAuth } from '@/features/auth/useAuth';
-import { App, Button, Descriptions, Space, Typography } from 'antd';
+import { App, Button, Space, Typography } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import SettingSectionHeader from '../components/SettingSectionHeader';
@@ -12,8 +12,19 @@ import { useSelfUpdate } from '@/features/status/hooks/useSelfUpdate';
 const { Text } = Typography;
 const REPO_URL = 'https://github.com/lteawoo/Cohesion';
 
+function AboutLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}<span aria-hidden="true"> ↗</span>
+    </a>
+  );
+}
+
 export default function AboutSettings() {
   const { t, i18n } = useTranslation();
+  const site = i18n?.resolvedLanguage?.split('-')[0] === 'ko'
+    ? 'https://cohesion.taeu.dev/ko/'
+    : 'https://cohesion.taeu.dev/';
   const { message } = App.useApp();
   const { updateInfo, isLoading, refetch: checkRelease } = useUpdateCheck();
   const { versionInfo, refetch: checkVersion } = useSystemVersion();
@@ -158,24 +169,16 @@ export default function AboutSettings() {
         <SettingGroup title={t('aboutSettings.cohesionCardTitle')}>
           <Space vertical size="small" className="settings-stack-full">
             <Text type="secondary">{t('aboutSettings.cohesionDescription')}</Text>
-            <Descriptions
-              size="small"
-              layout="vertical"
-              colon={false}
-              column={1}
-              labelStyle={{ fontWeight: 600 }}
-              items={[
-                {
-                  key: 'github-url',
-                  label: t('aboutSettings.githubUrlLabel'),
-                  children: (
-                    <a href={REPO_URL} target="_blank" rel="noreferrer">
-                      {REPO_URL}
-                    </a>
-                  ),
-                },
-              ]}
-            />
+            <dl className="about-addresses">
+              <dt>{t('aboutSettings.website')}</dt>
+              <dd><AboutLink href={site}>cohesion.taeu.dev</AboutLink></dd>
+              <dt>GitHub</dt>
+              <dd><AboutLink href={REPO_URL}>lteawoo/Cohesion</AboutLink></dd>
+            </dl>
+            <Space size={16} wrap>
+              <AboutLink href={`${site}docs/getting-started/`}>{t('aboutSettings.userGuide')}</AboutLink>
+              <AboutLink href={`${site}changelog/`}>{t('aboutSettings.changelog')}</AboutLink>
+            </Space>
           </Space>
         </SettingGroup>
       </div>

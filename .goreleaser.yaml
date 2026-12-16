@@ -77,6 +77,12 @@ archives:
 checksum:
   name_template: checksums.txt
 
+release:
+  footer: |
+    [Website](https://cohesion.taeu.dev/) · [Download](https://cohesion.taeu.dev/download/) · [Quick Start](https://cohesion.taeu.dev/docs/getting-started/)
+
+    [공식 사이트](https://cohesion.taeu.dev/ko/) · [다운로드](https://cohesion.taeu.dev/ko/download/) · [빠른 시작](https://cohesion.taeu.dev/ko/docs/getting-started/)
+
 changelog:
   use: github-native
 
@@ -86,7 +92,7 @@ nfpms:
       - backend
     package_name: cohesion
     file_name_template: "{{ .ConventionalFileName }}"
-    homepage: https://github.com/lteawoo/Cohesion
+    homepage: https://cohesion.taeu.dev/
     maintainer: Taeu Lee
     description: |-
       Self-hosted file service for browsing and sharing files.
