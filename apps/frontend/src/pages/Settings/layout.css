@@ -121,11 +121,13 @@ button.settings-avatar { cursor: pointer; }
 .settings-split .settings-group { margin: 0; }
 .settings-split > div > .settings-group + .settings-group { margin-top: 16px; }
 .about-layout a { overflow-wrap: anywhere; }
-.about-links {
+.about-addresses {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 8px 16px;
+  margin: 8px 0;
 }
+.about-addresses dd { margin: 0; }
 .settings-detail {
   overflow-wrap: anywhere;
   word-break: keep-all;

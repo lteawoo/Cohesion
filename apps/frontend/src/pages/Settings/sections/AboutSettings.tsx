@@ -12,6 +12,14 @@ import { useSelfUpdate } from '@/features/status/hooks/useSelfUpdate';
 const { Text } = Typography;
 const REPO_URL = 'https://github.com/lteawoo/Cohesion';
 
+function AboutLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}<span aria-hidden="true"> ↗</span>
+    </a>
+  );
+}
+
 export default function AboutSettings() {
   const { t, i18n } = useTranslation();
   const site = i18n?.resolvedLanguage?.split('-')[0] === 'ko'
@@ -161,12 +169,16 @@ export default function AboutSettings() {
         <SettingGroup title={t('aboutSettings.cohesionCardTitle')}>
           <Space vertical size="small" className="settings-stack-full">
             <Text type="secondary">{t('aboutSettings.cohesionDescription')}</Text>
-            <div className="about-links">
-              <a href={site} target="_blank" rel="noreferrer">{t('aboutSettings.website')}</a>
-              <a href={`${site}docs/getting-started/`} target="_blank" rel="noreferrer">{t('aboutSettings.userGuide')}</a>
-              <a href={`${site}changelog/`} target="_blank" rel="noreferrer">{t('aboutSettings.changelog')}</a>
-              <a href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
-            </div>
+            <dl className="about-addresses">
+              <dt>{t('aboutSettings.website')}</dt>
+              <dd><AboutLink href={site}>cohesion.taeu.dev</AboutLink></dd>
+              <dt>GitHub</dt>
+              <dd><AboutLink href={REPO_URL}>lteawoo/Cohesion</AboutLink></dd>
+            </dl>
+            <Space size={16} wrap>
+              <AboutLink href={`${site}docs/getting-started/`}>{t('aboutSettings.userGuide')}</AboutLink>
+              <AboutLink href={`${site}changelog/`}>{t('aboutSettings.changelog')}</AboutLink>
+            </Space>
           </Space>
         </SettingGroup>
       </div>

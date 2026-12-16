@@ -120,10 +120,10 @@ describe('AboutSettings', () => {
       const site = `https://cohesion.taeu.dev/${prefix}`;
       const repo = 'https://github.com/lteawoo/Cohesion';
       for (const [name, href] of [
-        ['aboutSettings.website', site],
+        ['cohesion.taeu.dev', site],
         ['aboutSettings.userGuide', `${site}docs/getting-started/`],
         ['aboutSettings.changelog', `${site}changelog/`],
-        ['GitHub', repo],
+        ['lteawoo/Cohesion', repo],
         ['aboutSettings.releaseNotes', `${repo}/releases/latest`],
       ]) {
         const link = view.getByRole('link', { name });

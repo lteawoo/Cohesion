@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://cohesion.taeu.dev/ko/">cohesion.taeu.dev</a></strong>
+</p>
+
+<p align="center">
   <a href="https://github.com/lteawoo/Cohesion/releases/latest"><img src="https://img.shields.io/github/v/release/lteawoo/Cohesion?style=flat-square&label=Release" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square" alt="License" /></a>
   <a href="https://github.com/lteawoo/Cohesion/releases/latest"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey?style=flat-square" alt="Platforms" /></a>
@@ -17,7 +21,6 @@
 
 <p align="center">
   <a href="#주요-기능">주요 기능</a> |
-  <a href="https://cohesion.taeu.dev/ko/">공식 사이트</a> |
   <a href="https://cohesion.taeu.dev/ko/download/">다운로드</a> |
   <a href="https://cohesion.taeu.dev/ko/docs/getting-started/">빠른 시작</a> |
   <a href="https://cohesion.taeu.dev/ko/changelog/">변경 기록</a> |
