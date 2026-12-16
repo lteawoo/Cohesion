@@ -10,9 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -37,30 +35,12 @@ func installFile(path, body string, o Options) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run service install with sudo")
 	}
-	uid, e := strconv.ParseUint(u.Uid, 10, 32)
+	test, e := accountAccessTest(u)
 	if e != nil {
 		return e
-	}
-	gid, e := strconv.ParseUint(u.Gid, 10, 32)
-	if e != nil {
-		return e
-	}
-	ids, e := u.GroupIds()
-	if e != nil {
-		return e
-	}
-	cred := &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
-	for _, id := range ids {
-		g, e := strconv.ParseUint(id, 10, 32)
-		if e != nil {
-			return e
-		}
-		cred.Groups = append(cred.Groups, uint32(g))
 	}
 	for _, check := range [][]string{{"-x", o.Executable}, {"-x", o.StateRoot}, {"-w", o.StateRoot}, {"-r", o.StateRoot}} {
-		cmd := exec.Command("/bin/test", check...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: cred}
-		if e = cmd.Run(); e != nil {
+		if e = test(check[0], check[1]); e != nil {
 			return fmt.Errorf("check %s access to %s: %w", o.User, check[1], e)
 		}
 	}

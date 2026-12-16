@@ -6,7 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/user"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -76,17 +80,49 @@ func systemdCapabilities(ctx context.Context, run func(context.Context, string, 
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	allowed := func(action string, details ...string) bool {
-		args := []string{"--process", subject, "--action-id", "org.freedesktop.systemd1." + action}
+		args := []string{"--process", subject, "--action-id", action}
 		_, err := run(probe, "/usr/bin/pkcheck", append(args, details...)...)
 		return err == nil
 	}
-	if allowed("manage-units", "--detail", "unit", "cohesion.service", "--detail", "verb", "restart") {
+	// Some polkit versions reject detailed queries from unprivileged callers.
+	// The opt-in action only controls visibility. systemd authorizes QueueRestart.
+	const systemd = "org.freedesktop.systemd1."
+	if allowed(systemd+"manage-units", "--detail", "unit", "cohesion.service", "--detail", "verb", "restart") ||
+		allowed("kr.taeu.cohesion.restart") {
 		actions = append(actions, "restart")
 	}
-	if allowed("manage-unit-files") && allowed("reload-daemon") {
+	if allowed(systemd+"manage-unit-files") && allowed(systemd+"reload-daemon") {
 		actions = append(actions, "autostart")
 	}
 	return actions
+}
+
+func accountAccessTest(u *user.User) (func(string, string) error, error) {
+	uid, e := strconv.ParseUint(u.Uid, 10, 32)
+	if e != nil {
+		return nil, e
+	}
+	gid, e := strconv.ParseUint(u.Gid, 10, 32)
+	if e != nil {
+		return nil, e
+	}
+	ids, e := u.GroupIds()
+	if e != nil {
+		return nil, e
+	}
+	cred := &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+	for _, id := range ids {
+		g, e := strconv.ParseUint(id, 10, 32)
+		if e != nil {
+			return nil, e
+		}
+		cred.Groups = append(cred.Groups, uint32(g))
+	}
+	return func(flag, path string) error {
+		cmd := exec.Command("/bin/test", flag, path)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: cred}
+		return cmd.Run()
+	}, nil
 }
 
 func renderUnit(o Options) string {
@@ -103,6 +139,7 @@ Environment=COHESION_SERVICE_MANAGER=systemd
 Environment=COHESION_LAUNCH_MODE=background
 Environment=COHESION_INSTALL_CHANNEL=systemd
 ExecStart="%s"
+KillMode=mixed
 Restart=on-failure
 RestartSec=3
 [Install]
