@@ -17,7 +17,10 @@
 
 <p align="center">
   <a href="#features">Features</a> |
-  <a href="#quick-start">Quick Start</a> |
+  <a href="https://cohesion.taeu.dev/">Website</a> |
+  <a href="https://cohesion.taeu.dev/download/">Download</a> |
+  <a href="https://cohesion.taeu.dev/docs/getting-started/">Quick Start</a> |
+  <a href="https://cohesion.taeu.dev/changelog/">Changelog</a> |
   <a href="#how-it-runs-and-security">How It Runs</a> |
   <a href="docs/user-guide.md">User Guide</a> |
   <a href="README.ko.md">한국어</a>

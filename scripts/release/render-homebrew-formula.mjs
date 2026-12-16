@@ -71,7 +71,7 @@ function requireAsset(assets, name) {
 function renderFormula({ version, tag, darwinAmd64, darwinArm64, linuxAmd64, linuxArm64 }) {
   return `class Cohesion < Formula
   desc "Self-hosted file service for browsing and sharing files"
-  homepage "https://github.com/${owner}/${repo}"
+  homepage "https://cohesion.taeu.dev/"
   version "${version}"
   license "AGPL-3.0-only"
 

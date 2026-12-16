@@ -121,6 +121,11 @@ button.settings-avatar { cursor: pointer; }
 .settings-split .settings-group { margin: 0; }
 .settings-split > div > .settings-group + .settings-group { margin-top: 16px; }
 .about-layout a { overflow-wrap: anywhere; }
+.about-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
 .settings-detail {
   overflow-wrap: anywhere;
   word-break: keep-all;

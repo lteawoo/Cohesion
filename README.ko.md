@@ -17,7 +17,10 @@
 
 <p align="center">
   <a href="#주요-기능">주요 기능</a> |
-  <a href="#빠른-시작">빠른 시작</a> |
+  <a href="https://cohesion.taeu.dev/ko/">공식 사이트</a> |
+  <a href="https://cohesion.taeu.dev/ko/download/">다운로드</a> |
+  <a href="https://cohesion.taeu.dev/ko/docs/getting-started/">빠른 시작</a> |
+  <a href="https://cohesion.taeu.dev/ko/changelog/">변경 기록</a> |
   <a href="#동작-구조와-보안">동작 구조와 보안</a> |
   <a href="docs/user-guide.md">사용자 가이드</a> |
   <a href="README.md">English</a>

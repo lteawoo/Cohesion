@@ -2,6 +2,7 @@
   "name": "cohesion",
   "version": "0.0.0",
   "private": true,
+  "homepage": "https://cohesion.taeu.dev/",
   "scripts": {
     "dev": "turbo dev",
     "build": "turbo build",
