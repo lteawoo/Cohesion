@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"os/exec"
+	"os/user"
 	"strings"
 )
 
@@ -16,6 +18,16 @@ const header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Managed by cohe
 
 func launch(c context.Context, args ...string) (string, error) {
 	return command(c, "/bin/launchctl", args...)
+}
+
+func accountAccessTest(u *user.User) (func(string, string) error, error) {
+	// Let macOS resolve group membership. Passing more than 16 groups to
+	// setgroups causes the child to fail before /bin/test can run.
+	return func(flag, path string) error {
+		cmd := exec.Command("/usr/bin/sudo", "-n", "-u", "#"+u.Uid, "--", "/bin/test", flag, path)
+		cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C"}
+		return cmd.Run()
+	}, nil
 }
 
 func renderPlist(o Options) string {

@@ -53,6 +53,20 @@ Check the server address and existing account before enabling startup. Stop imme
 
 For a manual upgrade, stop the service, back up state and replace the binary at the registered path. Start it and verify `/api/health`, the version and existing shares. If verification fails, stop it and restore the previous binary and matching state backup before starting again. Windows in-app updates need service control and installation directory permissions. Prefer a manual upgrade when these permissions are unavailable.
 
+#### Service account checks on macOS
+
+During `sudo ./cohesion service install`, the installer runs `/bin/test` through non-interactive `/usr/bin/sudo` as the selected account. macOS resolves its groups. The account must be able to execute the binary and read, write and enter the state directory. If a check fails, verify the account's permissions and local sudo policy. The installer does not change group membership or file permissions.
+
+#### Optional web restart on Linux
+
+For a binary registered with `cohesion service install`, the web UI checks whether the service account can restart `cohesion.service`. Some polkit versions reject queries with unit and verb details from an unprivileged process. If the restart control is missing, a host administrator can opt in with the following policy. Cohesion installs no rules automatically.
+
+1. Review [the action definition](polkit/kr.taeu.cohesion.policy) and [the example rule](polkit/49-cohesion.rules). Use a dedicated service account. Any process running as that account will be able to restart this unit. Replace `REPLACE_WITH_SERVICE_USER` with the exact local account name.
+2. Install the action under `/usr/share/polkit-1/actions/` and the edited rule under `/etc/polkit-1/rules.d/`, keeping their filenames. Both files must be owned by root and writable only by root. Check for existing files and conflicting rules first.
+3. Refresh **Service management** as a Cohesion administrator. The `kr.taeu.cohesion.restart` action only enables the control. systemd checks `org.freedesktop.systemd1.manage-units` for the exact unit and restart verb on each request. The example grants no startup changes or control over other units. After a restart, verify the new PID and health. To revoke these grants, remove only the two files you added and refresh the page.
+
+New CLI registrations use `KillMode=mixed` so systemd signals the main process first and lets the restart command finish. Remaining processes are subject to systemd's final kill phase. Existing units are unchanged. If a restart returns HTTP 503, check the PID and journal before retrying. A denied request leaves the PID unchanged, while an older unit may have restarted before it could acknowledge the request.
+
 ### Install with Docker Compose
 
 Open the Cohesion source directory with `compose.yaml`. Create a `.env` file there with the absolute path of an existing folder or drive on the Docker host.
