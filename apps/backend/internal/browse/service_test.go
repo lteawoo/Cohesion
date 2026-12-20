@@ -8,6 +8,43 @@ import (
 	"testing"
 )
 
+func TestSpaceListingPathsAndDirectoryOrder(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "한글 & a")
+	for _, name := range []string{"z", "b", ".hidden"} {
+		if err := os.MkdirAll(filepath.Join(parent, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"a", "c#", ".ignored"} {
+		if err := os.WriteFile(filepath.Join(parent, name), []byte("abc"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewServiceAt(root)
+	top, err := svc.ListSpaceDirectory(root, root, false)
+	if err != nil || len(top) != 1 || top[0].Path != "한글 & a" {
+		t.Fatalf("root: %+v, %v", top, err)
+	}
+	space, err := svc.ListSpaceDirectory(root, parent, false)
+	if err != nil || len(space) != 4 {
+		t.Fatalf("space: %+v, %v", space, err)
+	}
+	system, err := svc.ListDirectory(false, parent)
+	if err != nil || len(system) != len(space) {
+		t.Fatalf("system: %+v, %v", system, err)
+	}
+	for i, name := range []string{"b", "z", "a", "c#"} {
+		file := space[i]
+		if file.Path != "한글 & a/"+name || file.IsDir != (i < 2) || system[i].Path != filepath.Join(parent, name) {
+			t.Fatalf("row %d: %+v / %+v", i, file, system[i])
+		}
+		if !file.IsDir && (file.Size != 3 || file.ModTime.IsZero() || !file.ModTime.Equal(system[i].ModTime)) {
+			t.Fatalf("metadata: %+v", file)
+		}
+	}
+}
+
 func TestDirectoriesOnlySkipsFileMetadata(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "target"), 0o755); err != nil {
@@ -20,12 +57,12 @@ func TestDirectoriesOnlySkipsFileMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := listEntries(true, root, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+	files := listEntries(true, entries, func(entry os.DirEntry) (os.FileInfo, error) {
 		if !entry.IsDir() {
 			t.Fatalf("unexpected stat for %s", entry.Name())
 		}
 		return entry.Info()
-	})
+	}, func(name string) string { return name })
 	if len(files) != 1 || files[0].Name != "target" {
 		t.Fatalf("unexpected result: %v", files)
 	}
