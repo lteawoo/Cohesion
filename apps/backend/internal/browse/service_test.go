@@ -8,6 +8,29 @@ import (
 	"testing"
 )
 
+func TestDirectoriesOnlySkipsFileMetadata(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "target"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := listEntries(true, root, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+		if !entry.IsDir() {
+			t.Fatalf("unexpected stat for %s", entry.Name())
+		}
+		return entry.Info()
+	})
+	if len(files) != 1 || files[0].Name != "target" {
+		t.Fatalf("unexpected result: %v", files)
+	}
+}
+
 func TestNormalizeBrowsePathWindowsDriveRoot(t *testing.T) {
 	t.Parallel()
 

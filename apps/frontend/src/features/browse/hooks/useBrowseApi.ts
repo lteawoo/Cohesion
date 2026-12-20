@@ -42,8 +42,8 @@ export function useBrowseApi() {
   }, [fetchData, t]);
 
   const fetchSpaceDirectoryContents = useCallback(async (spaceId: number, relativePath: string) => {
-    // Space-scoped browsing endpoint for main explorer flow.
-    const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(relativePath)}`;
+    // FolderTree still filters responses from remote storage and older servers.
+    const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(relativePath)}&directoriesOnly=1`;
     return await fetchData(url, t('browseApi.loadSpaceDirectoriesFailed'));
   }, [fetchData, t]);
 

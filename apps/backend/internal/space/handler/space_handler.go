@@ -26,7 +26,7 @@ import (
 
 // BrowseService 인터페이스 정의 (browse handler 의존성)
 type BrowseService interface {
-	ListSpaceDirectory(root, path string) ([]browse.FileInfo, error)
+	ListSpaceDirectory(root, path string, directoriesOnly bool) ([]browse.FileInfo, error)
 }
 
 type SpaceAccessService interface {
@@ -664,7 +664,8 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 	}
 
 	// 디렉토리 목록 조회
-	files, err := h.browseService.ListSpaceDirectory(spaceData.SpacePath, absolutePath)
+	directoriesOnly := r.URL.Query().Get("directoriesOnly") == "1"
+	files, err := h.browseService.ListSpaceDirectory(spaceData.SpacePath, absolutePath, directoriesOnly)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return &web.Error{
