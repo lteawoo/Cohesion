@@ -50,6 +50,13 @@ func (s *SearchIndexStore) SearchEntries(ctx context.Context, spaceIDs []int64, 
 	if o.Kind != "" {
 		rowsQuery = rowsQuery.Where(sq.Eq{"idx.is_dir": o.Kind == "folder"})
 	}
+	if exts := o.Extensions(); len(exts) > 0 {
+		anySuffix := sq.Or{}
+		for _, suffix := range exts {
+			anySuffix = append(anySuffix, sq.Expr("idx.folded_name GLOB ?", "*"+suffix))
+		}
+		rowsQuery = rowsQuery.Where(anySuffix)
+	}
 	if o.Ext != "" {
 		rowsQuery = rowsQuery.Where("idx.is_dir = 0 AND substr(idx.folded_name, -length(?)) = ?", "."+o.Ext, "."+o.Ext)
 	}

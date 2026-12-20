@@ -37,7 +37,7 @@ func parseSearchOptions(v url.Values, query string) (space.SearchOptions, error)
 	default:
 		return o, invalid
 	}
-	if o.Kind != "" && o.Kind != "folder" && o.Kind != "file" {
+	if o.Kind != "" && o.Kind != "folder" && o.Kind != "file" && len(o.Extensions()) == 0 {
 		return o, invalid
 	}
 	if strings.ContainsAny(o.Ext, "/\\\x00") || len(o.Ext) > 128 {

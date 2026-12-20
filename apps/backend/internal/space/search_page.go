@@ -2,6 +2,8 @@ package space
 
 import (
 	"cmp"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -49,11 +51,24 @@ func (o SearchOptions) Compare(a, b SearchPosition) int {
 	return cmp.Or(primary, strings.Compare(a.SpaceName, b.SpaceName), strings.Compare(a.Path, b.Path), cmp.Compare(a.SpaceID, b.SpaceID))
 }
 
+var searchExtensions = map[string][]string{
+	"image":    {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".heic", ".bmp", ".svg", ".tif", ".tiff"},
+	"video":    {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mpeg", ".mpg"},
+	"audio":    {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"},
+	"document": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".hwp", ".hwpx", ".txt", ".md", ".csv", ".odt", ".rtf", ".epub"},
+	"archive":  {".zip", ".tar", ".gz", ".bz2", ".xz", ".rar", ".7z", ".cbz", ".cbr"},
+}
+
+func (o SearchOptions) Extensions() []string { return searchExtensions[o.Kind] }
+
 func (o SearchOptions) Matches(r SearchIndexResult) bool {
 	if o.Folder != "" && !strings.HasPrefix(r.Path, o.Folder+"/") {
 		return false
 	}
-	if o.Kind == "folder" && !r.IsDir || o.Kind == "file" && r.IsDir {
+	if o.Kind != "" && (o.Kind == "folder") != r.IsDir {
+		return false
+	}
+	if exts := o.Extensions(); len(exts) > 0 && !slices.Contains(exts, path.Ext(strings.ToLower(r.Name))) {
 		return false
 	}
 	if o.Ext != "" && (r.IsDir || !strings.HasSuffix(strings.ToLower(r.Name), "."+o.Ext)) {

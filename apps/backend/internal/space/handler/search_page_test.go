@@ -86,7 +86,7 @@ func TestSearchPageBoundaries(t *testing.T) {
 			t.Fatal(order, len(seen))
 		}
 	}
-	rows, _ := get("q=target&spaceId=1&folder=work&ext=pdf&kind=file&minSize=3&maxSize=3&from=1", 200)
+	rows, _ := get("q=target&spaceId=1&folder=work&ext=pdf&kind=document&minSize=3&maxSize=3&from=1", 200)
 	if len(rows) != 1 || rows[0].Path != "work/target.PDF" {
 		t.Fatal(rows)
 	}
