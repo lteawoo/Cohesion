@@ -1,12 +1,13 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +22,6 @@ const (
 	maxSearchResultLimit     = 400
 )
 
-var errSearchLimitReached = errors.New("search limit reached")
-
 type fileSearchResult struct {
 	SpaceID    int64     `json:"spaceId"`
 	SpaceName  string    `json:"spaceName"`
@@ -35,9 +34,11 @@ type fileSearchResult struct {
 }
 
 type fileSearchResponse struct {
-	Items   []fileSearchResult `json:"items"`
-	Limit   int                `json:"limit"`
-	HasMore bool               `json:"hasMore"`
+	NextCursor       string             `json:"nextCursor,omitempty"`
+	ReadableSpaceIDs []int64            `json:"readableSpaceIds"`
+	Items            []fileSearchResult `json:"items"`
+	Limit            int                `json:"limit"`
+	HasMore          bool               `json:"hasMore"`
 }
 
 func (h *Handler) handleSearchFiles(w http.ResponseWriter, r *http.Request) *web.Error {
@@ -77,83 +78,32 @@ func (h *Handler) handleSearchFiles(w http.ResponseWriter, r *http.Request) *web
 	if accessErr != nil {
 		return accessErr
 	}
-	queryLower := strings.ToLower(query)
-
+	o, err := parseSearchOptions(r.URL.Query(), query)
+	if err != nil {
+		return &web.Error{Code: 400, Message: err.Error()}
+	}
+	if o.SpaceID != 0 {
+		readableSpaces = slices.DeleteFunc(readableSpaces, func(s *space.Space) bool { return s.ID != o.SpaceID })
+	}
+	ids := librarySpaceIDs(readableSpaces)
+	var rows []space.SearchIndexResult
 	if h.searchIndexer != nil {
-		indexedResults, err := h.searchIndexer.Search(r.Context(), librarySpaceIDs(readableSpaces), queryLower, limit+1)
-		if err != nil {
-			return &web.Error{
-				Code:    http.StatusInternalServerError,
-				Message: "Failed to search files",
-				Err:     err,
-			}
-		}
-
-		results := make([]fileSearchResult, 0, min(limit, len(indexedResults)))
-		for _, item := range indexedResults {
-			results = append(results, fileSearchResult{
-				SpaceID:    item.SpaceID,
-				SpaceName:  item.SpaceName,
-				Name:       item.Name,
-				Path:       item.Path,
-				ParentPath: item.ParentPath,
-				IsDir:      item.IsDir,
-				Size:       item.Size,
-				ModTime:    item.ModTime,
-			})
-		}
-		sortSearchResults(results, queryLower)
-		hasMore := len(results) > limit
-		if hasMore {
-			results = results[:limit]
-		}
-		return writeSearchResponse(w, fileSearchResponse{
-			Items:   results,
-			Limit:   limit,
-			HasMore: hasMore,
-		})
+		rows, err = h.searchIndexer.SearchPage(r.Context(), ids, o, limit+1)
+	} else {
+		rows, err = walkSearchPage(r.Context(), readableSpaces, o, limit+1)
 	}
-
-	results := make([]fileSearchResult, 0, min(limit, len(readableSpaces)))
-	hasMore := false
-
-	for _, item := range readableSpaces {
-		searchLimit := 1
-		if remaining := limit - len(results); remaining > 0 {
-			searchLimit = remaining + 1
-		}
-
-		spaceResults, searchErr := searchFilesInSpace(item, queryLower, searchLimit)
-		if searchErr != nil {
-			return &web.Error{
-				Code:    http.StatusInternalServerError,
-				Message: "Failed to search files",
-				Err:     searchErr,
-			}
-		}
-
-		if remaining := limit - len(results); remaining > 0 {
-			if len(spaceResults) > remaining {
-				results = append(results, spaceResults[:remaining]...)
-				hasMore = true
-				break
-			}
-			results = append(results, spaceResults...)
-			continue
-		}
-
-		if len(spaceResults) > 0 {
-			hasMore = true
-			break
-		}
+	if err != nil {
+		return &web.Error{Code: 500, Message: "Failed to search files", Err: err}
 	}
-
-	sortSearchResults(results, queryLower)
-	return writeSearchResponse(w, fileSearchResponse{
-		Items:   results,
-		Limit:   limit,
-		HasMore: hasMore,
-	})
+	response := fileSearchResponse{Items: make([]fileSearchResult, 0, min(limit, len(rows))), Limit: limit, HasMore: len(rows) > limit, ReadableSpaceIDs: ids}
+	if response.HasMore {
+		rows = rows[:limit]
+		response.NextCursor = nextSearchCursor(o, rows[limit-1])
+	}
+	for _, item := range rows {
+		response.Items = append(response.Items, fileSearchResult(item))
+	}
+	return writeSearchResponse(w, response)
 }
 
 func parseSearchLimit(raw string) (int, error) {
@@ -184,120 +134,83 @@ func writeSearchResponse(w http.ResponseWriter, response fileSearchResponse) *we
 	return nil
 }
 
-func searchFilesInSpace(spaceData *space.Space, queryLower string, limit int) ([]fileSearchResult, error) {
-	if limit <= 0 {
-		return nil, nil
+func walkSearchPage(ctx context.Context, spaces []*space.Space, o space.SearchOptions, limit int) ([]space.SearchIndexResult, error) {
+	results := make([]space.SearchIndexResult, 0, limit)
+	trim := func() {
+		slices.SortFunc(results, func(a, b space.SearchIndexResult) int { return o.Compare(o.Position(a), o.Position(b)) })
+		results = results[:min(len(results), limit)]
 	}
+	for _, spaceData := range spaces {
+		err := filepath.WalkDir(spaceData.SpacePath, func(currentPath string, entry os.DirEntry, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if walkErr != nil {
+				if os.IsPermission(walkErr) {
+					if entry != nil && entry.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				return walkErr
+			}
+			if entry == nil {
+				return nil
+			}
 
-	results := make([]fileSearchResult, 0, min(limit, 32))
-	err := filepath.WalkDir(spaceData.SpacePath, func(currentPath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			if os.IsPermission(walkErr) {
-				if entry != nil && entry.IsDir() {
+			if currentPath == spaceData.SpacePath {
+				return nil
+			}
+
+			// 숨김 파일/폴더는 검색 대상에서 제외합니다.
+			if strings.HasPrefix(entry.Name(), ".") {
+				if entry.IsDir() {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			return walkErr
-		}
-		if entry == nil {
-			return nil
-		}
 
-		if currentPath == spaceData.SpacePath {
-			return nil
-		}
+			relativePath, relErr := filepath.Rel(spaceData.SpacePath, currentPath)
+			if relErr != nil {
+				return relErr
+			}
 
-		// 숨김 파일/폴더는 검색 대상에서 제외합니다.
-		if strings.HasPrefix(entry.Name(), ".") {
-			if entry.IsDir() {
-				return filepath.SkipDir
+			relativePath = filepath.ToSlash(relativePath)
+			if !isSearchHit(o.Query, entry.Name()) {
+				return nil
+			}
+
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				return nil
+			}
+
+			parentPath := filepath.ToSlash(filepath.Dir(relativePath))
+			if parentPath == "." {
+				parentPath = ""
+			}
+
+			row := space.SearchIndexResult{
+				SpaceID: spaceData.ID, SpaceName: spaceData.SpaceName, Name: entry.Name(), Path: relativePath,
+				ParentPath: parentPath, IsDir: entry.IsDir(), Size: info.Size(), ModTime: info.ModTime(),
+			}
+			if o.Matches(row) {
+				results = append(results, row)
+				if len(results) >= 2*limit {
+					trim()
+				}
 			}
 			return nil
-		}
-
-		relativePath, relErr := filepath.Rel(spaceData.SpacePath, currentPath)
-		if relErr != nil {
-			return relErr
-		}
-
-		relativePath = filepath.ToSlash(relativePath)
-		if !isSearchHit(queryLower, entry.Name()) {
-			return nil
-		}
-
-		info, infoErr := entry.Info()
-		if infoErr != nil {
-			return nil
-		}
-
-		parentPath := filepath.ToSlash(filepath.Dir(relativePath))
-		if parentPath == "." {
-			parentPath = ""
-		}
-
-		results = append(results, fileSearchResult{
-			SpaceID:    spaceData.ID,
-			SpaceName:  spaceData.SpaceName,
-			Name:       entry.Name(),
-			Path:       relativePath,
-			ParentPath: parentPath,
-			IsDir:      entry.IsDir(),
-			Size:       info.Size(),
-			ModTime:    info.ModTime(),
 		})
-
-		if len(results) >= limit {
-			return errSearchLimitReached
+		if err != nil {
+			return nil, err
 		}
-
-		return nil
-	})
-	if errors.Is(err, errSearchLimitReached) {
-		return results, nil
 	}
-	if err != nil {
-		return nil, err
-	}
+	trim()
 	return results, nil
 }
 
 func isSearchHit(queryLower, name string) bool {
 	nameLower := strings.ToLower(name)
 	return strings.Contains(nameLower, queryLower)
-}
-
-func sortSearchResults(results []fileSearchResult, queryLower string) {
-	sort.Slice(results, func(i, j int) bool {
-		left := results[i]
-		right := results[j]
-
-		leftRank := searchRank(left, queryLower)
-		rightRank := searchRank(right, queryLower)
-		if leftRank != rightRank {
-			return leftRank < rightRank
-		}
-		if left.SpaceName != right.SpaceName {
-			return left.SpaceName < right.SpaceName
-		}
-		if left.Path != right.Path {
-			return left.Path < right.Path
-		}
-		return left.Name < right.Name
-	})
-}
-
-func searchRank(item fileSearchResult, queryLower string) int {
-	nameLower := strings.ToLower(item.Name)
-
-	switch {
-	case nameLower == queryLower:
-		return 0
-	case strings.HasPrefix(nameLower, queryLower):
-		return 1
-	case strings.Contains(nameLower, queryLower):
-		return 2
-	default:
-		return 3
-	}
 }

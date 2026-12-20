@@ -300,13 +300,17 @@ func (s *Service) onFilesystemChange(name string) {
 }
 
 func (s *Service) Search(ctx context.Context, ids []int64, query string, limit int) ([]space.SearchIndexResult, error) {
-	if len(ids) == 0 || strings.TrimSpace(query) == "" {
+	return s.SearchPage(ctx, ids, space.SearchOptions{Query: query}, limit)
+}
+
+func (s *Service) SearchPage(ctx context.Context, ids []int64, options space.SearchOptions, limit int) ([]space.SearchIndexResult, error) {
+	if len(ids) == 0 || strings.TrimSpace(options.Query) == "" {
 		return []space.SearchIndexResult{}, nil
 	}
 	if err := s.waitForCatalog(ctx, ids); err != nil {
 		return nil, err
 	}
-	return s.search.SearchEntries(ctx, ids, query, limit)
+	return s.search.SearchEntries(ctx, ids, options, limit)
 }
 
 // Wait for writes already reported to the worker. A long walk leaves the last

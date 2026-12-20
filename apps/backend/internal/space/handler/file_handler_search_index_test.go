@@ -12,7 +12,7 @@ type fakeSearchIndexService struct {
 	markAllCalls int
 }
 
-func (f *fakeSearchIndexService) Search(context.Context, []int64, string, int) ([]space.SearchIndexResult, error) {
+func (f *fakeSearchIndexService) SearchPage(context.Context, []int64, space.SearchOptions, int) ([]space.SearchIndexResult, error) {
 	return []space.SearchIndexResult{}, nil
 }
 

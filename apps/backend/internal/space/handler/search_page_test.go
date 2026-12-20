@@ -62,12 +62,15 @@ func TestSearchPageBoundaries(t *testing.T) {
 		}
 		return page.Items, page.NextCursor
 	}
-	for _, order := range []string{"relevance", "name", "-name", "size", "-modTime"} {
+	for _, order := range []string{"relevance", "name", "-name", "size", "-size", "modTime", "-modTime"} {
 		q := "q=needle&limit=80&sort=" + order
 		seen := map[string]bool{}
 		after := ""
 		for i := 0; i < 6; i++ {
 			rows, next := get(q+"&after="+url.QueryEscape(after), 200)
+			if i == 0 && (order == "relevance" && rows[0].Name != "needle000.txt" || order == "name" && rows[0].Name != "a-needle080.txt" || order == "-name" && rows[0].Name != "needle079.txt") {
+				t.Fatalf("unexpected first item for %s: %s", order, rows[0].Name)
+			}
 			if len(rows) != min(80, 401-i*80) {
 				t.Fatalf("%s page %d size %d", order, i, len(rows))
 			}
@@ -92,6 +95,18 @@ func TestSearchPageBoundaries(t *testing.T) {
 	get("q=needle&after=invalid", 400)
 	get("q=target&folder=work", 400)
 	get("q=target&minSize=4&maxSize=3", 400)
+	for _, q := range []string{"q=target&until=1", "q=target&minSize=4", "q=target&spaceId=2", "q=target&kind=folder", "q=target&ext=txt"} {
+		if items, _ := get(q, 200); len(items) != 0 {
+			t.Fatalf("%s: %v", q, items)
+		}
+	}
+	indexed := h.searchIndexer
+	h.searchIndexer = nil
+	walked, _ := get("q=needle&after="+cursor+"&limit=1", 200)
+	if len(walked) != 1 || walked[0].Name != "needle001.txt" {
+		t.Fatal(walked)
+	}
+	h.searchIndexer = indexed
 	access.allowedBySpace[1] = false
 	rows, _ = get("q=needle&after="+cursor, 200)
 	if len(rows) != 0 {
