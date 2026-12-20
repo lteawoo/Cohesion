@@ -31,6 +31,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('useBrowseStore.reconcileSelectedSpace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useBrowseStore.getState().clearContent();
     useSpaceStore.setState({ spaces: [{ id: 1, space_name: 'Alpha' }, { id: 2, space_name: 'Beta' }] });
     useBrowseStore.setState({
       selectedPath: 'docs',
@@ -52,6 +53,47 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     expect(useBrowseStore.getState().selectedSpace?.space_name).toBe('Alpha Renamed');
     expect(useBrowseStore.getState().selectedPath).toBe('docs');
     expect(useBrowseStore.getState().content).toEqual(sampleContent);
+  });
+
+  it('restores a recent listing immediately and replaces it after revalidation', async () => {
+    const state = useBrowseStore.getState();
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(sampleContent));
+    await state.fetchSpaceContents(1, 'docs');
+    state.setPath('elsewhere');
+    state.setPath('/docs/');
+    expect(useBrowseStore.getState()).toMatchObject({ content: sampleContent, isLoading: false });
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([]));
+    const check = state.fetchSpaceContents(1, 'docs');
+    expect(useBrowseStore.getState().isLoading).toBe(false);
+    await check;
+    expect(useBrowseStore.getState().content).toEqual([]);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['session', 'revoked', 'changed', 'expired', 'tree', 'space'])('drops cached rows after %s', async reason => {
+    const state = useBrowseStore.getState();
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(sampleContent));
+    await state.fetchSpaceContents(1, 'docs');
+    state.setPath('elsewhere');
+    if (reason === 'session') state.clearContent();
+    if (reason === 'revoked') {
+      vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse({}, 403));
+      await state.fetchSpaceContents(1, 'elsewhere');
+    }
+    if (reason === 'tree') state.invalidateTree();
+    if (reason === 'space') state.reconcileSelectedSpace([]);
+    if (reason === 'changed') {
+      vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse([]));
+      await state.fetchSpaceContents(1, 'elsewhere', 'changed');
+    }
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      if (reason === 'expired') clock.mockReturnValue(Date.now() + 31000);
+      state.setPath('docs', state.selectedSpace);
+      expect(useBrowseStore.getState()).toMatchObject({ content: [], isLoading: true });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('shares an active listing and skips parsing after navigation', async () => {

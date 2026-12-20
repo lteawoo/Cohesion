@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { FileNode } from '@/features/browse/types';
 import type { Space } from '@/features/space/types';
 import { useSpaceStore } from './spaceStore';
+import { RecentFolders } from './recentFolders';
 import { apiFetch } from '@/api/client';
 import { ApiError, toApiError } from '@/api/error';
 import i18n from '@/i18n';
@@ -42,6 +43,8 @@ interface BrowseStore {
   clearContent: () => void;
 }
 
+const recent = new RecentFolders();
+
 let activeListing: { url: string; background: boolean; controller: AbortController; result: Promise<void> } | undefined;
 
 function cancelListing() {
@@ -79,10 +82,12 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       const nextPath = nextSpace ? normalizeRelativePath(path) : path;
       if (nextSpace?.id === state.selectedSpace?.id && nextPath === state.selectedPath) return {};
       cancelListing();
+      const folder = useSpaceStore.getState().spaces.find(item => item.id === nextSpace?.id);
+      const cached = folder && recent.get(folder, nextPath);
       return {
-        content: [],
+        content: cached ?? [],
         error: null,
-        isLoading: nextSpace !== undefined,
+        isLoading: nextSpace !== undefined && !cached,
         selectedPath: nextPath,
         selectedSpace: nextSpace,
       };
@@ -90,6 +95,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
   },
 
   reconcileSelectedSpace: (spaces: Space[]) => {
+    recent.reconcile(spaces);
     set((state) => {
       if (!state.selectedSpace) {
         return {};
@@ -146,11 +152,14 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
   },
 
   fetchSpaceContents: async (spaceId: number, relativePath: string, mode = false) => {
+    if (mode === 'changed') recent.clear();
     const current = get();
     if (current.selectedSpace?.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath)) return;
+    const folder = useSpaceStore.getState().spaces.find(item => item.id === spaceId);
+    const restoring = folder && recent.get(folder, current.selectedPath) === current.content;
     const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(current.selectedPath)}`;
     return requestListing(url, mode, async signal => {
-      if (mode !== true) set({ isLoading: true, error: null });
+      if (mode !== true && !restoring) set({ isLoading: true, error: null });
       try {
         const response = await apiFetch(url, { signal });
         if (signal.aborted) return;
@@ -166,6 +175,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
           return;
         }
 
+        if (folder && spaces.includes(folder)) recent.put(folder, current.selectedPath, data);
         set({
           error: null,
           content: data,
@@ -175,6 +185,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
         if (signal.aborted) return;
         const remote = Boolean(current.selectedSpace?.source_kind);
         const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
+        if (clearListing) recent.clear();
         set({
           ...(clearListing ? { content: [] } : {}),
           error: remote ? new Error(i18n.t(storageErrorKey(e, current.selectedSpace?.source_kind))) : normalizeBrowseError(e, {
@@ -188,6 +199,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
   },
 
   invalidateTree: (targets?: TreeInvalidationTarget[]) => {
+    recent.clear();
     const normalizedTargets = (targets ?? [])
       .filter((target) => target.path)
       .map((target) => ({
@@ -220,6 +232,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
 
   clearContent: () => {
     cancelListing();
+    recent.clear();
     set({ isLoading: false, error: null, content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null, treeInvalidationTargets: [] });
   },
 }));
