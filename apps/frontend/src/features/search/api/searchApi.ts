@@ -8,6 +8,8 @@ const MAX_LIMIT = 400;
 
 interface SearchFilesOptions {
   signal?: AbortSignal;
+  conditions?: string;
+  after?: string;
 }
 
 export async function searchFiles(
@@ -25,8 +27,15 @@ export async function searchFiles(
   }
 
   const normalizedLimit = Math.max(1, Math.min(limit, MAX_LIMIT));
+  const params = new URLSearchParams({ q: trimmedQuery, limit: String(normalizedLimit) });
+  const conditions = new URLSearchParams(options.conditions);
+  for (const key of ['spaceId', 'folder', 'kind', 'ext', 'minSize', 'maxSize', 'from', 'until', 'sort']) {
+    const value = conditions.get(key);
+    if (value) params.set(key, value);
+  }
+  if (options.after) params.set('after', options.after);
   const response = await apiFetch(
-    `/api/search/files?q=${encodeURIComponent(trimmedQuery)}&limit=${normalizedLimit}`,
+    `/api/search/files?${params}`,
     { signal: options.signal }
   );
   if (!response.ok) {

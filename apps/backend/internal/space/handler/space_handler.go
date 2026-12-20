@@ -39,7 +39,7 @@ type SpaceMembershipService interface {
 }
 
 type SearchIndexService interface {
-	Search(ctx context.Context, spaceIDs []int64, queryLower string, limit int) ([]space.SearchIndexResult, error)
+	SearchPage(ctx context.Context, spaceIDs []int64, options space.SearchOptions, limit int) ([]space.SearchIndexResult, error)
 	MarkSpaceDirty(ctx context.Context, spaceID int64) error
 	MarkAllDirty(ctx context.Context) error
 }

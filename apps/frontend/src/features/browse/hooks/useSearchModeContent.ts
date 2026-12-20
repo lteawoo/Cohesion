@@ -7,6 +7,7 @@ import { formatDate, formatSize } from '../constants';
 import type { FileNode } from '../types';
 
 interface UseSearchModeContentParams {
+  viewport?: React.RefObject<HTMLDivElement | null>;
   isSearchMode: boolean;
   browseContent: FileNode[];
   browseErrorMessage: string | null;
@@ -37,12 +38,13 @@ export function formatSearchContext({ spaceName, parentPath }: SearchFileResult)
 }
 
 export function useSearchModeContent({
+  viewport,
   isSearchMode,
   browseContent,
   browseErrorMessage,
   browseLoading,
 }: UseSearchModeContentParams): UseSearchModeContentResult {
-  const searchSource = useSearchExplorerSource(isSearchMode);
+  const searchSource = useSearchExplorerSource(isSearchMode, viewport);
 
   const searchItemsByRowPath = useMemo(() => {
     const next = new Map<string, SearchFileResult>();

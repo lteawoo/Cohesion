@@ -10,6 +10,8 @@ export interface SearchFileResult {
 }
 
 export interface SearchFilesResponse {
+  nextCursor?: string;
+  readableSpaceIds?: number[];
   items: SearchFileResult[];
   limit: number;
   hasMore: boolean;

@@ -171,6 +171,14 @@ On a Windows x64 ZIP installation, **Install or update** downloads a pinned FFmp
 
 For a system-managed installation, install or update FFmpeg with the server’s package manager and choose **Recheck**. If you changed the service account’s PATH, restart the service so it inherits the change. When Cohesion detects the restored tool, the worker retries thumbnails that failed because of it. **Manage tool** beside a tool-related failure opens the corresponding entry.
 
+## Search for files
+
+Enter at least two characters in the search box and press Enter to see all matches. Results start in relevance order. Use the sort menu to order them by name, modification time or size.
+
+Open **Search filters** to choose a space, enter a folder path relative to its root, or narrow results by type, extension, modification date or size in bytes. Both dates include the entire local day. Choose **Apply**. To clear the filters, choose **Reset** and then **Apply**.
+
+Choose **Load more** below the results to get the next 80 matches. If the request fails, choose **Retry**. After opening a folder from the results, use the previous-folder arrow to return to your place in the search.
+
 ## Open a file
 
 Open a file from a space or search result. Use the back arrow to return to your place in the list. Images have zoom and fit controls. PDFs have page navigation, zoom, fit, and rotation. Text files have word wrap and type size controls. For large text files, use the section arrows to read more.

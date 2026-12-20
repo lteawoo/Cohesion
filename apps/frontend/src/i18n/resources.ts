@@ -235,6 +235,15 @@ const koTranslations = {
     loadError: "요청을 불러올 수 없습니다. 연결을 확인하세요.",
     retry: "다시 시도",
   },
+  searchFilters: {
+    title: "검색 필터", relevance: "관련도순", scope: "검색 범위", all: "전체 스페이스",
+    restart: "이전 위치에서 이어갈 수 없습니다. 다시 시도하면 처음부터 검색합니다.",
+    current: "현재 폴더에서 검색", folderPath: "폴더 경로", folderHint: "비우면 스페이스 전체 검색",
+    kind: "유형", any: "전체", file: "파일", folder: "폴더", image: "이미지", video: "동영상",
+    audio: "오디오", document: "문서", archive: "압축 파일", ext: "확장자",
+    from: "수정일 시작", until: "수정일 종료", minSize: "최소 크기 (B)", maxSize: "최대 크기 (B)",
+    range: "시작일과 최소 크기는 각각 종료일과 최대 크기 이하여야 합니다.", reset: "초기화", apply: "적용",
+  },
   mainLayout: {
     searchPlaceholder: "검색",
     searchLoading: "검색 중...",
@@ -1487,6 +1496,15 @@ const enTranslations = {
     cancelError: "Could not cancel. Check your connection and try again.",
     loadError: "Could not load the request. Check your connection.",
     retry: "Try again",
+  },
+  searchFilters: {
+    title: "Search filters", relevance: "Relevance", scope: "Search in", all: "All spaces",
+    restart: "This page is no longer available. Retry to search from the beginning.",
+    current: "Use current folder", folderPath: "Folder path", folderHint: "Leave blank for the entire space",
+    kind: "Type", any: "All", file: "Files", folder: "Folders", image: "Images", video: "Videos",
+    audio: "Audio", document: "Documents", archive: "Archives", ext: "Extension",
+    from: "Modified from", until: "Modified through", minSize: "Min size (B)", maxSize: "Max size (B)",
+    range: "Check the date and size ranges. The lower bound cannot exceed the upper bound.", reset: "Reset", apply: "Apply",
   },
   mainLayout: {
     searchPlaceholder: "Search",

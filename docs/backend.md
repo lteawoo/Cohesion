@@ -92,6 +92,16 @@ apps/backend/
 - `webdav`, `ftp`, `sftp`
   - 공유 프로토콜 런타임
 
+## 파일 검색
+
+`GET /api/search/files`는 `q`와 `limit`(기본 80, 한 요청당 최대 400)을 받는다. 다음 페이지는 이전 응답의 `nextCursor`를 같은 조건의 `after`에 전달한다. 조건이 다르거나 형식이 잘못된 커서는 400을 반환한다. 응답의 `items`, `limit`, `hasMore`는 유지하며 마지막 페이지에서는 `nextCursor`를 생략한다.
+
+- `spaceId`는 검색할 로컬 스페이스이고 `folder`는 이 스페이스의 루트 기준 상대 경로다. 지정한 폴더 아래의 항목만 검색한다.
+- `kind`는 file, folder, image, video, audio, document, archive 중 하나다. 유형 분류는 확장자를 사용한다. `ext`는 대소문자를 구분하지 않는다.
+- `minSize`와 `maxSize`는 양 끝값을 포함한 바이트 수다. 수정 시각은 유닉스 초 기준으로 `from` 이상, `until` 미만이다.
+- `sort`는 relevance(기본), name, modTime, size를 지원한다. 관련도 외에는 앞에 `-`를 붙이면 내림차순이다. 동점이면 스페이스 이름, 경로, 스페이스 ID 순으로 비교한다.
+- 요청마다 읽기 권한을 확인한다. `readableSpaceIds`는 검색 범위에서 현재 읽을 수 있는 스페이스 ID 목록이다. 커서는 조회 위치만 나타내며 데이터 변경 전 스냅샷을 유지하지 않는다.
+
 ## Space file handler 경계
 
 - `internal/space/handler/file_handler.go`
