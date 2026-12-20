@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -698,10 +699,31 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 		files[i].Path = filepath.ToSlash(relative)
 	}
 
-	// JSON 응답
+	return writeBrowseList(w, r, files)
+}
+
+// Small responses rarely recover the CPU and allocation cost of dynamic gzip.
+const browseCompressionThreshold = 1024
+
+func writeBrowseList(w http.ResponseWriter, r *http.Request, files []browse.FileInfo) *web.Error {
+	w.Header().Add("Vary", "Accept-Encoding")
+	encoding := web.PreferredEncoding(r.Header.Values("Accept-Encoding"), len(files) >= browseCompressionThreshold)
+	if encoding == "" {
+		return &web.Error{Code: http.StatusNotAcceptable, Message: "No acceptable encoding"}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(files); err != nil {
+	var err error
+	if encoding == "gzip" {
+		w.Header().Set("Content-Encoding", "gzip")
+		writer, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		err = json.NewEncoder(writer).Encode(files)
+		if closeErr := writer.Close(); err == nil {
+			err = closeErr
+		}
+	} else {
+		err = json.NewEncoder(w).Encode(files)
+	}
+	if err != nil {
 		return &web.Error{
 			Code:    http.StatusInternalServerError,
 			Message: "Failed to encode response",
