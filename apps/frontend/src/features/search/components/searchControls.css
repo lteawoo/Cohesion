@@ -1,0 +1,32 @@
+.search-conditions,
+.search-conditions label {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.search-conditions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.search-conditions > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.search-conditions footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.search-conditions footer > :first-child { margin-inline-end: auto; }
+.search-conditions [role="alert"] { color: var(--ant-color-error); }
+.search-conditions input { min-width: 0; }
+@media (max-width: 420px) {
+  .search-conditions > div:has(input[type="date"]) { grid-template-columns: minmax(0, 1fr); }
+}

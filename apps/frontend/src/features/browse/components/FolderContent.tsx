@@ -1,4 +1,5 @@
 import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
+import SearchControls from '@/features/search/components/SearchControls';
 import { useAuth } from '@/features/auth/useAuth';
 import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
@@ -50,7 +51,7 @@ const TOUCH_PAN_THRESHOLD_PX = 8;
 const DESKTOP_TOUCH_DOUBLE_TAP_WINDOW_MS = 320;
 const DESKTOP_TOUCH_DOUBLE_CLICK_GUARD_MS = 480;
 const DESKTOP_TOUCH_EVENT_WINDOW_MS = 700;
-type BrowseLocationState = { fromSearchQuery?: string };
+type BrowseLocationState = { fromSearchQuery?: string; fromSearchParams?: string; searchPosition?: unknown };
 const EMPTY_SELECTION = new Set<string>();
 
 const FolderContent: React.FC = () => {
@@ -135,6 +136,7 @@ const FolderContent: React.FC = () => {
     activeErrorMessage,
     activeLoading,
   } = useSearchModeContent({
+    viewport: selectionContainerRef,
     isSearchMode,
     browseContent: content,
     browseErrorMessage: browseError?.message ?? null,
@@ -202,7 +204,7 @@ const FolderContent: React.FC = () => {
   }, [selectedSpace, setPath]);
 
   // 정렬된 콘텐츠 (폴더 우선 + sortConfig)
-  const sortedContent = useSortedContent(sourceContent, sortConfig);
+  const sortedContent = useSortedContent(sourceContent, isSearchMode ? null : sortConfig);
   const spaceId = selectedSpace?.id;
   const progressSource = useCallback((path: string) => {
     if (isSearchMode) return resolveSearchResult(path);
@@ -210,7 +212,7 @@ const FolderContent: React.FC = () => {
   }, [isSearchMode, remoteStorage, resolveSearchResult, spaceId]);
   const progressFor = useExplorerProgress(sortedContent, progressSource, itemsRef, viewMode);
   const previewScope = isSearchMode
-    ? JSON.stringify(['search', searchSource.query])
+    ? JSON.stringify(['search', searchSource.query, location.search])
     : selectedSpace && !browseError ? JSON.stringify([selectedSpace.id, selectedPath]) : null;
   const { file: previewRecord, previous: previousPreviewFile, next: nextPreviewFile, open: openPreview, close: closePreview } =
     useExplorerPreview(previewScope, sortedContent, selectionContainerRef);
@@ -316,8 +318,9 @@ const FolderContent: React.FC = () => {
   }, [selectedPath, selectedSpace, handleClearSelection, isSearchMode, canWriteFiles, closeModal]);
 
   const handleNavigateSearch = useCallback((query: string) => {
-    navigate(`/search?q=${encodeURIComponent(query)}`);
-  }, [navigate]);
+    const params = locationState?.fromSearchParams ?? new URLSearchParams({ q: query }).toString();
+    navigate(`/search?${params}`, { state: { searchPosition: locationState?.searchPosition } });
+  }, [navigate, locationState]);
 
   const {
     canGoBack,
@@ -508,7 +511,7 @@ const FolderContent: React.FC = () => {
   const shouldShowEmpty = !activeLoading && !activeErrorMessage && !hasContent;
   const shouldShowLoadingOverlay = !isSearchMode && isLoading && hasContent;
   const showSearchSummary = isSearchMode && searchSource.hasEnoughQuery && hasContent;
-  const showSearchLoadMore = showSearchSummary && searchSource.hasMore && searchSource.canLoadMore;
+  const showSearchLoadMore = showSearchSummary && (searchSource.hasMore || searchSource.isSearching || activeErrorMessage);
 
   const handleRetryContentLoad = useCallback(() => {
     if (isSearchMode || !selectedSpace) {
@@ -1090,6 +1093,7 @@ const FolderContent: React.FC = () => {
         ) : (
           <div style={{ height: isMobileLayout ? topRowSlotHeight : topRowHeight }}>
               <FolderContentToolbar
+                searchControls={isSearchMode ? <SearchControls /> : undefined}
                 location={{ ...toolbarLocation, readOnlyLabel: externalLabel }}
                 viewMode={viewMode}
                 sortConfig={sortConfig}
@@ -1139,9 +1143,7 @@ const FolderContent: React.FC = () => {
           ) : shouldShowFullError ? (
             <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Empty description={activeErrorMessage ?? (isSearchMode ? t('folderContent.loadSearchFailed') : t('folderContent.loadFolderFailed'))}>
-                {!isSearchMode && (
-                  <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retry')}</Button>
-                )}
+                <Button size="small" onClick={isSearchMode ? searchSource.loadMore : handleRetryContentLoad}>{t('folderContent.retry')}</Button>
               </Empty>
             </div>
           ) : shouldShowEmpty ? (
@@ -1156,17 +1158,15 @@ const FolderContent: React.FC = () => {
             </div>
           ) : (
             <div style={{ position: 'relative', minHeight: '100%' }}>
-              {shouldShowInlineError && (
+              {shouldShowInlineError && !isSearchMode && (
                 <div style={{ marginBottom: 12 }}>
                   <Alert
                     type="warning"
                     showIcon
-                    title={isSearchMode ? t('folderContent.partialSearchFailed') : t('folderContent.latestFolderLoadFailed')}
+                    title={t('folderContent.latestFolderLoadFailed')}
                     description={activeErrorMessage ?? undefined}
                     action={
-                      !isSearchMode
-                        ? <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retryShort')}</Button>
-                        : undefined
+                      <Button size="small" onClick={handleRetryContentLoad}>{t('folderContent.retryShort')}</Button>
                     }
                   />
                 </div>
@@ -1187,11 +1187,6 @@ const FolderContent: React.FC = () => {
                       count: searchSource.resultCount,
                     })}
                   </span>
-                  {showSearchLoadMore && (
-                    <Button size="small" onClick={searchSource.loadMore}>
-                      {t('folderContent.searchLoadMore')}
-                    </Button>
-                  )}
                 </div>
               )}
               {viewMode === 'table' ? (
@@ -1256,6 +1251,14 @@ const FolderContent: React.FC = () => {
                   resolveThumbnail={isSearchMode ? resolveSearchResult : undefined}
                   spaceId={isSearchMode || remoteStorage ? undefined : selectedSpace?.id}
                 />
+              )}
+              {showSearchLoadMore && (
+                <div data-selection-exclude="true" style={{ padding: 16, textAlign: 'center' }}>
+                  <Button loading={searchSource.isSearching} onClick={searchSource.loadMore}>
+                    {t(activeErrorMessage ? 'folderContent.retry' : 'folderContent.searchLoadMore')}
+                  </Button>
+                  {activeErrorMessage && <p role="alert">{t('folderContent.partialSearchFailed')} {activeErrorMessage}</p>}
+                </div>
               )}
               {shouldShowLoadingOverlay && (
                 <div

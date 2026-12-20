@@ -22,6 +22,7 @@ interface FolderToolbarLocationProps {
 }
 
 interface FolderContentToolbarProps {
+  searchControls?: React.ReactNode;
   location: FolderToolbarLocationProps;
   viewMode: ViewMode;
   sortConfig: SortConfig;
@@ -49,6 +50,7 @@ export function FolderToolbarLocation({ name, parentPath, readOnlyLabel }: Folde
 }
 
 const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
+  searchControls,
   location,
   viewMode,
   sortConfig,
@@ -94,7 +96,7 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
       </Space.Compact>
       <FolderToolbarLocation {...location} />
       <div className="folder-toolbar-controls">
-        <FileSortSelect value={sortConfig} onChange={onSortChange} />
+        {searchControls ?? <FileSortSelect value={sortConfig} onChange={onSortChange} />}
         <ExplorerViewSwitch viewMode={viewMode} onChange={onViewModeChange} />
         {moreItems.length > 0 && (
           <Dropdown menu={moreMenu} trigger={['click']} placement="bottomRight" autoFocus>
