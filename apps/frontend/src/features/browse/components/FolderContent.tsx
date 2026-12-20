@@ -325,6 +325,9 @@ const FolderContent: React.FC = () => {
     goBack: handleGoBack,
     goForward: handleGoForward,
   } = useBrowseHistoryNavigation({
+    viewportRef: selectionContainerRef,
+    itemsRef,
+    isLoading,
     isSearchMode,
     selectedPath,
     selectedSpaceId: selectedSpace?.id,
