@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSearchPageBoundaries(t *testing.T) {
@@ -27,6 +28,16 @@ func TestSearchPageBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, dir, "target.PDF"), []byte("abc"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"edge-a.txt", "edge-b.txt"} {
+		file := filepath.Join(root, name)
+		if err := os.WriteFile(file, []byte("abc"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Unix(1700000000, 999900000)
+		if err := os.Chtimes(file, at, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -91,6 +102,11 @@ func TestSearchPageBoundaries(t *testing.T) {
 		t.Fatal(rows)
 	}
 	_, cursor := get("q=needle&limit=1", 200)
+	_, last := get("q=edge&sort=modTime&limit=1", 200)
+	edge, _ := get("q=edge&sort=modTime&limit=1&after="+last, 200)
+	if len(edge) != 1 || edge[0].Name != "edge-b.txt" {
+		t.Fatalf("time boundary: %v", edge)
+	}
 	get("q=target&after="+cursor, 400)
 	get("q=needle&after=invalid", 400)
 	get("q=target&folder=work", 400)
