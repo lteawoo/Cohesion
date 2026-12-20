@@ -1,8 +1,10 @@
 package browse
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -218,13 +220,16 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 		return nil, fmt.Errorf("fail to read directory: %w", err)
 	}
 
-	return listEntries(isOnlyDir, entries, os.DirEntry.Info, func(name string) string {
+	return listEntries(context.Background(), isOnlyDir, entries, os.DirEntry.Info, func(name string) string {
 		return filepath.Join(cleanPath, name)
-	}), nil
+	})
 }
 
 // ListSpaceDirectory returns slash-separated paths relative to the space root.
-func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([]FileInfo, error) {
+func (s *Service) ListSpaceDirectory(ctx context.Context, root, path string, directoriesOnly bool) ([]FileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	dir, err := fsops.OpenDir(root, path, false)
 	if err != nil {
 		return nil, err
@@ -235,9 +240,19 @@ func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([
 		return nil, err
 	}
 	defer file.Close()
-	entries, err := file.ReadDir(-1)
-	if err != nil {
-		return nil, err
+	var entries []os.DirEntry
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, err := file.ReadDir(1024)
+		entries = append(entries, batch...)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	relative, err := filepath.Rel(root, path)
 	if err != nil {
@@ -248,12 +263,12 @@ func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([
 		prefix = filepath.ToSlash(relative) + "/"
 	}
 	// ReadDir names are single components. Only the parent needs normalization.
-	return listEntries(directoriesOnly, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+	return listEntries(ctx, directoriesOnly, entries, func(entry os.DirEntry) (os.FileInfo, error) {
 		return dir.Lstat(entry.Name())
-	}, func(name string) string { return prefix + name }), nil
+	}, func(name string) string { return prefix + name })
 }
 
-func listEntries(isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error), entryPath func(string) string) []FileInfo {
+func listEntries(ctx context.Context, isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error), entryPath func(string) string) ([]FileInfo, error) {
 	capacity := len(entries)
 	if isOnlyDir {
 		capacity = min(capacity, 128)
@@ -261,6 +276,9 @@ func listEntries(isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (
 	files := make([]FileInfo, 0, capacity)
 
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		// 숨김 파일/폴더는 제외
 		if strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -287,8 +305,11 @@ func listEntries(isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (
 		})
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sort.Sort(byDirectoryAndName(files))
-	return files
+	return files, nil
 }
 
 type byDirectoryAndName []FileInfo

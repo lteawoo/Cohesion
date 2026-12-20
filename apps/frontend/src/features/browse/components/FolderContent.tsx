@@ -346,11 +346,13 @@ const FolderContent: React.FC = () => {
     if (!selectedSpace || isSearchMode) {
       return;
     }
-    await fetchSpaceContents(selectedSpace.id, selectedPath);
+    await fetchSpaceContents(selectedSpace.id, selectedPath, 'changed');
   }, [fetchSpaceContents, isSearchMode, selectedPath, selectedSpace]);
 
   const libraryActivity = useLibraryActivity(isSearchMode ? undefined : selectedSpace?.id, async () => {
     if (!selectedSpace) return;
+    // A pending navigation may have started before this revision was recorded.
+    if (useBrowseStore.getState().isLoading) return false;
     await fetchSpaceContents(selectedSpace.id, selectedPath, true);
     const listing = useBrowseStore.getState();
     if (listing.error || listing.isLoading) return false;

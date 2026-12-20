@@ -223,7 +223,7 @@ const TrashExplorer: React.FC = () => {
     if (!selectedSpace) {
       return;
     }
-    await fetchSpaceContents(selectedSpace.id, selectedPath);
+    await fetchSpaceContents(selectedSpace.id, selectedPath, 'changed');
   }, [fetchSpaceContents, selectedPath, selectedSpace]);
 
   const requestTrashRestore = useCallback(async (

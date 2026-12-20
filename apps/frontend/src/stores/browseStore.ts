@@ -35,14 +35,33 @@ interface BrowseStore {
   setPath: (path: string, space?: Space) => void;
   reconcileSelectedSpace: (spaces: Space[]) => void;
   fetchSystemContents: (path: string) => Promise<void>;
-  fetchSpaceContents: (spaceId: number, relativePath: string, background?: boolean) => Promise<void>;
+  fetchSpaceContents: (spaceId: number, relativePath: string, mode?: boolean | 'changed') => Promise<void>;
   invalidateTree: (targets?: TreeInvalidationTarget[]) => void;
   requestOpenTrash: (spaceId: number) => void;
   clearTrashOpenRequest: () => void;
   clearContent: () => void;
 }
 
-let latestDirectoryRequest = 0;
+let activeListing: { url: string; background: boolean; controller: AbortController; result: Promise<void> } | undefined;
+
+function cancelListing() {
+  activeListing?.controller.abort();
+  activeListing = undefined;
+}
+
+function requestListing(url: string, mode: boolean | 'changed', load: (signal: AbortSignal) => Promise<void>) {
+  const background = mode === true;
+  if (activeListing?.url === url && mode !== 'changed' && (background || !activeListing.background)) {
+    return activeListing.result;
+  }
+  cancelListing();
+  const controller = new AbortController();
+  const result = load(controller.signal).finally(() => {
+    if (activeListing?.controller === controller) activeListing = undefined;
+  });
+  activeListing = { url, background, controller, result };
+  return result;
+}
 
 export const useBrowseStore = create<BrowseStore>((set, get) => ({
   selectedPath: '',
@@ -59,7 +78,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
       const nextSpace = space !== undefined ? space : state.selectedSpace;
       const nextPath = nextSpace ? normalizeRelativePath(path) : path;
       if (nextSpace?.id === state.selectedSpace?.id && nextPath === state.selectedPath) return {};
-      latestDirectoryRequest++;
+      cancelListing();
       return {
         content: [],
         error: null,
@@ -78,7 +97,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
 
       const nextSelectedSpace = spaces.find((space) => space.id === state.selectedSpace?.id);
       if (!nextSelectedSpace) {
-        latestDirectoryRequest++;
+        cancelListing();
         return {
           isLoading: false,
           content: [],
@@ -101,67 +120,71 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
   // Space 등록 모달 전용 — 시스템 디렉터리 탐색에서만 사용
   fetchSystemContents: async (path: string) => {
     if (get().selectedSpace) return;
-    const request = ++latestDirectoryRequest;
-    set({ isLoading: true, error: null });
-    try {
-      const url = `/api/browse?path=${encodeURIComponent(path)}`;
-      const response = await apiFetch(url);
-      if (!response.ok) {
-        throw await toApiError(response, i18n.t('storeErrors.loadDirectoryFailed'));
+    const url = `/api/browse?path=${encodeURIComponent(path)}`;
+    return requestListing(url, false, async signal => {
+      set({ isLoading: true, error: null });
+      try {
+        const response = await apiFetch(url, { signal });
+        if (signal.aborted) return;
+        if (!response.ok) {
+          throw await toApiError(response, i18n.t('storeErrors.loadDirectoryFailed'));
+        }
+        const data: FileNode[] = await response.json();
+        if (signal.aborted) return;
+        set({ content: data, isLoading: false });
+      } catch (e) {
+        if (signal.aborted) return;
+        set({
+          error: normalizeBrowseError(e, {
+            fallbackMessage: i18n.t('storeErrors.loadDirectoryFailed'),
+            t: (key) => i18n.t(key),
+          }),
+          isLoading: false,
+        });
       }
-      const data: FileNode[] = await response.json();
-      if (request !== latestDirectoryRequest) return;
-      set({ content: data, isLoading: false });
-    } catch (e) {
-      if (request !== latestDirectoryRequest) return;
-      set({
-        error: normalizeBrowseError(e, {
-          fallbackMessage: i18n.t('storeErrors.loadDirectoryFailed'),
-          t: (key) => i18n.t(key),
-        }),
-        isLoading: false,
-      });
-    }
+    });
   },
 
-  fetchSpaceContents: async (spaceId: number, relativePath: string, background = false) => {
+  fetchSpaceContents: async (spaceId: number, relativePath: string, mode = false) => {
     const current = get();
     if (current.selectedSpace?.id !== spaceId || current.selectedPath !== normalizeRelativePath(relativePath)) return;
-    const request = ++latestDirectoryRequest;
-    if (!background) set({ isLoading: true, error: null });
-    try {
-      const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(relativePath)}`;
-      const response = await apiFetch(url);
-      if (!response.ok) {
-        throw await toApiError(response, i18n.t('storeErrors.loadSpaceDirectoryFailed'));
-      }
-      const data: FileNode[] = await response.json();
+    const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(current.selectedPath)}`;
+    return requestListing(url, mode, async signal => {
+      if (mode !== true) set({ isLoading: true, error: null });
+      try {
+        const response = await apiFetch(url, { signal });
+        if (signal.aborted) return;
+        if (!response.ok) {
+          throw await toApiError(response, i18n.t('storeErrors.loadSpaceDirectoryFailed'));
+        }
+        const data: FileNode[] = await response.json();
 
-      if (request !== latestDirectoryRequest) return;
-      const spaces = useSpaceStore.getState().spaces;
-      if (!spaces.some((space) => space.id === spaceId)) {
-        get().reconcileSelectedSpace(spaces);
-        return;
-      }
+        if (signal.aborted) return;
+        const spaces = useSpaceStore.getState().spaces;
+        if (!spaces.some((space) => space.id === spaceId)) {
+          get().reconcileSelectedSpace(spaces);
+          return;
+        }
 
-      set({
-        error: null,
-        content: data,
-        isLoading: false,
-      });
-    } catch (e) {
-      if (request !== latestDirectoryRequest) return;
-      const remote = Boolean(current.selectedSpace?.source_kind);
-      const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
-      set({
-        ...(clearListing ? { content: [] } : {}),
-        error: remote ? new Error(i18n.t(storageErrorKey(e, current.selectedSpace?.source_kind))) : normalizeBrowseError(e, {
-          fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
-          t: (key) => i18n.t(key),
-        }),
-        isLoading: false,
-      });
-    }
+        set({
+          error: null,
+          content: data,
+          isLoading: false,
+        });
+      } catch (e) {
+        if (signal.aborted) return;
+        const remote = Boolean(current.selectedSpace?.source_kind);
+        const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
+        set({
+          ...(clearListing ? { content: [] } : {}),
+          error: remote ? new Error(i18n.t(storageErrorKey(e, current.selectedSpace?.source_kind))) : normalizeBrowseError(e, {
+            fallbackMessage: i18n.t('storeErrors.loadSpaceDirectoryFailed'),
+            t: (key) => i18n.t(key),
+          }),
+          isLoading: false,
+        });
+      }
+    });
   },
 
   invalidateTree: (targets?: TreeInvalidationTarget[]) => {
@@ -196,7 +219,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
   },
 
   clearContent: () => {
-    latestDirectoryRequest++;
+    cancelListing();
     set({ isLoading: false, error: null, content: [], selectedPath: '', selectedSpace: undefined, trashOpenRequest: null, treeInvalidationTargets: [] });
   },
 }));

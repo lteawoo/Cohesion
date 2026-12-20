@@ -1,6 +1,7 @@
 package browse
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,11 +23,11 @@ func TestSpaceListingPathsAndDirectoryOrder(t *testing.T) {
 		}
 	}
 	svc := NewServiceAt(root)
-	top, err := svc.ListSpaceDirectory(root, root, false)
+	top, err := svc.ListSpaceDirectory(t.Context(), root, root, false)
 	if err != nil || len(top) != 1 || top[0].Path != "한글 & a" {
 		t.Fatalf("root: %+v, %v", top, err)
 	}
-	space, err := svc.ListSpaceDirectory(root, parent, false)
+	space, err := svc.ListSpaceDirectory(t.Context(), root, parent, false)
 	if err != nil || len(space) != 4 {
 		t.Fatalf("space: %+v, %v", space, err)
 	}
@@ -57,14 +58,40 @@ func TestDirectoriesOnlySkipsFileMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := listEntries(true, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+	files, err := listEntries(t.Context(), true, entries, func(entry os.DirEntry) (os.FileInfo, error) {
 		if !entry.IsDir() {
 			t.Fatalf("unexpected stat for %s", entry.Name())
 		}
 		return entry.Info()
 	}, func(name string) string { return name })
-	if len(files) != 1 || files[0].Name != "target" {
+	if err != nil || len(files) != 1 || files[0].Name != "target" {
 		t.Fatalf("unexpected result: %v", files)
+	}
+}
+
+func TestCanceledListingStopsMetadataReads(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "entry"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entries := make([]os.DirEntry, 100000)
+	for i := range entries {
+		entries[i] = dir[0]
+	}
+	reads := 0
+	files, err := listEntries(ctx, false, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+		reads++
+		cancel()
+		return entry.Info()
+	}, func(name string) string { return name })
+	if err != context.Canceled || files != nil || reads != 1 {
+		t.Fatalf("err=%v, partial rows=%d, reads=%d", err, len(files), reads)
 	}
 }
 
