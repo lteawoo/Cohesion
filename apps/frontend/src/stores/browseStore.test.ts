@@ -54,6 +54,35 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     expect(useBrowseStore.getState().content).toEqual(sampleContent);
   });
 
+  it('shares an active listing and skips parsing after navigation', async () => {
+    const state = useBrowseStore.getState();
+    let finish!: (value: Response) => void;
+    vi.mocked(apiFetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const first = state.fetchSpaceContents(1, 'docs');
+    const duplicate = state.fetchSpaceContents(1, '/docs/');
+    const background = state.fetchSpaceContents(1, 'docs', true);
+    const response = jsonResponse(sampleContent);
+    const parse = vi.spyOn(response, 'json');
+    state.setPath('other');
+    finish(response);
+    await Promise.all([first, duplicate, background]);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(apiFetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes direct navigation and refresh after a write', async () => {
+    const state = useBrowseStore.getState();
+    vi.mocked(apiFetch).mockImplementation(async () => jsonResponse(sampleContent));
+    const background = state.fetchSpaceContents(1, 'docs', true);
+    const direct = state.fetchSpaceContents(1, 'docs');
+    const changed = state.fetchSpaceContents(1, 'docs', 'changed');
+    await Promise.all([background, direct, changed]);
+    expect(vi.mocked(apiFetch).mock.calls.map((call: Parameters<typeof apiFetch>) => call[1]?.signal?.aborted)).toEqual([true, true, false]);
+    expect(useBrowseStore.getState().content).toEqual(sampleContent);
+    expect(useBrowseStore.getState().isLoading).toBe(false);
+  });
+
   it('discards an outstanding folder listing after navigating to another space', async () => {
     let finish!: (response: Response) => void;
     vi.mocked(apiFetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

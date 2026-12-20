@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,7 +20,7 @@ import (
 
 type failedBrowseService struct{ cause error }
 
-func (s failedBrowseService) ListSpaceDirectory(_ string, path string, _ bool) ([]browse.FileInfo, error) {
+func (s failedBrowseService) ListSpaceDirectory(_ context.Context, _ string, path string, _ bool) ([]browse.FileInfo, error) {
 	return nil, fmt.Errorf("fail to read directory: %w", &os.PathError{Op: "open", Path: path, Err: s.cause})
 }
 

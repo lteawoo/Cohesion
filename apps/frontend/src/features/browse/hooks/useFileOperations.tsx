@@ -86,7 +86,7 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
   const dismissTransferFromStore = useTransferCenterStore((state) => state.dismissTransfer);
   const refreshContents = useCallback(async () => {
     if (!selectedSpace) return;
-    await fetchSpaceContents(selectedSpace.id, normalizeRelativePath(selectedPath));
+    await fetchSpaceContents(selectedSpace.id, normalizeRelativePath(selectedPath), 'changed');
   }, [selectedPath, selectedSpace, fetchSpaceContents]);
 
   const promptConflictPolicy = useCallback((fileName: string): Promise<UploadConflictPolicy | null> => {
