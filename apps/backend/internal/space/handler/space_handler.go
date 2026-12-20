@@ -688,18 +688,6 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 		}
 	}
 
-	for i := range files {
-		relative, relErr := filepath.Rel(spaceData.SpacePath, files[i].Path)
-		if relErr != nil {
-			return &web.Error{
-				Code:    http.StatusInternalServerError,
-				Message: "Failed to normalize browse path",
-				Err:     relErr,
-			}
-		}
-		files[i].Path = filepath.ToSlash(relative)
-	}
-
 	return writeBrowseList(w, r, files)
 }
 

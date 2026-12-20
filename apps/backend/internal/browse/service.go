@@ -10,8 +10,9 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"taeu.kr/cohesion/internal/platform/fsops"
 	"time"
+
+	"taeu.kr/cohesion/internal/platform/fsops"
 
 	"github.com/rs/zerolog/log"
 	"github.com/shirou/gopsutil/v4/disk"
@@ -217,9 +218,12 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 		return nil, fmt.Errorf("fail to read directory: %w", err)
 	}
 
-	return listEntries(isOnlyDir, cleanPath, entries, os.DirEntry.Info), nil
+	return listEntries(isOnlyDir, entries, os.DirEntry.Info, func(name string) string {
+		return filepath.Join(cleanPath, name)
+	}), nil
 }
 
+// ListSpaceDirectory returns slash-separated paths relative to the space root.
 func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([]FileInfo, error) {
 	dir, err := fsops.OpenDir(root, path, false)
 	if err != nil {
@@ -235,10 +239,21 @@ func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([
 	if err != nil {
 		return nil, err
 	}
-	return listEntries(directoriesOnly, path, entries, func(entry os.DirEntry) (os.FileInfo, error) { return dir.Lstat(entry.Name()) }), nil
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return nil, err
+	}
+	prefix := ""
+	if relative != "." {
+		prefix = filepath.ToSlash(relative) + "/"
+	}
+	// ReadDir names are single components. Only the parent needs normalization.
+	return listEntries(directoriesOnly, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+		return dir.Lstat(entry.Name())
+	}, func(name string) string { return prefix + name }), nil
 }
 
-func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error)) []FileInfo {
+func listEntries(isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error), entryPath func(string) string) []FileInfo {
 	capacity := len(entries)
 	if isOnlyDir {
 		capacity = min(capacity, 128)
@@ -265,26 +280,24 @@ func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat f
 
 		files = append(files, FileInfo{
 			Name:    entry.Name(),
-			Path:    filepath.Join(cleanPath, entry.Name()),
+			Path:    entryPath(entry.Name()),
 			IsDir:   entry.IsDir(),
 			Size:    size,
 			ModTime: modTime,
 		})
 	}
 
-	// 정렬
-	sort.Slice(files, func(i, j int) bool {
-		if files[i].Name == ".." {
-			return true
-		}
-		if files[j].Name == ".." {
-			return false
-		}
-		if files[i].IsDir && !files[j].IsDir {
-			return files[i].IsDir
-		}
-		return files[i].Name < files[j].Name
-	})
-
+	sort.Sort(byDirectoryAndName(files))
 	return files
+}
+
+type byDirectoryAndName []FileInfo
+
+func (files byDirectoryAndName) Len() int      { return len(files) }
+func (files byDirectoryAndName) Swap(i, j int) { files[i], files[j] = files[j], files[i] }
+func (files byDirectoryAndName) Less(i, j int) bool {
+	if files[i].IsDir != files[j].IsDir {
+		return files[i].IsDir
+	}
+	return files[i].Name < files[j].Name
 }
