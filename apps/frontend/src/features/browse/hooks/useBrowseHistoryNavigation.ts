@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+
+interface Visit {
+  path: string;
+}
 
 interface NavigationState {
-  entries: string[];
+  pendingIndex?: number;
+  spaceId?: number;
+  entries: Visit[];
   index: number;
 }
 
 interface UseBrowseHistoryNavigationParams {
+  viewportRef: RefObject<HTMLDivElement | null>;
+  itemsRef: RefObject<Map<string, HTMLElement>>;
+  isLoading: boolean;
   isSearchMode: boolean;
   selectedPath: string;
   selectedSpaceId?: number;
@@ -22,6 +31,9 @@ interface UseBrowseHistoryNavigationResult {
 }
 
 export function useBrowseHistoryNavigation({
+  viewportRef,
+  itemsRef,
+  isLoading,
   isSearchMode,
   selectedPath,
   selectedSpaceId,
@@ -30,80 +42,49 @@ export function useBrowseHistoryNavigation({
   onNavigateSearch,
 }: UseBrowseHistoryNavigationParams): UseBrowseHistoryNavigationResult {
   const [navigationState, setNavigationState] = useState<NavigationState>({ entries: [], index: -1 });
-  const historySpaceIdRef = useRef<number | undefined>(undefined);
-  const isHistoryTraversalRef = useRef(false);
+  const positions = useRef(new WeakMap<Visit, number>());
+  const spaceId = isSearchMode ? undefined : selectedSpaceId;
 
-  useEffect(() => {
-    let frame: number | null = null;
-    const scheduleNavigationUpdate = (updater: SetStateAction<NavigationState>) => {
-      frame = window.requestAnimationFrame(() => {
-        setNavigationState(updater);
-      });
-    };
-
-    if (isSearchMode) {
-      scheduleNavigationUpdate({ entries: [], index: -1 });
-      historySpaceIdRef.current = undefined;
-      return () => {
-        if (frame !== null) {
-          window.cancelAnimationFrame(frame);
-        }
-      };
+  const visit = navigationState.entries[navigationState.index];
+  const nextVisit = navigationState.entries[navigationState.index + 1];
+  if (navigationState.spaceId !== spaceId) {
+    setNavigationState(spaceId === undefined
+      ? { entries: [], index: -1 }
+      : { spaceId, entries: [{ path: selectedPath }], index: 0 });
+  } else if (visit && visit.path !== selectedPath) {
+    const { entries, index, pendingIndex } = navigationState;
+    if (pendingIndex !== undefined && entries[pendingIndex].path === selectedPath) {
+      setNavigationState({ spaceId, entries, index: pendingIndex });
+    } else {
+      setNavigationState({ spaceId, entries: [...entries.slice(0, index + 1), { path: selectedPath }], index: index + 1 });
     }
+  }
 
-    if (selectedSpaceId === undefined) {
-      scheduleNavigationUpdate({ entries: [], index: -1 });
-      historySpaceIdRef.current = undefined;
-      return () => {
-        if (frame !== null) {
-          window.cancelAnimationFrame(frame);
-        }
-      };
-    }
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || isLoading || !visit || visit.path !== selectedPath || navigationState.spaceId !== spaceId) return;
 
-    if (historySpaceIdRef.current !== selectedSpaceId) {
-      historySpaceIdRef.current = selectedSpaceId;
-      scheduleNavigationUpdate({ entries: [selectedPath], index: 0 });
-      isHistoryTraversalRef.current = false;
-      return () => {
-        if (frame !== null) {
-          window.cancelAnimationFrame(frame);
-        }
-      };
-    }
-
-    if (isHistoryTraversalRef.current) {
-      isHistoryTraversalRef.current = false;
-      return () => {
-        if (frame !== null) {
-          window.cancelAnimationFrame(frame);
-        }
-      };
-    }
-
-    scheduleNavigationUpdate((prev) => {
-      if (prev.index >= 0 && prev.entries[prev.index] === selectedPath) {
-        return prev;
+    viewport.scrollTop = positions.current.get(visit) ?? 0;
+    const opener = nextVisit && itemsRef.current.get(nextVisit.path);
+    if (opener) {
+      const bounds = viewport.getBoundingClientRect();
+      const row = opener.getBoundingClientRect();
+      if (row.bottom <= bounds.top || row.top >= bounds.bottom) {
+        viewport.scrollTop += row.top - bounds.top;
       }
-      const entries = prev.index >= 0
-        ? [...prev.entries.slice(0, prev.index + 1), selectedPath]
-        : [selectedPath];
-      return { entries, index: entries.length - 1 };
-    });
-
-    return () => {
-      if (frame !== null) {
-        window.cancelAnimationFrame(frame);
-      }
+    }
+    const remember = () => {
+      if (!viewport.hidden) positions.current.set(visit, viewport.scrollTop);
     };
-  }, [isSearchMode, selectedPath, selectedSpaceId]);
+    viewport.addEventListener('scroll', remember);
+    return () => viewport.removeEventListener('scroll', remember);
+  }, [isLoading, itemsRef, navigationState.spaceId, nextVisit, selectedPath, spaceId, viewportRef, visit]);
 
   const goBack = useCallback(() => {
     if (navigationState.index > 0) {
       const nextIndex = navigationState.index - 1;
-      const targetPath = navigationState.entries[nextIndex];
-      isHistoryTraversalRef.current = true;
-      setNavigationState((prev) => ({ ...prev, index: nextIndex }));
+      const targetPath = navigationState.entries[nextIndex].path;
+      setNavigationState((prev) => ({ ...prev, pendingIndex: nextIndex }));
       onNavigate(targetPath);
       return;
     }
@@ -120,9 +101,8 @@ export function useBrowseHistoryNavigation({
       return;
     }
     const nextIndex = navigationState.index + 1;
-    const targetPath = navigationState.entries[nextIndex];
-    isHistoryTraversalRef.current = true;
-    setNavigationState((prev) => ({ ...prev, index: nextIndex }));
+    const targetPath = navigationState.entries[nextIndex].path;
+    setNavigationState((prev) => ({ ...prev, pendingIndex: nextIndex }));
     onNavigate(targetPath);
   }, [navigationState, onNavigate]);
 

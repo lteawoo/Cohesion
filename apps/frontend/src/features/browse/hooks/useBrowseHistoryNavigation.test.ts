@@ -1,4 +1,4 @@
-import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useBrowseHistoryNavigation } from './useBrowseHistoryNavigation';
 
@@ -10,12 +10,15 @@ it('restores each visit after loading and discards forward visits and other spac
     viewportRef: { current: viewport }, itemsRef: { current: new Map<string, HTMLElement>() },
   };
   const { result, rerender } = renderHook(useBrowseHistoryNavigation, { initialProps: params });
-  const scroll = (top: number) => fireEvent.scroll(viewport, { target: { scrollTop: top } });
+  const scroll = (top: number) => {
+    viewport.scrollTop = top;
+    viewport.dispatchEvent(new Event('scroll'));
+  };
   await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
   scroll(750);
   const child = { ...params, selectedPath: 'child' };
   rerender(child);
-  await waitFor(() => expect(result.current.canGoBack).toBe(true));
+  expect(result.current.canGoBack).toBe(true);
   scroll(90);
   act(() => result.current.goBack());
   expect(params.onNavigate).toHaveBeenCalledWith('');
@@ -29,9 +32,9 @@ it('restores each visit after loading and discards forward visits and other spac
   act(() => result.current.goBack());
   rerender(params);
   rerender({ ...params, selectedPath: 'other' });
-  await waitFor(() => expect(result.current.canGoForward).toBe(false));
+  expect(result.current.canGoForward).toBe(false);
   expect(viewport.scrollTop).toBe(0);
   rerender({ ...params, selectedSpaceId: 2 });
-  await waitFor(() => expect(result.current.canGoBack).toBe(false));
+  expect(result.current.canGoBack).toBe(false);
   expect(viewport.scrollTop).toBe(0);
 });

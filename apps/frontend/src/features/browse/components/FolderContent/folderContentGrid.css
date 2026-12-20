@@ -1,3 +1,16 @@
+.explorer-album-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-content: start;
+  gap: 16px;
+}
+
+@media (min-width: 992px) {
+  .explorer-album-grid {
+    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  }
+}
+
 .explorer-album-card.ant-card {
   border-color: var(--explorer-border, var(--ant-color-border-secondary));
   border-radius: 8px;

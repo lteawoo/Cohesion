@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, Empty, Grid } from 'antd';
+import { Card, Empty } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
 import type { FileProgress } from '../../hooks/useFileProgress';
@@ -73,25 +73,13 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   const id = React.useId();
   const [previews] = React.useState(() => thumbnailRegistry ?? new VisibleThumbnails());
   const resolvedEmptyText = emptyText ?? t('folderContent.folderEmpty');
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.lg;
-  const gridTemplateColumns = isMobile
-    ? 'repeat(2, minmax(0, 1fr))'
-    : 'repeat(auto-fill, minmax(172px, 1fr))';
 
   return (
     <>
       {dataSource.length === 0 && !loading ? (
         <Empty description={resolvedEmptyText} />
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns,
-            justifyContent: 'start',
-            gap: '16px',
-          }}
-        >
+        <div className="explorer-album-grid">
           {dataSource.map((item, index) => {
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
