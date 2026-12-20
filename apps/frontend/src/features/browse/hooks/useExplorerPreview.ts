@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { FileNode } from '../types';
@@ -20,7 +20,9 @@ export function useExplorerPreview(
   scope: string | null,
   sortedContent: FileNode[],
   viewportRef: RefObject<HTMLDivElement | null>,
+  reveal?: (path: string) => void,
 ) {
+  const revealOpener = useEffectEvent((path: string) => reveal?.(path));
   const files = useMemo(() => sortedContent.filter((item) => !item.isDir), [sortedContent]);
   const location = useLocation();
   const navigate = useNavigate();
@@ -55,6 +57,7 @@ export function useExplorerPreview(
     (opener ?? viewport).focus({ preventScroll: true });
     viewport.scrollTop = saved.top;
     viewport.scrollLeft = saved.left;
+    if (!opener) revealOpener(saved.path);
   }, [isOpen, scope, viewportRef, target, location.state, navigate, address]);
 
   const open = useCallback((path: string) => {

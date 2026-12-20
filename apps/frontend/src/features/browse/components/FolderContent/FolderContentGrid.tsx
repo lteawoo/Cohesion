@@ -2,6 +2,7 @@ import React from 'react';
 import { Card, Empty } from 'antd';
 import { FolderFilled } from '@ant-design/icons';
 import type { FileNode } from '../../types';
+import type { WindowPosition } from '../../hooks/useExplorerWindow';
 import type { FileProgress } from '../../hooks/useFileProgress';
 import { FileProgressIndicator } from './FileProgressIndicator';
 import { formatSize } from '../../constants';
@@ -14,6 +15,7 @@ import './folderContentGrid.css';
 
 interface FolderContentGridProps {
   dataSource: FileNode[];
+  position?: WindowPosition;
   progressFor?: (row: FileNode) => FileProgress | undefined;
   loading: boolean;
   selectedItems: Set<string>;
@@ -43,6 +45,7 @@ interface FolderContentGridProps {
 
 const FolderContentGrid: React.FC<FolderContentGridProps> = ({
   dataSource,
+  position,
   progressFor,
   loading,
   selectedItems,
@@ -80,7 +83,9 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
         <Empty description={resolvedEmptyText} />
       ) : (
         <div className="explorer-album-grid">
-          {dataSource.map((item, index) => {
+          {dataSource.map((item, local) => {
+            const pinnedIndex = local === dataSource.length - 1 ? position?.pinned : undefined;
+            const index = pinnedIndex ?? (position?.start ?? 0) + local;
             const isSelected = selectedItems.has(item.path);
             const thumbnail = spaceId ? { spaceId, path: item.path } : resolveThumbnail?.(item.path);
             const progress = progressFor?.(item);
@@ -98,6 +103,8 @@ const FolderContentGrid: React.FC<FolderContentGridProps> = ({
             const card = (
               <Card
                 key={item.path}
+                style={pinnedIndex !== undefined ? { position: 'absolute', left: -10000 } : undefined}
+                aria-description={position ? (index + 1) + ' / ' + position.total : undefined}
                 ref={(el) => {
                   if (el) itemsRef?.current.set(item.path, el);
                   else itemsRef?.current.delete(item.path);

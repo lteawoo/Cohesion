@@ -10,7 +10,10 @@ import { useTranslation } from "react-i18next";
 const MIN_SEARCH_QUERY_LENGTH = 2;
 const SEARCH_PAGE_INITIAL_LIMIT = 80;
 
+type SearchAnchor = { path: string; offset: number };
+
 interface SearchPosition {
+  anchor?: SearchAnchor;
   key: string;
   top: number;
   count: number;
@@ -36,6 +39,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 export interface SearchExplorerSource {
+  restoreAnchor?: RefObject<SearchAnchor | undefined>;
   query: string;
   results: SearchFileResult[];
   errorMessage: string | null;
@@ -67,6 +71,7 @@ export function useSearchExplorerSource(enabled: boolean, viewport?: RefObject<H
   const [request, setRequest] = useState<{ after?: string }>({});
   const [nextCursor, setNextCursor] = useState<string>();
   const restore = useRef<SearchPosition | undefined>(undefined);
+  const restoreAnchor = useRef<SearchAnchor | undefined>(undefined);
   const entryKey = location.key;
   const returnPosition = location.state?.searchPosition as SearchPosition | undefined;
 
@@ -122,13 +127,21 @@ export function useSearchExplorerSource(enabled: boolean, viewport?: RefObject<H
       return () => cancelAnimationFrame(frame);
     }
     viewport.current.scrollTop = saved.top;
+    restoreAnchor.current = saved.anchor;
     restore.current = undefined;
   }, [enabled, errorMessage, isLoading, nextCursor, results, viewport]);
 
   const openResult = useCallback((item: SearchFileResult) => {
     const targetSpace = spaces.find((space) => space.id === item.spaceId);
     if (!targetSpace) return;
+    const root = viewport?.current;
+    const top = root?.getBoundingClientRect().top ?? 0;
+    const first = root && Array.from(root.querySelectorAll<HTMLElement>('[data-explorer-item]'))
+      .find(row => row.getBoundingClientRect().bottom > top);
     const position = {
+      anchor: first?.dataset.explorerItem ? {
+        path: first.dataset.explorerItem, offset: (first.getBoundingClientRect().top - top) / (first.currentCSSZoom || 1),
+      } : undefined,
       key: entryKey,
       top: location.state?.viewer?.origin?.top ?? viewport?.current?.scrollTop ?? 0,
       count: results.length,
@@ -159,6 +172,7 @@ export function useSearchExplorerSource(enabled: boolean, viewport?: RefObject<H
   return {
     query,
     results: visibleResults,
+    restoreAnchor,
     errorMessage,
     isSearching,
     resultCount,
