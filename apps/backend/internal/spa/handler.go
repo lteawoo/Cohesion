@@ -80,7 +80,7 @@ func servePrecompressed(w http.ResponseWriter, r *http.Request, assets fs.FS, na
 	}
 
 	w.Header().Add("Vary", "Accept-Encoding")
-	switch preferredEncoding(r.Header.Values("Accept-Encoding")) {
+	switch web.PreferredEncoding(r.Header.Values("Accept-Encoding"), true) {
 	case "identity":
 		return false
 	case "":
@@ -93,38 +93,6 @@ func servePrecompressed(w http.ResponseWriter, r *http.Request, assets fs.FS, na
 	w.Header().Set("Content-Length", strconv.FormatInt(compressed.Size(), 10))
 	http.ServeFileFS(w, r, assets, name+".gz")
 	return true
-}
-
-func preferredEncoding(headers []string) string {
-	weights := map[string]float64{}
-	for _, header := range headers {
-		for _, entry := range strings.Split(header, ",") {
-			coding, params, _ := strings.Cut(entry, ";")
-			quality := 1.0
-			if params != "" {
-				key, value, _ := strings.Cut(params, "=")
-				parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-				if err != nil || !strings.EqualFold(strings.TrimSpace(key), "q") || !(parsed >= 0 && parsed <= 1) {
-					continue
-				}
-				quality = parsed
-			}
-			weights[strings.ToLower(strings.TrimSpace(coding))] = quality
-		}
-	}
-	gzipQuality, ok := weights["gzip"]
-	if !ok {
-		gzipQuality = weights["*"]
-	}
-	identityQuality, explicitIdentity := weights["identity"]
-	if gzipQuality > 0 && gzipQuality >= identityQuality {
-		return "gzip"
-	}
-	wildcardQuality, explicitWildcard := weights["*"]
-	if identityQuality > 0 || (!explicitIdentity && (!explicitWildcard || wildcardQuality > 0)) {
-		return "identity"
-	}
-	return ""
 }
 
 func NotFound(_ http.ResponseWriter, _ *http.Request) *web.Error {
