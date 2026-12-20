@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Empty, Space as AntSpace, Table, Typography } from 'antd';
+import { App, Button, Empty, Grid, Space as AntSpace, Table, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { DeleteOutlined, FolderFilled, RollbackOutlined } from '@ant-design/icons';
 import { apiFetch } from '@/api/client';
@@ -101,7 +101,28 @@ function buildGroupedIds(targetItems: GlobalTrashItem[]): Map<number, number[]> 
   return grouped;
 }
 
+function TrashIdentity({ item }: { item: GlobalTrashItem }) {
+  return (
+    <div style={{ overflowWrap: 'anywhere' }}>
+      <strong><bdi>{item.itemName}</bdi></strong>
+      <div><bdi>{item.spaceName}</bdi> / <bdi>{item.originalPath}</bdi></div>
+    </div>
+  );
+}
+
+function confirmTargets(prompt: string, items: GlobalTrashItem[]) {
+  return (
+    <>
+      {prompt}
+      <ul style={{ maxHeight: '40vh', overflowY: 'auto', paddingInlineStart: 16 }}>
+        {items.map(item => <li key={item.rowKey}><TrashIdentity item={item} /></li>)}
+      </ul>
+    </>
+  );
+}
+
 const TrashExplorer: React.FC = () => {
+  const compact = !Grid.useBreakpoint().lg;
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
 
@@ -259,7 +280,7 @@ const TrashExplorer: React.FC = () => {
 
     confirmDialog.current = modal.confirm({
       title: t('folderContent.restoreConfirmTitle'),
-      content: t('folderContent.restoreConfirmContent', { count: selectedItems.length }),
+      content: confirmTargets(t('folderContent.restoreConfirmContent', { count: selectedItems.length }), selectedItems),
       okText: t('folderContent.restore'),
       cancelText: t('folderContent.cancel'),
       onOk: async () => {
@@ -357,7 +378,7 @@ const TrashExplorer: React.FC = () => {
 
     confirmDialog.current = modal.confirm({
       title: t('folderContent.permanentDeleteConfirmTitle'),
-      content: t('folderContent.permanentDeleteConfirmContent', { count: selectedItems.length }),
+      content: confirmTargets(t('folderContent.permanentDeleteConfirmContent', { count: selectedItems.length }), selectedItems),
       okText: t('folderContent.permanentDelete'),
       okType: 'danger',
       cancelText: t('folderContent.cancel'),
@@ -448,6 +469,20 @@ const TrashExplorer: React.FC = () => {
   }, [items, loadTrashItems, message, modal, refreshSelectedFolder, requestTrashEmpty, t]);
 
   const columns = useMemo<TableColumnsType<GlobalTrashItem>>(() => {
+    if (compact) {
+      return [{
+        title: t('trashExplorer.name'),
+        key: 'details',
+        render: (_, item) => (
+          <div style={{ paddingBlock: 8, overflowWrap: 'anywhere' }}>
+            <TrashIdentity item={item} />
+            <Typography.Text type="secondary">
+              {formatDate(item.deletedAt)} · {item.deletedBy}{!item.isDir && ' · ' + formatSize(item.itemSize)}
+            </Typography.Text>
+          </div>
+        ),
+      }];
+    }
     return [
       {
         title: t('trashExplorer.name'),
@@ -500,7 +535,7 @@ const TrashExplorer: React.FC = () => {
         render: (size: number, record: GlobalTrashItem) => (record.isDir ? '-' : formatSize(size)),
       },
     ];
-  }, [t]);
+  }, [compact, t]);
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
@@ -543,7 +578,7 @@ const TrashExplorer: React.FC = () => {
               setSelectedRowKeys(nextKeys);
             },
           }}
-          scroll={{ y: 'calc(100vh - 260px)' }}
+          scroll={{ x: compact ? undefined : 920, y: 'calc(100dvh - 260px)' }}
           locale={{
             emptyText: <Empty description={t('trashExplorer.emptyText')} />,
           }}

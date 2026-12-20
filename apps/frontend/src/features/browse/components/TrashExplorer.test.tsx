@@ -14,22 +14,20 @@ vi.mock('react-i18next', async (original) => {
   return { ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 
-it('identifies same-name items by path on narrow screens and confirms only the selected item', async () => {
+it.each(['restore', 'permanentDelete'])('identifies the selected mobile trash item before %s', async action => {
   const items = ['first', 'second'].map((folder, id) => ({
     id: id + 1, itemName: 'notes.txt', originalPath: folder + '/notes.txt',
     deletedAt: '2026-12-17T00:00:00Z', deletedBy: 'user', itemSize: 123, isDir: false,
   }));
-  vi.mocked(apiFetch).mockResolvedValue(Response.json({ items }));
+  vi.mocked(apiFetch).mockClear().mockResolvedValue(Response.json({ items }));
   render(<App><TrashExplorer /></App>);
   const path = await screen.findByText('second/notes.txt');
   expect(within(path.closest('td')!).getByText('notes.txt')).toBeTruthy();
   fireEvent.click(within(path.closest('tr')!).getByRole('checkbox'));
-  for (const action of ['restore', 'permanentDelete']) {
-    fireEvent.click(screen.getByText('trashExplorer.' + action));
-    const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText('second/notes.txt')).toBeTruthy();
-    expect(dialog.queryByText('first/notes.txt')).toBeNull();
-    fireEvent.click(dialog.getByText('folderContent.cancel'));
-  }
+  fireEvent.click(screen.getByText('trashExplorer.' + action));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('second/notes.txt')).toBeTruthy();
+  expect(dialog.queryByText('first/notes.txt')).toBeNull();
+  fireEvent.click(dialog.getByText('folderContent.cancel'));
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
