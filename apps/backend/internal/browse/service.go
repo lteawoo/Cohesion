@@ -317,8 +317,12 @@ type byDirectoryAndName []FileInfo
 func (files byDirectoryAndName) Len() int      { return len(files) }
 func (files byDirectoryAndName) Swap(i, j int) { files[i], files[j] = files[j], files[i] }
 func (files byDirectoryAndName) Less(i, j int) bool {
-	if files[i].IsDir != files[j].IsDir {
-		return files[i].IsDir
+	return files[i].Before(files[j])
+}
+
+func (file FileInfo) Before(other FileInfo) bool {
+	if file.IsDir != other.IsDir {
+		return file.IsDir
 	}
-	return files[i].Name < files[j].Name
+	return file.Name < other.Name
 }

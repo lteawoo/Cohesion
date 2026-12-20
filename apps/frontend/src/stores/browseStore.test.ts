@@ -55,6 +55,26 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     expect(useBrowseStore.getState().content).toEqual(sampleContent);
   });
 
+  it('uses the matching listing for activity changes and keeps unchanged objects', async () => {
+    const state = useBrowseStore.getState();
+    const initial = jsonResponse(sampleContent);
+    initial.headers.set('X-Cohesion-Listing', 'first');
+    const added = { ...sampleContent[0], name: 'a', path: 'docs/a' };
+    const partial = jsonResponse({ base: 'first', remove: [], put: [{ index: 0, file: added }] });
+    partial.headers.set('X-Cohesion-Listing', 'second');
+    vi.mocked(apiFetch).mockResolvedValueOnce(initial).mockResolvedValueOnce(partial)
+      .mockResolvedValueOnce(jsonResponse({ base: 'second', remove: [], put: [] }));
+    await state.fetchSpaceContents(1, 'docs');
+    const original = useBrowseStore.getState().content[0];
+    await state.fetchSpaceContents(1, 'docs', true);
+    const updated = useBrowseStore.getState().content;
+    expect(new Headers(vi.mocked(apiFetch).mock.calls[1][1]?.headers).get('X-Cohesion-Listing')).toBe('first');
+    expect(updated).toEqual([added, original]);
+    expect(updated[1]).toBe(original);
+    await state.fetchSpaceContents(1, 'docs', true);
+    expect(useBrowseStore.getState().content).toBe(updated);
+  });
+
   it('restores a recent listing immediately and replaces it after revalidation', async () => {
     const state = useBrowseStore.getState();
     vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(sampleContent));
