@@ -473,13 +473,13 @@ const TrashExplorer: React.FC = () => {
       return [{
         title: t('trashExplorer.name'),
         key: 'details',
-        render: (_, item) => (
-          <div style={{ paddingBlock: 8, overflowWrap: 'anywhere' }}>
+        render: (_: unknown, item: GlobalTrashItem) => (
+          <label htmlFor={'trash-' + item.rowKey} style={{ display: 'block', padding: 8, borderRadius: 8, background: 'var(--ant-color-fill-quaternary)', overflowWrap: 'anywhere', cursor: 'pointer' }}>
             <TrashIdentity item={item} />
             <Typography.Text type="secondary">
               {formatDate(item.deletedAt)} · {item.deletedBy}{!item.isDir && ' · ' + formatSize(item.itemSize)}
             </Typography.Text>
-          </div>
+          </label>
         ),
       }];
     }
@@ -573,6 +573,7 @@ const TrashExplorer: React.FC = () => {
           loading={loading || processing}
           pagination={{ pageSize: 20, showSizeChanger: false }}
           rowSelection={{
+            getCheckboxProps: item => ({ id: 'trash-' + item.rowKey, 'aria-label': item.spaceName + ' / ' + item.originalPath }),
             selectedRowKeys,
             onChange: (nextKeys) => {
               setSelectedRowKeys(nextKeys);
