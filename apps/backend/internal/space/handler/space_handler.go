@@ -46,6 +46,7 @@ type SearchIndexService interface {
 }
 
 type Handler struct {
+	listings listingSnapshots
 	externalStorage   *externalstorage.Manager
 	installChannel    string
 	libraryIndex      *libraryindex.Service
@@ -691,6 +692,20 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 		}
 	}
 
+	w.Header().Add("Vary", listingHeader)
+	if base := r.Header.Get(listingHeader); base != "" && !directoriesOnly {
+		if claims, ok := auth.ClaimsFromContext(r.Context()); ok {
+			w.Header().Set("Cache-Control", "private, no-store")
+			key := listingKey{claims.UserID, spaceID, spaceData.SpacePath, relativePath}
+			token, delta := h.listings.update(key, base, files, time.Now())
+			if token != "" {
+				w.Header().Set(listingHeader, token)
+			}
+			if delta != nil {
+				return writeBrowseResponse(w, r, delta, len(delta.Put))
+			}
+		}
+	}
 	return writeBrowseList(w, r, files)
 }
 
@@ -698,8 +713,12 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 const browseCompressionThreshold = 1024
 
 func writeBrowseList(w http.ResponseWriter, r *http.Request, files []browse.FileInfo) *web.Error {
+	return writeBrowseResponse(w, r, files, len(files))
+}
+
+func writeBrowseResponse(w http.ResponseWriter, r *http.Request, files any, count int) *web.Error {
 	w.Header().Add("Vary", "Accept-Encoding")
-	encoding := web.PreferredEncoding(r.Header.Values("Accept-Encoding"), len(files) >= browseCompressionThreshold)
+	encoding := web.PreferredEncoding(r.Header.Values("Accept-Encoding"), count >= browseCompressionThreshold)
 	if encoding == "" {
 		return &web.Error{Code: http.StatusNotAcceptable, Message: "No acceptable encoding"}
 	}

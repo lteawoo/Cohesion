@@ -3,6 +3,7 @@ import type { FileNode } from '@/features/browse/types';
 import type { Space } from '@/features/space/types';
 import { useSpaceStore } from './spaceStore';
 import { RecentFolders } from './recentFolders';
+import { applyListing, listingHeader, listingVersions } from './listingDelta';
 import { apiFetch } from '@/api/client';
 import { ApiError, toApiError } from '@/api/error';
 import i18n from '@/i18n';
@@ -160,15 +161,21 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
     const url = `/api/spaces/${spaceId}/browse?path=${encodeURIComponent(current.selectedPath)}`;
     return requestListing(url, mode, async signal => {
       if (mode !== true && !restoring) set({ isLoading: true, error: null });
+      const local = folder && !folder.source_kind;
+      const base = local && mode === true ? listingVersions.get(current.content) : undefined;
       try {
-        const response = await apiFetch(url, { signal });
+        const headers = local ? { [listingHeader]: base ?? 'start' } : undefined;
+        const response = await apiFetch(url, { signal, headers });
         if (signal.aborted) return;
         if (!response.ok) {
           throw await toApiError(response, i18n.t('storeErrors.loadSpaceDirectoryFailed'));
         }
-        const data: FileNode[] = await response.json();
+        const payload = await response.json();
 
         if (signal.aborted) return;
+        const data = applyListing(current.content, base, payload);
+        const token = response.headers?.get(listingHeader);
+        if (local && token) listingVersions.set(data, token);
         const spaces = useSpaceStore.getState().spaces;
         if (!spaces.some((space) => space.id === spaceId)) {
           get().reconcileSelectedSpace(spaces);
@@ -183,6 +190,7 @@ export const useBrowseStore = create<BrowseStore>((set, get) => ({
         });
       } catch (e) {
         if (signal.aborted) return;
+        listingVersions.delete(current.content);
         const remote = Boolean(current.selectedSpace?.source_kind);
         const clearListing = remote || (e instanceof ApiError && [401, 403, 404].includes(e.status));
         if (clearListing) recent.clear();
