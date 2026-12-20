@@ -220,7 +220,7 @@ func (s *Service) ListDirectory(isOnlyDir bool, path string) ([]FileInfo, error)
 	return listEntries(isOnlyDir, cleanPath, entries, os.DirEntry.Info), nil
 }
 
-func (s *Service) ListSpaceDirectory(root, path string) ([]FileInfo, error) {
+func (s *Service) ListSpaceDirectory(root, path string, directoriesOnly bool) ([]FileInfo, error) {
 	dir, err := fsops.OpenDir(root, path, false)
 	if err != nil {
 		return nil, err
@@ -235,11 +235,15 @@ func (s *Service) ListSpaceDirectory(root, path string) ([]FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return listEntries(false, path, entries, func(entry os.DirEntry) (os.FileInfo, error) { return dir.Lstat(entry.Name()) }), nil
+	return listEntries(directoriesOnly, path, entries, func(entry os.DirEntry) (os.FileInfo, error) { return dir.Lstat(entry.Name()) }), nil
 }
 
 func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error)) []FileInfo {
-	files := make([]FileInfo, 0, len(entries))
+	capacity := len(entries)
+	if isOnlyDir {
+		capacity = min(capacity, 128)
+	}
+	files := make([]FileInfo, 0, capacity)
 
 	for _, entry := range entries {
 		// 숨김 파일/폴더는 제외
@@ -247,7 +251,6 @@ func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat f
 			continue
 		}
 
-		fullPath := filepath.Join(cleanPath, entry.Name())
 		if isOnlyDir && !entry.IsDir() { // Directory 전용 모드인 경우 파일 무시
 			continue
 		}
@@ -262,7 +265,7 @@ func listEntries(isOnlyDir bool, cleanPath string, entries []os.DirEntry, stat f
 
 		files = append(files, FileInfo{
 			Name:    entry.Name(),
-			Path:    fullPath,
+			Path:    filepath.Join(cleanPath, entry.Name()),
 			IsDir:   entry.IsDir(),
 			Size:    size,
 			ModTime: modTime,

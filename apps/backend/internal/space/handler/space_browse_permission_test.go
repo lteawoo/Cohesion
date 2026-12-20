@@ -19,7 +19,7 @@ import (
 
 type failedBrowseService struct{ cause error }
 
-func (s failedBrowseService) ListSpaceDirectory(_ string, path string) ([]browse.FileInfo, error) {
+func (s failedBrowseService) ListSpaceDirectory(_ string, path string, _ bool) ([]browse.FileInfo, error) {
 	return nil, fmt.Errorf("fail to read directory: %w", &os.PathError{Op: "open", Path: path, Err: s.cause})
 }
 
@@ -42,6 +42,44 @@ func TestHandleSpaceBrowseWrappedFilesystemErrors(t *testing.T) {
 		got := h.handleSpaceBrowse(httptest.NewRecorder(), req, 1)
 		if got == nil || got.Code != tc.code || got.Message != tc.message {
 			t.Errorf("browse with %v: got %+v, want %d %q", tc.cause, got, tc.code, tc.message)
+		}
+	}
+}
+
+func TestLocalSpaceDirectoryFilter(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "상위")
+	for _, name := range []string{"대상", ".hidden"} {
+		if err := os.MkdirAll(filepath.Join(parent, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(parent, "note.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeTransferSpaceStore{spacesByID: map[int64]*space.Space{
+		1: {ID: 1, SpaceName: "Space", SpacePath: root},
+	}}
+	h := NewHandler(space.NewService(store), browse.NewServiceAt(""), nil)
+	for _, tc := range []struct {
+		query string
+		count int
+	}{
+		{"path=상위", 2},
+		{"path=상위&directoriesOnly=1", 1},
+		{"path=상위/대상&directoriesOnly=1", 0},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/spaces/1/browse?"+tc.query, nil)
+		rec := httptest.NewRecorder()
+		if err := h.handleSpaceBrowse(rec, req, 1); err != nil {
+			t.Fatal(err)
+		}
+		var files []browse.FileInfo
+		if err := json.Unmarshal(rec.Body.Bytes(), &files); err != nil || files == nil || len(files) != tc.count {
+			t.Fatalf("%s: %s", tc.query, rec.Body.String())
+		}
+		if tc.count == 1 && (!files[0].IsDir || files[0].Path != "상위/대상") {
+			t.Fatalf("unexpected directory: %+v", files)
 		}
 	}
 }

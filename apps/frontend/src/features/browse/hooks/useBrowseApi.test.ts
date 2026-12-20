@@ -57,7 +57,7 @@ describe('useBrowseApi endpoint boundaries', () => {
       await result.current.fetchSpaceDirectoryContents(17, '/docs');
     });
 
-    expect(h.apiFetch).toHaveBeenCalledWith('/api/spaces/17/browse?path=%2Fdocs');
+    expect(h.apiFetch).toHaveBeenCalledWith('/api/spaces/17/browse?path=%2Fdocs&directoriesOnly=1');
     expect(h.apiFetch).not.toHaveBeenCalledWith('/api/browse?path=%2Fdocs');
   });
 
