@@ -70,7 +70,7 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
     expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['session', 'revoked', 'changed', 'expired', 'tree', 'space'])('drops cached rows after %s', async reason => {
+  it.each(['session', 'revoked', 'changed', 'expired', 'tree', 'space'])('drops cached rows after %s', async (reason: string) => {
     const state = useBrowseStore.getState();
     vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(sampleContent));
     await state.fetchSpaceContents(1, 'docs');
