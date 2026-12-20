@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { SelectionBox } from '../types';
 
 interface UseBoxSelectionParams {
+  intersect?: (rect: { left: number; right: number; top: number; bottom: number }) => string[] | undefined;
   enabled: boolean;
   startAreaRef?: { current: HTMLElement | null };
   startAreaOutsetPx?: number;
@@ -19,6 +20,7 @@ interface UseBoxSelectionReturn {
 }
 
 export function useBoxSelection({
+  intersect,
   enabled,
   startAreaRef,
   startAreaOutsetPx = 0,
@@ -70,9 +72,10 @@ export function useBoxSelection({
     if (!container) return null;
 
     const containerRect = container.getBoundingClientRect();
+    const scale = container.currentCSSZoom || 1;
     return {
-      x: clientX - containerRect.left + container.scrollLeft,
-      y: clientY - containerRect.top + container.scrollTop,
+      x: (clientX - containerRect.left) / scale + container.scrollLeft,
+      y: (clientY - containerRect.top) / scale + container.scrollTop,
     };
   }, [containerRef]);
 
@@ -85,6 +88,7 @@ export function useBoxSelection({
 
       const intersected: string[] = [];
       const containerRect = container.getBoundingClientRect();
+      const scale = container.currentCSSZoom || 1;
 
       // 박스 정규화
       const boxRect = {
@@ -94,14 +98,17 @@ export function useBoxSelection({
         bottom: Math.max(box.startY, box.currentY),
       };
 
+      const paths = intersect?.(boxRect);
+      if (paths) return paths;
+
       // 각 아이템 getBoundingClientRect() 비교
       items.forEach((element, path) => {
         const itemRect = element.getBoundingClientRect();
         const contentRect = {
-          left: itemRect.left - containerRect.left + container.scrollLeft,
-          top: itemRect.top - containerRect.top + container.scrollTop,
-          right: itemRect.right - containerRect.left + container.scrollLeft,
-          bottom: itemRect.bottom - containerRect.top + container.scrollTop,
+          left: (itemRect.left - containerRect.left) / scale + container.scrollLeft,
+          top: (itemRect.top - containerRect.top) / scale + container.scrollTop,
+          right: (itemRect.right - containerRect.left) / scale + container.scrollLeft,
+          bottom: (itemRect.bottom - containerRect.top) / scale + container.scrollTop,
         };
 
         // AABB 충돌 검사
@@ -117,7 +124,7 @@ export function useBoxSelection({
 
       return intersected;
     },
-    [itemsRef, containerRef]
+    [itemsRef, containerRef, intersect]
   );
 
 

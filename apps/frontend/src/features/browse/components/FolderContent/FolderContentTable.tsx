@@ -5,6 +5,7 @@ import { Table, Dropdown, Button } from 'antd';
 import type { MenuProps } from 'antd';
 import { FolderFilled, MoreOutlined, EditOutlined, DeleteOutlined, CopyOutlined, DownloadOutlined, ShareAltOutlined } from '@ant-design/icons';
 import type { FileNode } from '../../types';
+import type { WindowPosition } from '../../hooks/useExplorerWindow';
 import type { FileProgress } from '../../hooks/useFileProgress';
 import { FileProgressIndicator } from './FileProgressIndicator';
 import { formatDate, formatSize } from '../../constants';
@@ -13,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 
 interface FolderContentTableProps {
   dataSource: FileNode[];
+  position?: WindowPosition;
   progressFor?: (row: FileNode) => FileProgress | undefined;
   loading: boolean;
   selectedItems: Set<string>;
@@ -50,6 +52,7 @@ interface FolderContentTableProps {
 
 const FolderContentTable: React.FC<FolderContentTableProps> = ({
   dataSource,
+  position,
   progressFor,
   loading,
   selectedItems,
@@ -204,33 +207,42 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
         }
         return 'folder-content-row';
       }}
-      onRow={(record: FileNode, index?: number) => ({
-        ref: itemsRef ? (element: HTMLTableRowElement | null) => {
-          if (element) itemsRef.current.set(record.path, element);
-          else itemsRef.current.delete(record.path);
-        } : undefined,
-        'data-explorer-item': record.path,
-        tabIndex: keyboardActivation ? 0 : undefined,
-        onKeyDown: keyboardActivation ? (event: React.KeyboardEvent<HTMLTableRowElement>) => {
-          if (event.key === 'Enter' && event.target === event.currentTarget) {
-            event.preventDefault();
-            onItemDoubleClick(record.path);
-          }
-        } : undefined,
-        onClick: (e: React.MouseEvent<HTMLElement>) => onItemClick(e, record, index ?? 0),
-        onDoubleClick: () => onItemDoubleClick(record.path),
-        onTouchStart: () => onItemTouchStart?.(record, index ?? 0),
-        onTouchMove: () => onItemTouchCancel?.(),
-        onTouchEnd: () => onItemTouchEnd?.(),
-        onTouchCancel: () => onItemTouchCancel?.(),
-        onContextMenu: (e: React.MouseEvent<HTMLElement>) => onContextMenu(e, record),
-        draggable: !disableDrag,
-        onDragStart: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragStart?.(e, record),
-        onDragEnd: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragEnd?.(e),
-        onDragOver: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragOver?.(e, record),
-        onDragLeave: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragLeave?.(e),
-        onDrop: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDrop?.(e, record),
-      })}
+      onRow={(record: FileNode, local = 0) => {
+        const pinnedIndex = local === dataSource.length - 1 ? position?.pinned : undefined;
+        const index = pinnedIndex ?? (position?.start ?? 0) + local;
+        return {
+          style: pinnedIndex !== undefined ? { position: 'absolute', left: -10000 } : undefined,
+          'aria-rowindex': position ? index + 1 : undefined,
+          ref: itemsRef ? (element: HTMLTableRowElement | null) => {
+            if (element) itemsRef.current.set(record.path, element);
+            else itemsRef.current.delete(record.path);
+          } : undefined,
+          'data-explorer-item': record.path,
+          tabIndex: keyboardActivation ? 0 : undefined,
+          onKeyDown: keyboardActivation ? (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+            if (event.key === ' ' && event.target === event.currentTarget) {
+              event.preventDefault();
+              event.currentTarget.click();
+            } else if (event.key === 'Enter' && event.target === event.currentTarget) {
+              event.preventDefault();
+              onItemDoubleClick(record.path);
+            }
+          } : undefined,
+          onClick: (e: React.MouseEvent<HTMLElement>) => onItemClick(e, record, index),
+          onDoubleClick: () => onItemDoubleClick(record.path),
+          onTouchStart: () => onItemTouchStart?.(record, index),
+          onTouchMove: () => onItemTouchCancel?.(),
+          onTouchEnd: () => onItemTouchEnd?.(),
+          onTouchCancel: () => onItemTouchCancel?.(),
+          onContextMenu: (e: React.MouseEvent<HTMLElement>) => onContextMenu(e, record),
+          draggable: !disableDrag,
+          onDragStart: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragStart?.(e, record),
+          onDragEnd: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => onItemDragEnd?.(e),
+          onDragOver: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragOver?.(e, record),
+          onDragLeave: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDragLeave?.(e),
+          onDrop: disableDrag ? undefined : (e: React.DragEvent<HTMLElement>) => record.isDir && onFolderDrop?.(e, record),
+        };
+      }}
       locale={{ emptyText: resolvedEmptyText }}
     />
   );

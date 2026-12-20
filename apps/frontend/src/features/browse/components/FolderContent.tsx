@@ -14,6 +14,7 @@ import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
 import { useExplorerProgress } from '../hooks/useExplorerProgress';
+import { useExplorerWindow } from '../hooks/useExplorerWindow';
 import { useLibraryActivity } from '../hooks/useLibraryActivity';
 import ExplorerStatusBar from './FolderContent/ExplorerStatusBar';
 import { useFileOperations } from '../hooks/useFileOperations';
@@ -210,12 +211,13 @@ const FolderContent: React.FC = () => {
     if (isSearchMode) return resolveSearchResult(path);
     return spaceId && !remoteStorage ? { spaceId, path } : null;
   }, [isSearchMode, remoteStorage, resolveSearchResult, spaceId]);
-  const progressFor = useExplorerProgress(sortedContent, progressSource, itemsRef, viewMode);
   const previewScope = isSearchMode
     ? JSON.stringify(['search', searchSource.query, location.search])
     : selectedSpace && !browseError ? JSON.stringify([selectedSpace.id, selectedPath]) : null;
+  const windowed = useExplorerWindow(sortedContent, viewMode, previewScope, selectionContainerRef, itemsRef, searchSource.restoreAnchor);
+  const progressFor = useExplorerProgress(windowed.visible, progressSource, itemsRef, viewMode);
   const { file: previewRecord, previous: previousPreviewFile, next: nextPreviewFile, open: openPreview, close: closePreview } =
-    useExplorerPreview(previewScope, sortedContent, selectionContainerRef);
+    useExplorerPreview(previewScope, sortedContent, selectionContainerRef, windowed.reveal);
   const searchPreviewFile = isSearchMode && previewRecord ? resolveSearchResult(previewRecord.path) : null;
   const previewFile = isSearchMode ? searchPreviewFile : previewRecord;
   const previewSpaceId = isSearchMode ? searchPreviewFile?.spaceId : selectedSpace?.id;
@@ -328,6 +330,7 @@ const FolderContent: React.FC = () => {
     goBack: handleGoBack,
     goForward: handleGoForward,
   } = useBrowseHistoryNavigation({
+    reveal: windowed.reveal,
     viewportRef: selectionContainerRef,
     itemsRef,
     isLoading,
@@ -390,6 +393,7 @@ const FolderContent: React.FC = () => {
 
   // Box selection (Grid 뷰 전용)
   const { isSelecting, selectionBox, wasRecentlySelecting } = useBoxSelection({
+    intersect: windowed.intersect,
     enabled: !previewFile && !isSearchMode && viewMode === 'grid' && !isTouchInteraction && !isAnyModalOpen,
     startAreaRef: rootContainerRef,
     startAreaOutsetPx: 16,
@@ -1130,6 +1134,7 @@ const FolderContent: React.FC = () => {
             minWidth: 0,
             minHeight: 0,
             overflowY: 'auto',
+            overflowAnchor: windowed.position ? 'none' : undefined,
             overflowX: 'hidden',
             touchAction: isTouchInteraction ? 'pan-y' : undefined,
             WebkitOverflowScrolling: 'touch',
@@ -1189,69 +1194,73 @@ const FolderContent: React.FC = () => {
                   </span>
                 </div>
               )}
-              {viewMode === 'table' ? (
-                <FolderContentTable
-                  itemsRef={itemsRef}
-                  dataSource={sortedContent}
-                  progressFor={progressFor}
-                  loading={false}
-                  selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
-                  dragOverFolder={isSearchMode ? null : dragOverFolder}
-                  onItemClick={handleItemTap}
-                  onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
-                  onItemTouchStart={(record) => handleMobileLongPressStart(record)}
-                  onItemTouchEnd={handleTouchInteractionEnd}
-                  onItemTouchCancel={handleTouchInteractionEnd}
-                  onContextMenu={handleItemContextMenu}
-                  onItemDragStart={handleItemDragStart}
-                  onItemDragEnd={handleItemDragEnd}
-                  onFolderDragOver={handleFolderDragOver}
-                  onFolderDragLeave={handleFolderDragLeave}
-                  onFolderDrop={handleFolderDrop}
-                  disableDrag
-                  canWriteFiles={canWriteFiles}
-                  favoriteAction={favoriteAction}
-                  onItemShare={openFileLinks}
-                  onItemDownload={isSearchMode ? undefined : (record) => handleBulkDownload([record.path])}
-                  onItemCopy={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'copy', sources: [record.path] })}
-                  onItemMove={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'move', sources: [record.path] })}
-                  onItemRename={isSearchMode ? undefined : (record) => openModal('rename', { record, newName: record.name })}
-                  onItemDelete={isSearchMode ? undefined : handleDelete}
-                  showActions={!isSearchMode}
-                  keyboardActivation
-                  rowKeyResolver={isSearchMode ? ((record) => record.path) : undefined}
-                  renderName={isSearchMode ? renderSearchName : undefined}
-                  renderMeta={isSearchMode ? renderSearchMeta : undefined}
-                  emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
-                />
-              ) : (
-                <FolderContentGrid
-                  dataSource={sortedContent}
-                  progressFor={progressFor}
-                  loading={false}
-                  selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
-                  dragOverFolder={isSearchMode ? null : dragOverFolder}
-                  onItemClick={handleItemTap}
-                  onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
-                  onItemTouchStart={(record) => handleMobileLongPressStart(record)}
-                  onItemTouchEnd={handleTouchInteractionEnd}
-                  onItemTouchCancel={handleTouchInteractionEnd}
-                  onContextMenu={handleItemContextMenu}
-                  onItemDragStart={handleItemDragStart}
-                  onItemDragEnd={handleItemDragEnd}
-                  onFolderDragOver={handleFolderDragOver}
-                  onFolderDragLeave={handleFolderDragLeave}
-                  onFolderDrop={handleFolderDrop}
-                  itemsRef={itemsRef}
-                  disableDrop={!canWriteFiles}
-                  disableDraggable={isSearchMode || isSelecting || isTouchInteraction || !canWriteFiles}
-                  renderName={isSearchMode ? renderSearchName : undefined}
-                  renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
-                  emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
-                  resolveThumbnail={isSearchMode ? resolveSearchResult : undefined}
-                  spaceId={isSearchMode || remoteStorage ? undefined : selectedSpace?.id}
-                />
-              )}
+              <div {...windowed.container}>
+                {viewMode === 'table' ? (
+                  <FolderContentTable
+                    itemsRef={itemsRef}
+                    dataSource={windowed.visible}
+                    position={windowed.position}
+                    progressFor={progressFor}
+                    loading={false}
+                    selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
+                    dragOverFolder={isSearchMode ? null : dragOverFolder}
+                    onItemClick={handleItemTap}
+                    onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
+                    onItemTouchStart={(record) => handleMobileLongPressStart(record)}
+                    onItemTouchEnd={handleTouchInteractionEnd}
+                    onItemTouchCancel={handleTouchInteractionEnd}
+                    onContextMenu={handleItemContextMenu}
+                    onItemDragStart={handleItemDragStart}
+                    onItemDragEnd={handleItemDragEnd}
+                    onFolderDragOver={handleFolderDragOver}
+                    onFolderDragLeave={handleFolderDragLeave}
+                    onFolderDrop={handleFolderDrop}
+                    disableDrag
+                    canWriteFiles={canWriteFiles}
+                    favoriteAction={favoriteAction}
+                    onItemShare={openFileLinks}
+                    onItemDownload={isSearchMode ? undefined : (record) => handleBulkDownload([record.path])}
+                    onItemCopy={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'copy', sources: [record.path] })}
+                    onItemMove={isSearchMode ? undefined : (record) => openModal('destination', { mode: 'move', sources: [record.path] })}
+                    onItemRename={isSearchMode ? undefined : (record) => openModal('rename', { record, newName: record.name })}
+                    onItemDelete={isSearchMode ? undefined : handleDelete}
+                    showActions={!isSearchMode}
+                    keyboardActivation
+                    rowKeyResolver={isSearchMode ? ((record) => record.path) : undefined}
+                    renderName={isSearchMode ? renderSearchName : undefined}
+                    renderMeta={isSearchMode ? renderSearchMeta : undefined}
+                    emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+                  />
+                ) : (
+                  <FolderContentGrid
+                    dataSource={windowed.visible}
+                    position={windowed.position}
+                    progressFor={progressFor}
+                    loading={false}
+                    selectedItems={isSearchMode ? EMPTY_SELECTION : selectedItems}
+                    dragOverFolder={isSearchMode ? null : dragOverFolder}
+                    onItemClick={handleItemTap}
+                    onItemDoubleClick={isSearchMode ? handleSearchResultActivate : handleItemDoubleClick}
+                    onItemTouchStart={(record) => handleMobileLongPressStart(record)}
+                    onItemTouchEnd={handleTouchInteractionEnd}
+                    onItemTouchCancel={handleTouchInteractionEnd}
+                    onContextMenu={handleItemContextMenu}
+                    onItemDragStart={handleItemDragStart}
+                    onItemDragEnd={handleItemDragEnd}
+                    onFolderDragOver={handleFolderDragOver}
+                    onFolderDragLeave={handleFolderDragLeave}
+                    onFolderDrop={handleFolderDrop}
+                    itemsRef={itemsRef}
+                    disableDrop={!canWriteFiles}
+                    disableDraggable={isSearchMode || isSelecting || isTouchInteraction || !canWriteFiles}
+                    renderName={isSearchMode ? renderSearchName : undefined}
+                    renderMeta={isSearchMode ? renderSearchGridMeta : undefined}
+                    emptyText={isSearchMode ? (searchSource.hasEnoughQuery ? t('folderContent.noSearchResults') : searchModeHelpText) : undefined}
+                    resolveThumbnail={isSearchMode ? resolveSearchResult : undefined}
+                    spaceId={isSearchMode || remoteStorage ? undefined : selectedSpace?.id}
+                  />
+                )}
+              </div>
               {showSearchLoadMore && (
                 <div data-selection-exclude="true" style={{ padding: 16, textAlign: 'center' }}>
                   <Button loading={searchSource.isSearching} onClick={searchSource.loadMore}>

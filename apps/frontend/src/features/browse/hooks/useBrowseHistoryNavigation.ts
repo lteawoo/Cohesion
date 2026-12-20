@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 interface Visit {
   path: string;
@@ -12,6 +12,7 @@ interface NavigationState {
 }
 
 interface UseBrowseHistoryNavigationParams {
+  reveal?: (path: string) => void;
   viewportRef: RefObject<HTMLDivElement | null>;
   itemsRef: RefObject<Map<string, HTMLElement>>;
   isLoading: boolean;
@@ -31,6 +32,7 @@ interface UseBrowseHistoryNavigationResult {
 }
 
 export function useBrowseHistoryNavigation({
+  reveal,
   viewportRef,
   itemsRef,
   isLoading,
@@ -43,6 +45,7 @@ export function useBrowseHistoryNavigation({
 }: UseBrowseHistoryNavigationParams): UseBrowseHistoryNavigationResult {
   const [navigationState, setNavigationState] = useState<NavigationState>({ entries: [], index: -1 });
   const positions = useRef(new WeakMap<Visit, number>());
+  const revealOpener = useEffectEvent((path: string) => reveal?.(path));
   const spaceId = isSearchMode ? undefined : selectedSpaceId;
 
   const visit = navigationState.entries[navigationState.index];
@@ -67,11 +70,15 @@ export function useBrowseHistoryNavigation({
     viewport.scrollTop = positions.current.get(visit) ?? 0;
     const opener = nextVisit && itemsRef.current.get(nextVisit.path);
     if (opener) {
+      opener.focus({ preventScroll: true });
       const bounds = viewport.getBoundingClientRect();
       const row = opener.getBoundingClientRect();
       if (row.bottom <= bounds.top || row.top >= bounds.bottom) {
         viewport.scrollTop += row.top - bounds.top;
+        revealOpener(nextVisit.path);
       }
+    } else if (nextVisit) {
+      revealOpener(nextVisit.path);
     }
     const remember = () => {
       if (!viewport.hidden) positions.current.set(visit, viewport.scrollTop);
