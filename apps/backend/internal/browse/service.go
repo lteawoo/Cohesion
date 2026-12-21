@@ -10,7 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
@@ -240,13 +239,13 @@ func (s *Service) ListSpaceDirectory(ctx context.Context, root, path string, dir
 		return nil, err
 	}
 	defer file.Close()
-	var entries []os.DirEntry
+	var entries listingEntries
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		batch, err := file.ReadDir(1024)
-		entries = append(entries, batch...)
+		entries.add(batch, directoriesOnly)
 		if err == io.EOF {
 			break
 		}
@@ -263,53 +262,15 @@ func (s *Service) ListSpaceDirectory(ctx context.Context, root, path string, dir
 		prefix = filepath.ToSlash(relative) + "/"
 	}
 	// ReadDir names are single components. Only the parent needs normalization.
-	return listEntries(ctx, directoriesOnly, entries, func(entry os.DirEntry) (os.FileInfo, error) {
+	return entries.files(ctx, func(entry os.DirEntry) (os.FileInfo, error) {
 		return dir.Lstat(entry.Name())
 	}, func(name string) string { return prefix + name })
 }
 
 func listEntries(ctx context.Context, isOnlyDir bool, entries []os.DirEntry, stat func(os.DirEntry) (os.FileInfo, error), entryPath func(string) string) ([]FileInfo, error) {
-	capacity := len(entries)
-	if isOnlyDir {
-		capacity = min(capacity, 128)
-	}
-	files := make([]FileInfo, 0, capacity)
-
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		// 숨김 파일/폴더는 제외
-		if strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-
-		if isOnlyDir && !entry.IsDir() { // Directory 전용 모드인 경우 파일 무시
-			continue
-		}
-
-		info, err := stat(entry)
-		var size int64
-		var modTime time.Time
-		if err == nil {
-			size = info.Size()
-			modTime = info.ModTime()
-		}
-
-		files = append(files, FileInfo{
-			Name:    entry.Name(),
-			Path:    entryPath(entry.Name()),
-			IsDir:   entry.IsDir(),
-			Size:    size,
-			ModTime: modTime,
-		})
-	}
-
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	sort.Sort(byDirectoryAndName(files))
-	return files, nil
+	var listing listingEntries
+	listing.add(entries, isOnlyDir)
+	return listing.files(ctx, stat, entryPath)
 }
 
 type byDirectoryAndName []FileInfo
