@@ -46,7 +46,8 @@ type SearchIndexService interface {
 }
 
 type Handler struct {
-	listings listingSnapshots
+	batches           listingBatches
+	listings          listingSnapshots
 	externalStorage   *externalstorage.Manager
 	installChannel    string
 	libraryIndex      *libraryindex.Service
@@ -666,7 +667,21 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 
 	// 디렉토리 목록 조회
 	directoriesOnly := r.URL.Query().Get("directoriesOnly") == "1"
-	files, err := h.browseService.ListSpaceDirectory(r.Context(), spaceData.SpacePath, absolutePath, directoriesOnly)
+	base := r.Header.Get(listingHeader)
+	claims, authenticated := auth.ClaimsFromContext(r.Context())
+	shared := base != "" && !directoriesOnly && authenticated && claims != nil
+	key := listingKey{space: spaceID, root: spaceData.SpacePath, path: relativePath}
+	read := func(ctx context.Context) ([]browse.FileInfo, error) {
+		return h.browseService.ListSpaceDirectory(ctx, key.root, absolutePath, directoriesOnly)
+	}
+	var files []browse.FileInfo
+	var err error
+	if shared {
+		key.user = claims.UserID
+		files, err = h.batches.list(r.Context(), key, read)
+	} else {
+		files, err = read(r.Context())
+	}
 	if r.Context().Err() != nil {
 		return nil
 	}
@@ -693,17 +708,14 @@ func (h *Handler) handleSpaceBrowse(w http.ResponseWriter, r *http.Request, spac
 	}
 
 	w.Header().Add("Vary", listingHeader)
-	if base := r.Header.Get(listingHeader); base != "" && !directoriesOnly {
-		if claims, ok := auth.ClaimsFromContext(r.Context()); ok {
-			w.Header().Set("Cache-Control", "private, no-store")
-			key := listingKey{claims.UserID, spaceID, spaceData.SpacePath, relativePath}
-			token, delta := h.listings.update(key, base, files, time.Now())
-			if token != "" {
-				w.Header().Set(listingHeader, token)
-			}
-			if delta != nil {
-				return writeBrowseResponse(w, r, delta, len(delta.Put))
-			}
+	if shared {
+		w.Header().Set("Cache-Control", "private, no-store")
+		token, delta := h.listings.update(key, base, files, time.Now())
+		if token != "" {
+			w.Header().Set(listingHeader, token)
+		}
+		if delta != nil {
+			return writeBrowseResponse(w, r, delta, len(delta.Put))
 		}
 	}
 	return writeBrowseList(w, r, files)
