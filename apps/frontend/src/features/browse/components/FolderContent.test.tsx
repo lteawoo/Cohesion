@@ -489,10 +489,10 @@ describe('FolderContent activation behavior', () => {
     const view = render(<FolderContent />);
     await user.click(view.getByRole('button', { name: 'browseMenu.open' }));
     expect(h.mockSetPath).toHaveBeenCalledWith('/docs', h.selectedSpace);
-    h.selectedItems.add('/report.pdf');
+    h.selectedItems = new Set(['/docs', '/report.pdf']);
     view.rerender(<FolderContent />);
     expect(view.queryByRole('button', { name: 'browseMenu.open' })).toBeNull();
-    h.selectedItems.delete('/docs');
+    h.selectedItems = new Set(['/report.pdf']);
     view.rerender(<FolderContent />);
     await user.click(view.getByRole('button', { name: 'browseMenu.open' }));
     expect(view.getByRole('heading', { name: 'report.pdf' })).toBeTruthy();
