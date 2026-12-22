@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { cancelSession, findUpload, RESUMABLE_UPLOAD_THRESHOLD, sendResumableUpload } from './resumableUpload';
 import { apiUpload } from '@/api/client';
-import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { useTransferCenterStore, waitForUploads } from '@/stores/transferCenterStore';
 import {
   createTransferId,
   isAbortError,
@@ -38,7 +38,7 @@ interface UseUploadTransfersResult {
   handleFileUpload: (files: UploadSource, targetPath: string) => Promise<void>;
   cancelUploadTransfer: (transferId: string) => boolean;
   dismissUploadTransfer: (transferId: string) => void;
-  retryUploadTransfer: (transferId: string) => boolean;
+  retryUploadTransfer: (transferId: string, source?: File) => boolean;
 }
 
 export function useUploadTransfers({
@@ -69,6 +69,8 @@ export function useUploadTransfers({
         throw new Error(t('fileOperations.selectedSpaceRequired'));
       }
 
+      if (useTransferCenterStore.getState().uploadsPaused) await waitForUploads(signal);
+      signal.throwIfAborted();
       const formData = new FormData();
       formData.append('path', normalizeRelativePath(targetPath));
       formData.append('size', String(file.size));
@@ -390,13 +392,10 @@ export function useUploadTransfers({
     message.success(summaryMessage);
   }, [runtime, enqueueUploadBatch, message, refreshContents, setUploadTransferStatus, t]);
 
-  const retryUploadTransfer = useCallback((transferId: string): boolean => {
+  const retryUploadTransfer = useCallback((transferId: string, source?: File): boolean => {
     const item = findUpload(transferId);
     if (!item?.resume || item.status !== 'failed') return false;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.onchange = async () => {
-      const file = input.files?.[0];
+    const resume = async (file?: File) => {
       if (runtime.session.signal.aborted || !file || findUpload(transferId)?.status !== 'failed') return;
       if (file.name !== item.name || file.size !== item.total || file.lastModified !== item.resume!.lastModified) {
         message.warning(t('fileOperations.resumeFileMismatch'));
@@ -406,7 +405,13 @@ export function useUploadTransfers({
       const [result] = await enqueueUploadBatch([{ transferId, file }], item.resume!.targetPath);
       if (result?.outcome === 'uploaded') await refreshContents();
     };
-    input.click();
+    if (source) void resume(source);
+    else {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.onchange = () => resume(input.files?.[0]);
+      input.click();
+    }
     return true;
   }, [runtime, enqueueUploadBatch, message, refreshContents, setUploadTransferStatus, t]);
 

@@ -59,3 +59,22 @@ it('cancels recovery and never retries denied requests', async () => {
   await vi.runAllTimersAsync();
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+it('pauses between chunks and permits cancellation while waiting', async () => {
+  const store = useTransferCenterStore.getState();
+  request.mockImplementationOnce(async () => {
+    store.setUploadsPaused(true);
+    return active(0);
+  }).mockResolvedValueOnce(active(5)).mockResolvedValueOnce(completed());
+  const sending = send();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(request).toHaveBeenCalledTimes(1);
+  store.setUploadsPaused(false);
+  await expect(sending).resolves.toMatchObject({ status: 'uploaded' });
+  store.setUploadsPaused(true);
+  const controller = new AbortController();
+  const canceled = expect(send(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  controller.abort();
+  await canceled;
+  expect(request).toHaveBeenCalledTimes(3);
+});

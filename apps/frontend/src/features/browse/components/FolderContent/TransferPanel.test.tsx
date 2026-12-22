@@ -351,3 +351,48 @@ it('keeps unresolved counts visible alongside progress and retires recovered sca
   expect(trigger.dataset.state).not.toBe('failure');
   expect(trigger.textContent).not.toContain('indexing.attention');
 });
+
+it.each([false, true])('pauses uploads and retries only failed archives (mobile=%s)', async (mobile: boolean) => {
+  const store = useTransferCenterStore.getState();
+  store.reset();
+  store.upsertTransfer({ kind: 'upload', id: 'u', name: 'file', loaded: 1, total: 2, progressPercent: 50, status: 'uploading' });
+  for (const id of ['a', 'b', 'c']) {
+    store.upsertTransfer({ kind: 'archive', id, name: id, spaceId: 17, requestedPaths: [id], status: id === 'c' ? 'canceled' : 'failed' });
+  }
+  const retry = vi.fn();
+  const user = userEvent.setup();
+  const view = render(<TransferPanel isMobile={mobile} onCancelUpload={vi.fn()} onRetryTransfer={retry} />);
+  await user.click(view.getByText('fileOperations.pauseUploads'));
+  expect(useTransferCenterStore.getState().uploadsPaused).toBe(true);
+  await user.click(view.getByText('fileOperations.continueUploads'));
+  expect(useTransferCenterStore.getState().uploadsPaused).toBe(false);
+  await user.click(view.getByText('fileOperations.retryArchives'));
+  expect(retry).toHaveBeenCalledTimes(2);
+  expect(retry).not.toHaveBeenCalledWith('c');
+});
+
+it('only resumes unique originals for writable destinations', async () => {
+  const store = useTransferCenterStore.getState();
+  store.reset();
+  useSpaceStore.setState({ spaces: [{ id: 17, space_name: 'Library', can_write_files: true }] });
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    store.upsertTransfer({ kind: 'upload', id, name: id === 'c' ? 'b' : id, spaceId: id === 'f' ? 18 : 17,
+      loaded: 1, total: 2, progressPercent: 50, status: 'failed', resume: { sessionId: id, lastModified: 10, targetPath: '/' } });
+  }
+  const retry = vi.fn();
+  const user = userEvent.setup();
+  const view = render(<TransferPanel isMobile={false} onCancelUpload={vi.fn()} onRetryTransfer={retry} />);
+  const files = ['a', 'b', 'd', 'd', 'e', 'f'].map(name => new File(['xx'], name, { lastModified: name === 'e' ? 11 : 10 }));
+  const picker = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    Object.defineProperty(this, 'files', { value: files });
+    this.dispatchEvent(new Event('change'));
+  });
+  try {
+    await user.click(view.getByText('fileOperations.retryUploads'));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledWith('a', files[0]);
+    expect(view.getByText('fileOperations.retrySkipped')).toBeTruthy();
+  } finally {
+    picker.mockRestore();
+  }
+});

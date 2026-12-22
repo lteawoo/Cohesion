@@ -161,6 +161,8 @@ function toBrowserTransferItem(transfer: TransferInsert): BrowserTransferItem {
 }
 
 interface TransferCenterStore {
+  uploadsPaused: boolean;
+  setUploadsPaused: (paused: boolean) => void;
   ownerId: number | null;
   pendingLegacy: BrowserTransferItem[];
   runtime: TransferRuntime;
@@ -191,6 +193,8 @@ const transferStorage = createJSONStorage<PersistedTransferCenterState>(() => (
 export const useTransferCenterStore = create<TransferCenterStore>()(
   persist(
     (set, get) => ({
+      uploadsPaused: false,
+      setUploadsPaused: uploadsPaused => set({ uploadsPaused }),
       ownerId: null,
       pendingLegacy: [],
       runtime: new TransferRuntime(),
@@ -207,6 +211,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
             : state.transfers.map((item, index) => (index === transferIndex ? nextTransfer : item));
 
           return {
+            uploadsPaused: state.uploadsPaused && nextTransfers.some(item => item.kind === 'upload' && isActiveStatus(item.status)),
             isOpen: transferIndex === -1 ? true : state.isOpen,
             transfers: applyTerminalRetention(nextTransfers),
           };
@@ -243,7 +248,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       reset: () => {
         forgetUpload(get().ownerId);
         get().runtime.dispose();
-        set({ isOpen: false, transfers: [], runtime: new TransferRuntime() });
+        set({ isOpen: false, uploadsPaused: false, transfers: [], runtime: new TransferRuntime() });
       },
     }),
     {
@@ -276,9 +281,26 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
   )
 );
 
+export function waitForUploads(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const finish = () => {
+      unsubscribe();
+      signal.removeEventListener('abort', finish);
+      if (signal.aborted) reject(signal.reason);
+      else resolve();
+    };
+    const unsubscribe = useTransferCenterStore.subscribe(state => {
+      if (!state.uploadsPaused) finish();
+    });
+    signal.addEventListener('abort', finish);
+    if (!useTransferCenterStore.getState().uploadsPaused) finish();
+  });
+}
+
 export function suspendTransferAccount() {
   useTransferCenterStore.getState().runtime.dispose();
-  useTransferCenterStore.setState({ isOpen: false });
+  useTransferCenterStore.setState({ isOpen: false, uploadsPaused: false });
 }
 
 export function setTransferAccount(ownerId: number | null) {
@@ -289,5 +311,5 @@ export function setTransferAccount(ownerId: number | null) {
     return;
   }
   state.runtime.dispose();
-  useTransferCenterStore.setState({ ownerId, isOpen: false, transfers: [], runtime: new TransferRuntime() });
+  useTransferCenterStore.setState({ ownerId, isOpen: false, uploadsPaused: false, transfers: [], runtime: new TransferRuntime() });
 }
