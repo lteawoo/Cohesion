@@ -78,7 +78,44 @@ export async function cancelSession(item: UploadTransferItem, signal: AbortSigna
   if (result.status !== 'active') return { status: result.status, filename: result.filename ?? item.name };
 }
 
+function waitForRetry(signal: AbortSignal, delay: number) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const finish = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', finish);
+      signal.removeEventListener('abort', finish);
+      if (signal.aborted) reject(signal.reason);
+      else resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    window.addEventListener('online', finish);
+    signal.addEventListener('abort', finish);
+  });
+}
+
 export async function sendResumableUpload(
+  item: UploadTransferItem, file: File, signal: AbortSignal,
+  onOffset: (offset: number) => void, conflictPolicy?: UploadConflictPolicy
+): Promise<UploadResult> {
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await uploadAttempt(item, file, signal, onOffset, conflictPolicy);
+    } catch (error) {
+      signal.throwIfAborted();
+      const status = error instanceof Error && 'status' in error ? error.status : undefined;
+      const retryable = error instanceof TypeError || [408, 500, 502, 503, 504].includes(Number(status));
+      const current = findUpload(item.id);
+      if (!retryable || attempt >= 3 || !current?.resume?.sessionId) throw error;
+      // Always read the server offset or completion receipt before another write.
+      item = current;
+      await waitForRetry(signal, 500 * 2 ** attempt);
+    }
+  }
+}
+
+async function uploadAttempt(
   item: UploadTransferItem, file: File, signal: AbortSignal,
   onOffset: (offset: number) => void, conflictPolicy?: UploadConflictPolicy
 ): Promise<UploadResult> {
@@ -89,6 +126,8 @@ export async function sendResumableUpload(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: resume.targetPath, filename: file.name, size: file.size, conflictPolicy }),
   }));
+  signal.throwIfAborted();
+  if (resume.sessionId && state.id !== resume.sessionId) throw new Error('Invalid upload session');
   if (state.status !== 'active') return { status: state.status, filename: state.filename ?? file.name };
   if (!state.id || !Number.isSafeInteger(state.offset) || state.offset < 0 || state.offset > file.size) throw new Error('Invalid upload session');
   signal.throwIfAborted();
@@ -97,6 +136,7 @@ export async function sendResumableUpload(
   const activeUrl = sessionUrl(active);
   onOffset(state.offset);
   while (state.offset < file.size) {
+    signal.throwIfAborted();
     const end = Math.min(state.offset + CHUNK_BYTES, file.size);
     const response = await apiFetch(activeUrl, {
       method: 'PATCH', signal,
@@ -116,6 +156,7 @@ export async function sendResumableUpload(
     onOffset(state.offset);
   }
   const policy = conflictPolicy ? `&conflictPolicy=${conflictPolicy}` : '';
+  signal.throwIfAborted();
   const result = await sessionResponse(await apiFetch(activeUrl + policy, { method: 'POST', signal }));
   if (result.status === 'active') throw new Error('Upload was not completed');
   return { status: result.status, filename: result.filename ?? file.name };

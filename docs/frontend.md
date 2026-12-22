@@ -92,6 +92,7 @@ apps/frontend/src/
 - `features/browse/hooks/useUploadTransfers.ts`
   - 파일별 큐, 취소, 이름 충돌 선택 및 원본 재선택을 담당한다.
 - `features/browse/hooks/resumableUpload.ts`
+  - 열린 세션에서 연결 오류나 HTTP 408·500·502·503·504가 발생하면 0.5초, 1초, 2초 간격으로 최대 세 번 복구한다. 온라인 복귀 시 대기를 끝내고 서버가 확인한 위치 또는 완료 기록을 먼저 읽는다. 최초 생성과 단일 요청 전송은 반복하지 않는다.
   - 8 MiB 초과 파일을 4 MiB 단위로 보낸다. 같은 탭의 전송 센터에서 원본 이름·크기·수정 시각을 확인하고 원래 스페이스의 서버 수신 위치부터 재개한다. 작은 파일은 기존 multipart 경로를 사용한다.
 - `features/browse/hooks/useArchiveTransfers.ts`
   - archive prepare queue, polling, cancel, retry, browser handoff를 담당한다.

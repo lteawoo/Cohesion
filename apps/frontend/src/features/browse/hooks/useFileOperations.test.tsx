@@ -288,9 +288,21 @@ describe('useFileOperations transfer states', () => {
     const file = new File([new Uint8Array(chunk * 2 + 7)], 'large.bin', { lastModified: 1234 });
     const active = (offset: number) => jsonResponse({ id: 'session-1', status: 'active', offset });
     h.apiFetch.mockResolvedValueOnce(active(0)).mockResolvedValueOnce(active(chunk))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockRejectedValueOnce(new TypeError('offline'))
       .mockRejectedValueOnce(new TypeError('offline'));
     const initial = renderHook(() => useFileOperations('/', { id: 1 } as never));
-    await act(() => initial.result.current.handleFileUpload([file], '/reports'));
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        const upload = initial.result.current.handleFileUpload([file], '/reports');
+        await vi.advanceTimersByTimeAsync(3500);
+        await upload;
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     const [item] = useTransferCenterStore.getState().transfers;
     expect(item).toMatchObject({ status: 'failed', loaded: chunk, resume: { sessionId: 'session-1', targetPath: 'reports' } });
     initial.unmount();
@@ -303,15 +315,15 @@ describe('useFileOperations transfer states', () => {
       Object.defineProperty(input, 'files', { configurable: true, value: [new File(['wrong'], file.name)] });
       await act(async () => { input.dispatchEvent(new Event('change')); });
       expect(h.message.warning).toHaveBeenCalledWith('fileOperations.resumeFileMismatch');
-      expect(h.apiFetch).toHaveBeenCalledTimes(3);
+      expect(h.apiFetch).toHaveBeenCalledTimes(6);
 
       h.apiFetch.mockResolvedValueOnce(active(chunk * 2)).mockResolvedValueOnce(active(file.size))
         .mockResolvedValueOnce(jsonResponse({ status: 'uploaded', filename: file.name }));
       Object.defineProperty(input, 'files', { value: [file] });
       await act(async () => { input.dispatchEvent(new Event('change')); });
       await waitFor(() => expect(useTransferCenterStore.getState().transfers[0]).toMatchObject({ status: 'completed', spaceId: 1 }));
-      const [, patch] = h.apiFetch.mock.calls[4];
-      expect(h.apiFetch.mock.calls[4][0]).toBe('/api/spaces/1/files/upload-sessions?id=session-1');
+      const [, patch] = h.apiFetch.mock.calls[7];
+      expect(h.apiFetch.mock.calls[7][0]).toBe('/api/spaces/1/files/upload-sessions?id=session-1');
       expect(patch.headers['Upload-Offset']).toBe(String(chunk * 2));
       expect(patch.body.size).toBe(7);
     } finally {
