@@ -5,6 +5,7 @@ type Tile = {
   path: string;
   update: (version?: string) => void;
   visible: boolean;
+  ratio: number;
 };
 
 // One observer and one readiness queue per grid, including multi-space search results.
@@ -12,20 +13,22 @@ export class VisibleThumbnails {
   private tiles = new Map<Element, Tile>();
   private dirty = new Set<Tile>();
   private observer?: IntersectionObserver;
-  private request?: AbortController;
+  private request?: { controller: AbortController; batch: Tile[] };
 
   watch(node: Element, spaceId: number, path: string, update: Tile['update']) {
-    const tile: Tile = { spaceId, path, update, visible: false };
+    const tile: Tile = { spaceId, path, update, visible: false, ratio: 1 };
     if (!this.tiles.size) {
       window.addEventListener('cohesion:previews-changed', this.onChange);
       if (typeof IntersectionObserver !== 'undefined') {
         this.observer = new IntersectionObserver(entries => {
           for (const entry of entries) {
             const current = this.tiles.get(entry.target);
-            if (!current || current.visible === entry.isIntersecting) continue;
+            if (!current) continue;
+            current.ratio = entry.intersectionRatio ?? 1;
+            if (current.visible === entry.isIntersecting) continue;
             this.setVisible(current, entry.isIntersecting);
           }
-        });
+        }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
       }
     }
     this.tiles.set(node, tile);
@@ -40,8 +43,8 @@ export class VisibleThumbnails {
       if (this.tiles.size === 0) {
         this.observer?.disconnect();
         window.removeEventListener('cohesion:previews-changed', this.onChange);
-        this.request?.abort();
       }
+      this.schedule();
     };
   }
 
@@ -65,6 +68,11 @@ export class VisibleThumbnails {
 
   private scheduled = false;
   private schedule() {
+    // A slow response for an old viewport must not block the next one.
+    if (this.request && !this.request.batch.some(tile => tile.visible)) {
+      this.request.controller.abort();
+      this.request = undefined;
+    }
     if (this.scheduled || this.request || !this.dirty.size) return;
     this.scheduled = true;
     queueMicrotask(() => {
@@ -74,10 +82,11 @@ export class VisibleThumbnails {
   }
 
   private async flush() {
-    const first = this.dirty.values().next().value;
-    if (!first || this.request) return;
+    if (!this.dirty.size || this.request) return;
+    const queued = [...this.dirty].sort((a, b) => b.ratio - a.ratio);
+    const first = queued[0];
     const batch: Tile[] = [];
-    for (const tile of this.dirty) {
+    for (const tile of queued) {
       if (tile.spaceId !== first.spaceId) continue;
       batch.push(tile);
       this.dirty.delete(tile);
@@ -85,7 +94,7 @@ export class VisibleThumbnails {
     }
 
     const controller = new AbortController();
-    this.request = controller;
+    this.request = { controller, batch };
     let ready: Record<string, string> = {};
     try {
       const result = await apiFetch(`/api/spaces/${first.spaceId}/preview-status`, {
@@ -106,8 +115,10 @@ export class VisibleThumbnails {
           }
         }
       }
-      this.request = undefined;
-      this.schedule();
+      if (this.request?.controller === controller) {
+        this.request = undefined;
+        this.schedule();
+      }
     }
   }
 }
