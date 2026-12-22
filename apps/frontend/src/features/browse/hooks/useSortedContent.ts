@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { existingOrder, markInvalidDates, rememberOrder } from '../../../stores/listingOrder';
 import type { FileNode, SortConfig } from '../types';
 
 /**
@@ -13,21 +14,27 @@ export function useSortedContent<T extends FileNode>(
 ): T[] {
   const sortBy = sortConfig?.sortBy;
   const sortOrder = sortConfig?.sortOrder;
-  return useMemo(() => {
+  const sorted = useMemo(() => {
     if (!Array.isArray(content)) return [];
     if (!sortBy || !sortOrder) return content;
-    return sortFiles(content, { sortBy, sortOrder });
+    return existingOrder(content, sortBy, sortOrder) ?? sortFiles(content, { sortBy, sortOrder });
   }, [content, sortBy, sortOrder]);
+  useEffect(() => {
+    if (content && sortBy && sortOrder) rememberOrder(content, { sorted, sortBy, sortOrder });
+  }, [content, sorted, sortBy, sortOrder]);
+  return sorted;
 }
 
 export function sortFiles<T extends FileNode>(content: T[], { sortBy, sortOrder }: SortConfig): T[] {
   const direction = sortOrder === 'ascend' ? 1 : -1;
   if (sortBy === 'modTime') {
-    return content.map(file => ({ file, time: Date.parse(file.modTime) }))
-      .sort((a, b) => a.file.isDir !== b.file.isDir
+    const timed = content.map(file => ({ file, time: Date.parse(file.modTime) }));
+    const sorted = timed.sort((a, b) => a.file.isDir !== b.file.isDir
         ? (a.file.isDir ? -1 : 1)
         : direction * (a.time - b.time))
       .map(entry => entry.file);
+    if (timed.some(entry => !Number.isFinite(entry.time))) markInvalidDates(sorted);
+    return sorted;
   }
 
   if (sortBy === 'size') {

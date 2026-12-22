@@ -1,4 +1,5 @@
 import type { FileNode } from '@/features/browse/types';
+import { updateOrder } from './listingOrder';
 
 export const listingHeader = 'X-Cohesion-Listing';
 export const listingVersions = new WeakMap<FileNode[], string>();
@@ -25,5 +26,6 @@ export function applyListing(rows: FileNode[], base: string | undefined, respons
     else next.push(rows[i]);
   }
   if (removed !== remove.length || added !== put.length) throw new Error('Invalid listing positions');
+  updateOrder(rows, next, remove, put);
   return next;
 }
