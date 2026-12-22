@@ -2,6 +2,8 @@
 
 저장소 루트에서 Node 24와 인증된 GitHub CLI를 사용한다. GitHub Actions 실행 목록을 읽을 수 있어야 한다.
 
+배포 후보를 준비할 때 [cohesion-release-notes](../../.agents/skills/cohesion-release-notes/SKILL.md)로 `.github/release-notes/vX.Y.Z.md`에 한영 요약을 작성한다. 태그와 일치하는 파일만 GitHub 본문 상단에 붙는다. 파일이 없으면 기존 자동 본문과 하단 링크를 유지한다.
+
 1. 배포할 커밋을 체크아웃하고 `git status -sb`로 작업 상태를 확인한다.
 2. `node scripts/release/require-ci.mjs`로 현재 커밋의 CI를 조회한다. 이 명령은 태그를 만들지 않는다.
 3. 릴리즈 승인을 받은 뒤 `pnpm release:tag vX.Y.Z`에 실제 버전을 넣어 실행한다. 같은 커밋의 최신 main push CI가 성공하면 해당 커밋에 로컬 태그를 만든다.
