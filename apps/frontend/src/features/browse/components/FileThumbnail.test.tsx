@@ -9,7 +9,7 @@ import { VisibleThumbnails } from './visibleThumbnails';
 vi.mock('@/api/client', () => ({ apiFetch: vi.fn() }));
 
 let nodes: Element[];
-let notify: (entries: { target: Element; isIntersecting: boolean }[]) => void;
+let notify: (entries: { target: Element; isIntersecting: boolean; intersectionRatio?: number }[]) => void;
 const video = { spaceId: 4, path: '/trip/Part #1.mkv', name: 'Part #1.mkv', image: 'poster' as const, modified: '2026-12-03T10:00:00Z', size: 1024 };
 const photo = { ...video, path: '/trip/Portrait.jpg', name: 'Portrait.jpg', image: 'thumb' as const };
 const response = (ready: Record<string, string>) => Response.json({ ready });
@@ -91,6 +91,47 @@ it('discards an obsolete in-flight snapshot and aborts outstanding reads on unmo
   view.unmount();
   expect(signal?.aborted).toBe(true);
   await act(async () => finish(response({})));
+});
+
+it('prioritizes fully visible tiles and cancels only when the entire batch leaves', async () => {
+  const registry = new VisibleThumbnails();
+  const updates = [vi.fn(), vi.fn(), vi.fn()];
+  const stops = updates.map((update, i) => registry.watch(document.createElement('div'), i === 2 ? 5 : 4, String(i), update));
+  let release!: (result: Response) => void;
+  let finish!: (result: Response) => void;
+  vi.mocked(apiFetch).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const show = (i: number, ratio: number) => notify([{ target: nodes[i], isIntersecting: ratio > 0, intersectionRatio: ratio }]);
+  await act(async () => { show(2, 0.1); show(0, 0.5); show(1, 1); });
+  const first = vi.mocked(apiFetch).mock.calls[0][1];
+  expect(JSON.parse(String(first?.body)).paths).toEqual(['1', '0']);
+  await act(async () => show(0, 0));
+  expect(first?.signal?.aborted).toBe(false);
+  await act(async () => show(1, 0));
+  expect(first?.signal?.aborted).toBe(true);
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  await act(async () => release(response({ '0': 'stale' })));
+  expect(updates[0]).not.toHaveBeenCalledWith('stale');
+  await act(async () => finish(response({ '2': 'new' })));
+  expect(updates[2]).toHaveBeenCalledWith('new');
+  stops.forEach(stop => stop());
+});
+
+it('keeps the replacement request active after a cancelled response finishes late', async () => {
+  const registry = new VisibleThumbnails();
+  let release!: (result: Response) => void;
+  vi.mocked(apiFetch).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const first = registry.watch(document.createElement('div'), 4, 'a', vi.fn());
+  const second = registry.watch(document.createElement('div'), 5, 'b', vi.fn());
+  await act(async () => visible(true));
+  await act(async () => first());
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  await act(async () => release(response({})));
+  await act(async () => changed(5));
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  second();
+  expect(vi.mocked(apiFetch).mock.calls[1][1]?.signal?.aborted).toBe(true);
 });
 
 it('displays complete portrait covers from cached previews', async () => {
