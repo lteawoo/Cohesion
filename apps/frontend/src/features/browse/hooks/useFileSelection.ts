@@ -24,18 +24,13 @@ export function useFileSelection(): UseFileSelectionReturn {
         const anchor = lastSelectedIndexRef.current >= 0 ? lastSelectedIndexRef.current : index;
         const start = Math.min(anchor, index);
         const end = Math.max(anchor, index);
-        const rangeItems = new Set<string>();
-        for (let i = start; i <= end; i++) {
-          if (sortedContent[i]) {
-            rangeItems.add(sortedContent[i].path);
+        setSelectedItems(previous => {
+          const next = isToggle ? new Set(previous) : new Set<string>();
+          for (let i = start; i <= end; i++) {
+            if (sortedContent[i]) next.add(sortedContent[i].path);
           }
-        }
-
-        if (isToggle) {
-          setSelectedItems((prev) => new Set([...prev, ...rangeItems]));
-        } else {
-          setSelectedItems(rangeItems);
-        }
+          return next;
+        });
 
         // Shift 확장 시 anchor는 유지하고, 마지막 포커스 위치만 업데이트
         return;

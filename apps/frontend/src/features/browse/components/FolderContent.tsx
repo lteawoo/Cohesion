@@ -13,6 +13,7 @@ import type { FavoriteAction } from '../constants';
 import { useBrowseStore } from '@/stores/browseStore';
 import type { FileNode, SortConfig } from '../types';
 import { useFileSelection } from '../hooks/useFileSelection';
+import { useSelectedContent } from '../hooks/useSelectedContent';
 import { useExplorerProgress } from '../hooks/useExplorerProgress';
 import { useExplorerWindow } from '../hooks/useExplorerWindow';
 import { useLibraryActivity } from '../hooks/useLibraryActivity';
@@ -234,7 +235,8 @@ const FolderContent: React.FC = () => {
     else if (remoteStorage) void handleBulkDownload([record.path]);
     else openPreview(record.path);
   }, [handleNavigate, handleBulkDownload, openPreview, remoteStorage]);
-  const selectedItem = selectedItems.size === 1 ? contentByPath.get(Array.from(selectedItems)[0]) : undefined;
+  const { items: selectedFiles, filesOnly } = useSelectedContent(selectedItems, contentByPath);
+  const selectedItem = selectedItems.size === 1 ? selectedFiles[0] : undefined;
   const { ready: favoritesReady, isFavorite, setFavorite } = useFavorites();
   const showContextMenu = useContextMenuStore(state => state.openContextMenu);
   const favoriteForTarget = useCallback((target: { spaceId: number; path: string }): FavoriteAction | undefined => {
@@ -256,9 +258,7 @@ const FolderContent: React.FC = () => {
     return selectedSpace && !remoteStorage ? favoriteForTarget({ spaceId: selectedSpace.id, path: record.path }) : undefined;
   }, [favoriteForTarget, isSearchMode, remoteStorage, resolveSearchResult, selectedSpace]);
   const selectedFavorite = selectedItem && favoriteAction(selectedItem);
-  const selectedFiles = Array.from(selectedItems, path => contentByPath.get(path))
-    .filter((item): item is FileNode => !!item && !item.isDir);
-  const shareSelected = selectedSpace && openFileLinks && selectedFiles.length > 0 && selectedFiles.length === selectedItems.size
+  const shareSelected = selectedSpace && openFileLinks && filesOnly
     ? () => {
       if (selectedFiles.length === 1) {
         openFileLinks(selectedFiles[0].path);
@@ -407,16 +407,15 @@ const FolderContent: React.FC = () => {
 
   // itemsRef 메모리 정리 (sortedContent 변경 시)
   useEffect(() => {
-    const currentPaths = new Set(sortedContent.map(item => item.path));
     const itemsMap = itemsRef.current;
 
     // Map에서 더 이상 존재하지 않는 path 제거
     itemsMap.forEach((_, path) => {
-      if (!currentPaths.has(path)) {
+      if (!contentByPath.has(path)) {
         itemsMap.delete(path);
       }
     });
-  }, [sortedContent]);
+  }, [contentByPath]);
 
   useEffect(() => {
     selectedItemsRef.current = selectedItems;
@@ -1326,7 +1325,7 @@ const FolderContent: React.FC = () => {
       {!previewFile && (
         <ExplorerStatusBar spaceName={selectedSpace?.space_name} storageKind={selectedSpace?.source_kind} path={selectedPath}
           search={isSearchMode ? searchSource.query.trim() : undefined}
-          selection={isSearchMode ? [] : Array.from(selectedItems).flatMap(path => contentByPath.get(path) ?? [])}
+          selection={isSearchMode ? [] : selectedFiles}
           onNavigate={handleNavigate}>
           {transferPanel}
         </ExplorerStatusBar>
