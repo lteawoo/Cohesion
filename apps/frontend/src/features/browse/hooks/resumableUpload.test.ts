@@ -31,7 +31,8 @@ it('confirms lost chunk and completion responses before writing again', async ()
   const result = expect(send()).resolves.toMatchObject({ status: 'uploaded' });
   await vi.runAllTimersAsync();
   await result;
-  expect(request.mock.calls.map(call => call[1]?.method ?? 'GET')).toEqual(['GET', 'PATCH', 'GET', 'POST', 'GET']);
+  expect(request.mock.calls.map((call: Parameters<typeof apiFetch>) => call[1]?.method ?? 'GET'))
+    .toEqual(['GET', 'PATCH', 'GET', 'POST', 'GET']);
 });
 
 it('wakes on online and stops after three recovery attempts', async () => {
