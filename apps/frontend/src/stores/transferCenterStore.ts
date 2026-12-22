@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { forgetUpload, rememberUpload } from './uploadRestart';
 import { TransferRuntime } from '@/features/browse/hooks/transferRuntime';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
@@ -199,6 +200,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       upsertTransfer: (transfer) => {
         set((state) => {
           const nextTransfer = toBrowserTransferItem(transfer);
+          if (nextTransfer.kind === 'upload') rememberUpload(state.ownerId, nextTransfer);
           const transferIndex = state.transfers.findIndex((item) => item.id === transfer.id);
           const nextTransfers = transferIndex === -1
             ? [nextTransfer, ...state.transfers]
@@ -212,6 +214,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       },
 
       dismissTransfer: (transferId) => {
+        forgetUpload(get().ownerId, transferId);
         set((state) => {
           const nextTransfers = state.transfers.filter((transfer) => transfer.id !== transferId);
           return {
@@ -238,6 +241,7 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       },
 
       reset: () => {
+        forgetUpload(get().ownerId);
         get().runtime.dispose();
         set({ isOpen: false, transfers: [], runtime: new TransferRuntime() });
       },
@@ -279,6 +283,7 @@ export function suspendTransferAccount() {
 
 export function setTransferAccount(ownerId: number | null) {
   const state = useTransferCenterStore.getState();
+  if (state.ownerId !== ownerId) forgetUpload(state.ownerId);
   if (state.ownerId === ownerId) {
     if (state.runtime.session.signal.aborted) useTransferCenterStore.setState({ runtime: new TransferRuntime() });
     return;
