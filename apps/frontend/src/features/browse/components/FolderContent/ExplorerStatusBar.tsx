@@ -1,6 +1,6 @@
 import { storagePathName } from '@/features/externalStorage/drivePath';
 import type { StorageKind } from '@/features/externalStorage/api';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dropdown } from 'antd';
 import { EllipsisOutlined, FolderOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -71,8 +71,15 @@ function FolderPath({ spaceName, path, onNavigate, storageKind }: Pick<Props, 's
 export default function ExplorerStatusBar({ spaceName, storageKind, path, search, selection, onNavigate, children }: Props) {
   const { t } = useTranslation();
   const single = selection.length === 1 ? selection[0] : undefined;
-  const size = selection.length && selection.every(file => !file.isDir)
-    ? formatSize(selection.reduce((total, file) => total + file.size, 0)) : undefined;
+  const size = useMemo(() => {
+    if (!selection.length) return;
+    let total = 0;
+    for (const file of selection) {
+      if (file.isDir) return;
+      total += file.size;
+    }
+    return formatSize(total);
+  }, [selection]);
 
   return (
     <footer data-path-bar="true" data-selection-exclude="true" className="explorer-status"

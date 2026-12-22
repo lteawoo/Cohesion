@@ -2,6 +2,19 @@ import { render } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import ExplorerStatusBar from './ExplorerStatusBar';
 
+it('reuses totals on unrelated renders and drops totals for mixed selections', () => {
+  const readSize = vi.fn(() => 12);
+  const file = { name: 'a', path: 'a', get size() { return readSize(); }, isDir: false, modTime: '' };
+  const selection = [file];
+  const props = { path: '', onNavigate: vi.fn(), children: null };
+  const view = render(<ExplorerStatusBar {...props} selection={selection} />);
+  view.rerender(<ExplorerStatusBar {...props} selection={selection} />);
+  expect(readSize).toHaveBeenCalledTimes(1);
+  expect(view.getByTestId('selection-info').textContent).toContain('12');
+  view.rerender(<ExplorerStatusBar {...props} selection={[file, { ...file, isDir: true }]} />);
+  expect(view.getByTestId('selection-info').textContent).not.toContain(' · ');
+});
+
 it('keeps the current path and task button on the last line when selection changes', () => {
   const file = { name: 'video.mkv', path: 'album/video.mkv', size: 12, isDir: false, modTime: '' };
   const props = { spaceName: 'Library', path: 'album', onNavigate: vi.fn(), children: <button>Tasks</button> };
