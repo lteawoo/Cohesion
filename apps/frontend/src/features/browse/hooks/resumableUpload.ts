@@ -2,7 +2,7 @@ import type { TransferRuntime } from './transferRuntime';
 import { readFileOperationError } from '../fileOperationError';
 import i18n from '@/i18n';
 import { apiFetch } from '@/api/client';
-import { useTransferCenterStore } from '@/stores/transferCenterStore';
+import { useTransferCenterStore, waitForUploads } from '@/stores/transferCenterStore';
 import type { UploadTransferItem } from '@/stores/transferCenterStore';
 import type { UploadConflictPolicy, UploadResult } from './transferOperationsShared';
 
@@ -99,6 +99,7 @@ export async function sendResumableUpload(
   onOffset: (offset: number) => void, conflictPolicy?: UploadConflictPolicy
 ): Promise<UploadResult> {
   for (let attempt = 0; ; attempt++) {
+    if (useTransferCenterStore.getState().uploadsPaused) await waitForUploads(signal);
     signal.throwIfAborted();
     try {
       return await uploadAttempt(item, file, signal, onOffset, conflictPolicy);
@@ -136,6 +137,7 @@ async function uploadAttempt(
   const activeUrl = sessionUrl(active);
   onOffset(state.offset);
   while (state.offset < file.size) {
+    if (useTransferCenterStore.getState().uploadsPaused) await waitForUploads(signal);
     signal.throwIfAborted();
     const end = Math.min(state.offset + CHUNK_BYTES, file.size);
     const response = await apiFetch(activeUrl, {
@@ -156,6 +158,7 @@ async function uploadAttempt(
     onOffset(state.offset);
   }
   const policy = conflictPolicy ? `&conflictPolicy=${conflictPolicy}` : '';
+  if (useTransferCenterStore.getState().uploadsPaused) await waitForUploads(signal);
   signal.throwIfAborted();
   const result = await sessionResponse(await apiFetch(activeUrl + policy, { method: 'POST', signal }));
   if (result.status === 'active') throw new Error('Upload was not completed');

@@ -62,7 +62,7 @@ interface UseFileOperationsReturn {
   handleFileUpload: (files: UploadSource, targetPath: string) => Promise<void>;
   transfers: BrowserTransferItem[];
   cancelUpload: (transferId: string) => void;
-  retryTransfer: (transferId: string) => void;
+  retryTransfer: (transferId: string, source?: File) => void;
   dismissTransfer: (transferId: string) => void;
 }
 
@@ -282,8 +282,8 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     cancelArchiveTransfer(transferId);
   }, [cancelArchiveTransfer, cancelDirectDownload, cancelUploadTransfer]);
 
-  const retryTransfer = useCallback((transferId: string) => {
-    if (!retryUploadTransfer(transferId)) retryArchiveTransfer(transferId);
+  const retryTransfer = useCallback((transferId: string, source?: File) => {
+    if (!retryUploadTransfer(transferId, source) && !source) retryArchiveTransfer(transferId);
   }, [retryArchiveTransfer, retryUploadTransfer]);
 
   const handleFileUpload = useCallback(async (files: UploadSource, targetPath: string) => {

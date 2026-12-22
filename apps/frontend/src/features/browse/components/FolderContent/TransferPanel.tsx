@@ -25,7 +25,7 @@ import {
   useTransferCenterStore,
 } from '@/stores/transferCenterStore';
 import { useSpaceStore } from '@/stores/spaceStore';
-import type { BrowserTransferItem } from '@/stores/transferCenterStore';
+import type { BrowserTransferItem, UploadTransferItem } from '@/stores/transferCenterStore';
 
 import type { LibraryActivity, LibraryJob } from '../../hooks/useLibraryActivity';
 
@@ -35,7 +35,7 @@ interface TransferPanelProps {
   activityLoading?: boolean;
   isMobile: boolean;
   onCancelUpload: (transferId: string) => void;
-  onRetryTransfer?: (transferId: string) => void;
+  onRetryTransfer?: (transferId: string, source?: File) => void;
 }
 
 function formatTransferName(name: string, maxLength = 32): string {
@@ -170,8 +170,10 @@ function TransferRow({
 }): React.ReactElement {
   const { token } = theme.useToken();
   const { t } = useTranslation();
-  const label = getTransferLabel(transfer, t);
-  const statusText = getTransferStatusText(transfer, t);
+  const paused = useTransferCenterStore(state => state.uploadsPaused)
+    && transfer.kind === 'upload' && isActiveTransferStatus(transfer.status);
+  const label = paused ? { color: 'default', text: t('fileOperations.workerStatus.paused') } : getTransferLabel(transfer, t);
+  const statusText = paused ? label?.text : getTransferStatusText(transfer, t);
   const canWriteDestination = useSpaceStore(state => state.spaces.some(space => space.id === transfer.spaceId && space.can_write_files));
   const canResume = canWriteDestination && transfer.kind === 'upload' && Boolean(transfer.resume) && transfer.status === 'failed';
   const canCancel = canResume || (
@@ -295,11 +297,41 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
 }) => {
   const { token } = theme.useToken();
   const { t } = useTranslation();
-  const { transfers, isOpen, setOpen, toggleOpen, dismissTransfer, clearCompletedTransfers } = useTransferCenterStore();
+  const { transfers, isOpen, setOpen, toggleOpen, dismissTransfer, clearCompletedTransfers,
+    uploadsPaused, setUploadsPaused, runtime } = useTransferCenterStore();
+  const spaces = useSpaceStore(state => state.spaces);
+  const [skipped, setSkipped] = React.useState(false);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const instance = React.useId();
   const active = transfers.filter(item => isActiveTransferStatus(item.status));
   const recent = transfers.filter(item => !isActiveTransferStatus(item.status));
+  const hasUploads = active.some(item => item.kind === 'upload');
+  const archives = recent.filter(item => item.kind === 'archive' && item.status === 'failed' && item.spaceId && item.requestedPaths?.length);
+  const uploads = recent.filter((item): item is UploadTransferItem => item.kind === 'upload' && item.status === 'failed' && !!item.resume
+    && spaces.some(space => space.id === item.spaceId && space.can_write_files));
+  const retryUploads = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.onchange = () => {
+      const current = useTransferCenterStore.getState();
+      if (current.runtime !== runtime || runtime.session.signal.aborted) return;
+      const files = Array.from(input.files ?? []);
+      let matched = 0;
+      for (const item of uploads) {
+        const matches = files.filter(file => file.name === item.name && file.size === item.total
+          && file.lastModified === item.resume?.lastModified);
+        if (matches.length !== 1 || uploads.some(other => other !== item && other.name === item.name
+          && other.total === item.total && other.resume?.lastModified === item.resume?.lastModified)) continue;
+        if (!current.transfers.includes(item) || !useSpaceStore.getState().spaces.some(space =>
+          space.id === item.spaceId && space.can_write_files)) continue;
+        onRetryTransfer?.(item.id, matches[0]);
+        matched++;
+      }
+      setSkipped(matched !== files.length || matched !== uploads.length);
+    };
+    input.click();
+  };
   const workers = activity?.active ?? [];
   const { user } = useAuth();
   const pausedSpaces = activity?.spaces.filter(space => space.paused && !space.offline) ?? [];
@@ -355,6 +387,18 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       <Button size="small" type="text" aria-label={t('fileOperations.closeTasks')} icon={<CloseOutlined />} onClick={close} />
     </div>
     <div data-testid="transfer-center-list" style={{ overflowY: 'auto', overscrollBehavior: 'contain', maxHeight: isMobile ? '480px' : '420px' }}>
+      {(hasUploads || (onRetryTransfer && (uploads.length > 1 || archives.length > 1))) &&
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          {hasUploads && <Button size="small" onClick={() => setUploadsPaused(!uploadsPaused)}>
+            {t(uploadsPaused ? 'fileOperations.continueUploads' : 'fileOperations.pauseUploads')}
+          </Button>}
+          {onRetryTransfer && uploads.length > 1 && <Button size="small" onClick={retryUploads}>{t('fileOperations.retryUploads')}</Button>}
+          {onRetryTransfer && archives.length > 1 && <Button size="small" onClick={() => archives.forEach(item => onRetryTransfer(item.id))}>
+            {t('fileOperations.retryArchives')}
+          </Button>}
+        </div>}
+      {uploadsPaused && <p role="status">{t('fileOperations.pauseBoundary')}</p>}
+      {skipped && uploads.length > 0 && <p role="status">{t('fileOperations.retrySkipped')}</p>}
       {issueCount > 0 && <h3 className="explorer-job-group">{t('indexing.attention', { count: issueCount })}</h3>}
       {issues.map(space => <div className="explorer-job-row" key={space.spaceId}>
         <bdi>{space.spaceName}</bdi>
@@ -392,7 +436,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   }
   let state: 'busy' | 'waiting' | 'failure' | 'success' | 'idle' = 'idle';
   if (activeCount) {
-    state = !active.length && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
+    state = active.every(item => uploadsPaused && item.kind === 'upload') && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
     if (state === 'waiting') summary = t('fileOperations.workerStatus.paused');
   } else if (issueCount || history.some(job => ['failed', 'partial', 'expired'].includes(job.status) && !('scope' in job && resolved(job)))) {
     state = 'failure';
