@@ -307,7 +307,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   const recent = transfers.filter(item => !isActiveTransferStatus(item.status));
   const hasUploads = active.some(item => item.kind === 'upload');
   const archives = recent.filter(item => item.kind === 'archive' && item.status === 'failed' && item.spaceId && item.requestedPaths?.length);
-  const uploads = recent.filter((item): item is UploadTransferItem => item.kind === 'upload' && item.status === 'failed' && item.resume
+  const uploads = recent.filter((item): item is UploadTransferItem => item.kind === 'upload' && item.status === 'failed' && !!item.resume
     && spaces.some(space => space.id === item.spaceId && space.can_write_files));
   const retryUploads = () => {
     const input = document.createElement('input');
