@@ -48,3 +48,25 @@ test('only the requested tag on the verified revision is created', () => {
   checkRelease({ ...opts, execute });
   assert.deepEqual(calls[2], ['git', 'tag', '-a', opts.tag, sha, '-m', opts.tag]);
 });
+
+test('정식 태그와 일치하는 요약 파일만 GoReleaser 헤더로 전달한다', { skip: process.platform === 'win32' }, async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'release-header-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const workflow = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const script = workflow.split('id: notes')[1].split('run: |')[1].split('\n      - name:')[0];
+  const output = join(dir, 'output');
+  const notes = '.github/release-notes/v1.2.3.md';
+  mkdirSync(join(dir, '.github/release-notes'), { recursive: true });
+  writeFileSync(join(dir, notes), '## Changes');
+  for (const tag of ['v1.2.3', 'v1.2.4', 'v1.2.3-rc', '../v1.2.3']) {
+    writeFileSync(output, '');
+    execFileSync('bash', ['-eu', '-c', script], {
+      cwd: dir, env: { GITHUB_REF_NAME: tag, GITHUB_OUTPUT: output },
+    });
+    assert.equal(readFileSync(output, 'utf8').trim(), tag === 'v1.2.3' ? 'args=--release-header ' + notes : '');
+  }
+});

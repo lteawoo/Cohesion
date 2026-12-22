@@ -65,6 +65,16 @@ jobs:
           pnpm typecheck
           pnpm -C apps/frontend test
 
+      - name: Select optional bilingual release header
+        id: notes
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            notes=".github/release-notes/$GITHUB_REF_NAME.md"
+            if [[ -s "$notes" && ! -L "$notes" ]]; then
+              echo "args=--release-header $notes" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - name: Recheck main CI before publishing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,6 +85,6 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean --config .goreleaser.yaml
+          args: release --clean --config .goreleaser.yaml ${{ steps.notes.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
