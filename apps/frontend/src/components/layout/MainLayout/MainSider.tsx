@@ -2,13 +2,13 @@ import SpaceCreationFlow from "@/features/space/components/SpaceCreationFlow";
 import SpaceNavigation from "./SpaceNavigation";
 import { PlusOutlined, CloseOutlined, ShareAltOutlined, StarOutlined } from "@ant-design/icons";
 import { MdDelete } from "react-icons/md";
-import { Button, Layout, theme, App } from "antd";
+import { Button, Layout, theme } from "antd";
 import type { Space } from "@/features/space/types";
 import { useState } from "react";
 import { useSpaceStore } from "@/stores/spaceStore";
 import { useAuth } from "@/features/auth/useAuth";
 import SidePanelShell from "@/components/common/SidePanelShell";
-import { NavLink, useLocation } from "react-router";
+import { NavLink, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const { Sider } = Layout;
@@ -22,38 +22,16 @@ interface MainSiderProps {
 export default function MainSider({ onPathSelect, onClosePanel, containerType = "sider" }: MainSiderProps) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const { message, modal } = App.useApp();
   const location = useLocation();
   const { user } = useAuth();
   const canWriteSpaces = (user?.permissions ?? []).includes("space.write");
   const [addOpen, setAddOpen] = useState(false);
   const canOpenTrash = useSpaceStore(state => state.spaces.some(space => space.can_write_files));
-  const deleteSpaceAction = useSpaceStore((state) => state.deleteSpace);
-  const [isDeleting, setIsDeleting] = useState(false);
-
-  const handleDeleteSpace = (space: Space) => {
-    modal.confirm({
-      title: t("mainSider.deleteSpaceTitle"),
-      content: t("mainSider.deleteSpaceContent", { spaceName: space.space_name }),
-      okText: t("mainSider.delete"),
-      cancelText: t("mainSider.cancel"),
-      okButtonProps: { danger: true, loading: isDeleting },
-      onOk: async () => {
-        try {
-          setIsDeleting(true);
-          await deleteSpaceAction(space.id);
-          message.success(t("mainSider.deleteSuccess"));
-        } catch (error) {
-          message.error(
-            t("mainSider.deleteFailed", {
-              error: error instanceof Error ? error.message : t("mainSider.unknownError"),
-            })
-          );
-        } finally {
-          setIsDeleting(false);
-        }
-      },
-    });
+  const navigate = useNavigate();
+  const canManageSpaces = canWriteSpaces && user?.permissions.includes("space.read");
+  const handleManageSpace = (space: Space) => {
+    onClosePanel?.();
+    navigate("/settings/spaces?spaceId=" + space.id);
   };
 
   const panelContent = (
@@ -91,7 +69,7 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
           <SpaceNavigation
             isBrowsing={location.pathname === "/"}
             onSelect={(path, space) => onPathSelect?.(path, space)}
-            onDelete={canWriteSpaces ? handleDeleteSpace : undefined}
+            onManage={canManageSpaces ? handleManageSpace : undefined}
           />
           {user?.permissions.includes("file.read") && <NavLink className="layout-sider-link" to="/favorites" onClick={onClosePanel}>
             <StarOutlined aria-hidden="true" />

@@ -212,13 +212,14 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
 
           return {
             uploadsPaused: state.uploadsPaused && nextTransfers.some(item => item.kind === 'upload' && isActiveStatus(item.status)),
-            isOpen: transferIndex === -1 ? true : state.isOpen,
+            isOpen: state.isOpen || (transferIndex === -1 && state.runtime.pendingPanelId !== transfer.id),
             transfers: applyTerminalRetention(nextTransfers),
           };
         });
       },
 
       dismissTransfer: (transferId) => {
+        if (get().runtime.pendingPanelId === transferId) get().runtime.pendingPanelId = undefined;
         forgetUpload(get().ownerId, transferId);
         set((state) => {
           const nextTransfers = state.transfers.filter((transfer) => transfer.id !== transferId);
@@ -238,11 +239,12 @@ export const useTransferCenterStore = create<TransferCenterStore>()(
       },
 
       setOpen: (open) => {
+        get().runtime.pendingPanelId = undefined;
         set({ isOpen: open });
       },
 
       toggleOpen: () => {
-        set((state) => ({ isOpen: !state.isOpen }));
+        get().setOpen(!get().isOpen);
       },
 
       reset: () => {

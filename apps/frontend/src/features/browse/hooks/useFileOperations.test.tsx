@@ -199,6 +199,38 @@ describe('useFileOperations transfer states', () => {
     expect(useTransferCenterStore.getState().transfers[0].status).toBe('uploading');
   });
 
+  it.each(['quick', 'slow', 'failed', 'manual', 'batch'] as const)('respects %s upload panel behavior', async (mode: string) => {
+    h.apiUpload.mockReset();
+    vi.useFakeTimers();
+    try {
+      const pending = createDeferred<Response>();
+      h.apiUpload.mockImplementationOnce(() => pending.promise)
+        .mockImplementationOnce(() => Promise.resolve(jsonResponse({ status: 'uploaded' })));
+      const { result } = renderHook(() => useFileOperations('/', { id: 1 } as never));
+      const store = useTransferCenterStore.getState;
+      const files = [new File(['abc'], 'one.txt')];
+      if (mode === 'batch') files.push(new File(['xyz'], 'two.txt'));
+      let done!: Promise<void>;
+      act(() => { done = result.current.handleFileUpload(files, '/'); });
+      expect(store().isOpen).toBe(mode === 'batch');
+      if (mode === 'manual') act(() => { store().toggleOpen(); store().setOpen(false); });
+      if (mode === 'slow' || mode === 'manual') {
+        act(() => { vi.advanceTimersByTime(1100); });
+        expect(store().isOpen).toBe(mode === 'slow');
+      }
+      await act(async () => {
+        pending.resolve(jsonResponse({}, mode === 'failed' || mode === 'manual' ? 403 : 200));
+        await done;
+        vi.advanceTimersByTime(1500);
+      });
+      expect(store().isOpen).toBe(['failed', 'slow', 'batch'].includes(mode));
+      expect(store().transfers).toHaveLength(files.length);
+    } finally {
+      h.apiUpload.mockReset();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the newly selected space for a queued small upload', async () => {
     const first = createDeferred<Response>();
     const second = createDeferred<Response>();

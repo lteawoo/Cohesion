@@ -121,8 +121,8 @@ describe("SpaceNavigation", () => {
 
   it.each(["right click", "Shift+F10"])("opens authorized space actions from %s", async (activation: string) => {
     const user = userEvent.setup();
-    const onDelete = vi.fn();
-    const view = render(<SpaceNavigation isBrowsing onSelect={vi.fn()} onDelete={onDelete} />);
+    const onManage = vi.fn();
+    const view = render(<SpaceNavigation isBrowsing onSelect={vi.fn()} onManage={onManage} />);
 
     const root = view.getByRole("button", { name: alpha.space_name });
     if (activation === "right click") {
@@ -133,7 +133,9 @@ describe("SpaceNavigation", () => {
       root.focus();
       await user.keyboard("{Shift>}{F10}{/Shift}");
     }
-    await user.click(await view.findByRole("menuitem", { name: "삭제" }));
-    expect(onDelete).toHaveBeenCalledWith(alpha);
+    const manage = view.getByRole("button", { name: alpha.space_name + " 스페이스 관리" });
+    expect(document.activeElement).toBe(manage);
+    await user.keyboard("{Enter}");
+    expect(onManage).toHaveBeenCalledWith(alpha);
   });
 });

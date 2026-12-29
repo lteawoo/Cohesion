@@ -67,7 +67,7 @@ const AccountSettings = () => {
     role: 'user',
   });
   const [permissionTarget, setPermissionTarget] = useState<AccountUser | null>(null);
-  const [spaceList, setSpaceList] = useState<{ id: number; name: string }[]>([]);
+  const [spaceList, setSpaceList] = useState<{ id: number; name: string; external?: boolean }[]>([]);
   const [spacePermissionMap, setSpacePermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [permissionSaving, setPermissionSaving] = useState(false);
@@ -217,7 +217,7 @@ const AccountSettings = () => {
         permissionMap[item.spaceId] = item.permission;
       });
 
-      setSpaceList(spaces?.map((space) => ({ id: space.id, name: space.space_name }))
+      setSpaceList(spaces?.map((space) => ({ id: space.id, name: space.space_name, external: !!space.source_kind }))
         ?? permissions.map(({ spaceId: id }) => ({ id, name: t('accountSettings.spaceId', { id }) })));
       setSpacePermissionMap(permissionMap);
       setPermissionTarget(account);
@@ -450,9 +450,12 @@ const AccountSettings = () => {
                 <div key={space.id} style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <Text strong>{space.name}</Text>
+                    {permissionTarget?.role === 'admin' && <div>{t('spaceSettings.adminAccess')}</div>}
+                    {space.external && <div>{t('spaceSettings.externalReadOnly')}</div>}
                   </div>
                   <Select
-                  style={{ width: 140 }}
+                  aria-label={space.name + ' · ' + t('spaceSettings.memberColumnPermission')}
+                  style={{ width: 154 }}
                   disabled={!canWrite}
                   value={spacePermissionMap[space.id] ?? 'none'}
                   options={[

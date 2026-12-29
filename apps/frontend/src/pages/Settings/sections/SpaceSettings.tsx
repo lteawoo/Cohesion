@@ -32,12 +32,15 @@ interface SpaceMemberRow {
   assignedPermission?: SpacePermission;
 }
 
-const SpaceSettings = () => {
+const SpaceSettings = ({ requestedId = null, onPick }: {
+  requestedId?: string | null;
+  onPick?: (id: number) => void;
+}) => {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
   const { user } = useAuth();
   const [indexTarget, setIndexTarget] = useState<IndexTarget>();
-  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageLoading, setUsageLoading] = useState(true);
   const [spaceUsages, setSpaceUsages] = useState<SpaceUsageItem[]>([]);
   const [nameDrafts, setNameDrafts] = useState<Record<number, string>>({});
   const [quotaDrafts, setQuotaDrafts] = useState<Record<number, number | null>>({});
@@ -48,7 +51,7 @@ const SpaceSettings = () => {
   const [memberSaving, setMemberSaving] = useState(false);
   const [memberAccounts, setMemberAccounts] = useState<AccountUser[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<SpaceMember[]>([]);
-  const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState(requestedId);
   const [memberPermissionMap, setMemberPermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const renameSpace = useSpaceStore((state) => state.renameSpace);
@@ -59,8 +62,11 @@ const SpaceSettings = () => {
   const canWriteSpaceSettings = permissions.includes('space.write');
   const canReadSpaceMembers = canReadSpaceSettings && permissions.includes('account.read');
   const canWriteSpaceMembers = canWriteSpaceSettings && permissions.includes('account.write');
-  const current = spaceUsages.find(item => item.spaceId === selectedSpaceId) ?? spaceUsages[0];
+  const current = selectedSpaceId === null ? spaceUsages[0]
+    : spaceUsages.find(item => String(item.spaceId) === selectedSpaceId);
   const activeSpaceId = current?.spaceId ?? null;
+  const external = useSpaceStore(state => !!state.spaces?.find(space => space.id === activeSpaceId)?.source_kind);
+  const missing = selectedSpaceId !== null && !current && !usageLoading;
 
   const permissionLabel = useCallback((permission?: SpacePermission) => {
     switch (permission) {
@@ -150,11 +156,6 @@ const SpaceSettings = () => {
       setSpaceMembers([]);
       setMemberPermissionMap({});
     }
-    setSelectedSpaceId((current) => (
-      current != null && spaceUsages.some((item) => item.spaceId === current)
-        ? current
-        : spaceUsages[0]?.spaceId ?? null
-    ));
   }, [canReadSpaceMembers, spaceUsages]);
 
   useEffect(() => {
@@ -404,7 +405,7 @@ const SpaceSettings = () => {
         <label htmlFor="settings-space">{t('spaceSettings.memberSpacePlaceholder')}</label>
         <Select<number>
           id="settings-space"
-          disabled={memberSaving || usageLoading || !current || rowSaving[current.spaceId]}
+          disabled={memberSaving || usageLoading || !spaceUsages.length || (current && rowSaving[current.spaceId])}
           value={activeSpaceId ?? undefined}
           placeholder={t('spaceSettings.memberSpacePlaceholder')}
           aria-label={t('spaceSettings.memberSpacePlaceholder')}
@@ -413,7 +414,10 @@ const SpaceSettings = () => {
             value: item.spaceId,
             label: item.spaceName,
           }))}
-          onChange={(value: number | undefined) => setSelectedSpaceId(value ?? null)}
+          onChange={(value: number) => {
+            if (onPick) onPick(value);
+            else setSelectedSpaceId(String(value));
+          }}
         />
         <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
           {t('spaceSettings.refresh')}
@@ -431,7 +435,8 @@ const SpaceSettings = () => {
               {renderSpaceEditor(current)}
             </details>
           )}
-          {!current && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
+          {missing && <p role="status">{t('spaceSettings.targetMissing')}</p>}
+          {!current && !missing && !usageLoading && <Text type="secondary">{t('spaceSettings.emptyText')}</Text>}
         </SettingGroup>
         {canReadSpaceMembers ? (
           <SettingGroup title={t('spaceSettings.memberTitle')}>
@@ -460,7 +465,7 @@ const SpaceSettings = () => {
                 {canWriteSpaceMembers ? t('spaceSettings.memberDescription') : t('spaceSettings.memberReadOnlyDescription')}
               </Text>
               {activeSpaceId == null ? (
-                <Text type="secondary">{t('spaceSettings.memberEmptySpaces')}</Text>
+                !missing && <Text type="secondary">{t('spaceSettings.memberEmptySpaces')}</Text>
               ) : (
                 <div aria-busy={memberLoading}>
                   {loadedMemberSpaceId === activeSpaceId && (memberRows.length ? memberRows.map(item => (
@@ -468,6 +473,8 @@ const SpaceSettings = () => {
                       <div>
                         <strong>{item.nickname || item.username}</strong>
                         <small>{item.nickname && <bdi>{item.username}</bdi>} {item.role && <span>{item.role}</span>}</small>
+                        {item.role === 'admin' && <small>{t('spaceSettings.adminAccess')}</small>}
+                        {external && <small>{t('spaceSettings.externalReadOnly')}</small>}
                       </div>
                       {memberControl(item)}
                     </div>
@@ -478,7 +485,7 @@ const SpaceSettings = () => {
           </SettingGroup>
         ) : null}
       </div>
-      {spaceUsages.length > 1 && <details className="settings-card admin-disclosure">
+      {current && spaceUsages.length > 1 && <details className="settings-card admin-disclosure">
         <summary>{t('settingsPage.admin.compareUsage')}</summary>
         <div className="space-settings-usage-list">
           {spaceUsages.filter(item => item.spaceId !== activeSpaceId).map(item => (

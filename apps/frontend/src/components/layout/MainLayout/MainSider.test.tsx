@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
   };
 
   return {
+    navigate: vi.fn(),
     deleteSpace,
     permissionsState,
     spaceState,
@@ -29,6 +30,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('react-router', () => ({
+  useNavigate: () => h.navigate,
   useLocation: () => ({ pathname: '/' }),
   NavLink: ({ to, onClick, children }: { to: string; onClick?: () => void; children: ReactNode }) => (
     <a href={to} onClick={(event) => {
@@ -60,8 +62,14 @@ vi.mock('@/features/space/components/DirectorySetupModal', () => ({
 }));
 
 vi.mock('./SpaceNavigation', () => ({
-  default: ({ onSelect }: { onSelect: (path: string, space: typeof h.spaceState.spaces[number]) => void }) => (
-    <button type="button" onClick={() => onSelect('docs', h.spaceState.spaces[0])}>docs</button>
+  default: ({ onSelect, onManage }: {
+    onSelect: (path: string, space: typeof h.spaceState.spaces[number]) => void;
+    onManage?: (space: typeof h.spaceState.spaces[number]) => void;
+  }) => (
+    <>
+      <button type="button" onClick={() => onSelect('docs', h.spaceState.spaces[0])}>docs</button>
+      {onManage && <button onClick={() => onManage(h.spaceState.spaces[0])}>manage</button>}
+    </>
   ),
 }));
 
@@ -133,6 +141,19 @@ describe('MainSider space write policy', () => {
     h.permissionsState.permissions = [];
     h.permissionsState.role = 'user';
     h.spaceState.spaces[0].can_write_files = false;
+  });
+
+  it('requires both permissions and closes the panel before opening the requested settings', async () => {
+    const onClosePanel = vi.fn();
+    const panel = <MainSider containerType="panel" onClosePanel={onClosePanel} />;
+    h.permissionsState.permissions = ['space.write'];
+    const view = render(panel);
+    expect(view.queryByText('manage')).toBeNull();
+    h.permissionsState.permissions.push('space.read');
+    view.rerender(<MainSider containerType="panel" onClosePanel={onClosePanel} />);
+    await userEvent.click(view.getByText('manage'));
+    expect(onClosePanel).toHaveBeenCalledOnce();
+    expect(h.navigate).toHaveBeenCalledWith('/settings/spaces?spaceId=1');
   });
 
   it('shows add-space action and opens modal for users with space.write', async () => {

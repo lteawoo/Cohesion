@@ -1,10 +1,10 @@
 import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
 import {
-  ApartmentOutlined, CloudOutlined, DeleteOutlined, FolderFilled, FolderOpenOutlined, HddOutlined, SettingOutlined,
+  ApartmentOutlined, CloudOutlined, FolderFilled, FolderOpenOutlined, HddOutlined, SettingOutlined,
 } from "@ant-design/icons";
-import { Button, Dropdown } from "antd";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "antd";
+import { useLayoutEffect, useRef } from "react";
 import type { FocusEvent, MouseEvent, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { Space } from "@/features/space/types";
@@ -14,7 +14,7 @@ import { useSpaceStore } from "@/stores/spaceStore";
 interface SpaceNavigationProps {
   isBrowsing: boolean;
   onSelect: (path: string, space: Space) => void;
-  onDelete?: (space: Space) => void;
+  onManage?: (space: Space) => void;
 }
 
 interface SpaceHeaderProps {
@@ -23,7 +23,7 @@ interface SpaceHeaderProps {
   isActive: boolean;
   isCurrentRoot: boolean;
   onSelect: () => void;
-  onDelete?: (space: Space) => void;
+  onManage?: (space: Space) => void;
 }
 
 function revealFocusedFolder({ currentTarget, target }: FocusEvent<HTMLDivElement>) {
@@ -40,9 +40,9 @@ function revealFocusedFolder({ currentTarget, target }: FocusEvent<HTMLDivElemen
   });
 }
 
-function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, onDelete }: SpaceHeaderProps) {
+function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, onManage }: SpaceHeaderProps) {
   const { t } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const manageRef = useRef<HTMLButtonElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -72,14 +72,14 @@ function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, 
         className="space-nav-row space-nav-root"
         aria-current={isCurrentRoot ? "location" : undefined}
         onClick={onSelect}
-        onContextMenu={onDelete ? (event) => {
+        onContextMenu={onManage ? (event) => {
           event.preventDefault();
-          setMenuOpen(true);
+          manageRef.current?.focus();
         } : undefined}
-        onKeyDown={onDelete ? (event) => {
+        onKeyDown={onManage ? (event) => {
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault();
-            setMenuOpen(true);
+            manageRef.current?.focus();
           }
         } : undefined}
       >
@@ -87,40 +87,22 @@ function SpaceHeader({ rootButtonRef, space, isActive, isCurrentRoot, onSelect, 
         <bdi className="space-nav-label">{space.space_name}</bdi>
       </button>
       <SpaceConnectionNotice space={space} />
-      {onDelete && (
-        <Dropdown
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          trigger={["click"]}
-          autoFocus
-          menu={{
-            items: [{
-              key: "delete",
-              icon: <DeleteOutlined aria-hidden="true" />,
-              label: t("mainSider.delete"),
-              danger: true,
-              onClick: () => {
-                setMenuOpen(false);
-                onDelete(space);
-              },
-            }],
-          }}
-        >
-          <Button
-            type="text"
-            className="space-nav-menu-button"
-            icon={<SettingOutlined aria-hidden="true" />}
-            aria-label={t("mainSider.spaceActions", { spaceName: space.space_name })}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-          />
-        </Dropdown>
+      {onManage && (
+        <Button
+          ref={manageRef}
+          type="text"
+          className="space-nav-menu-button"
+          icon={<SettingOutlined aria-hidden="true" />}
+          aria-label={t("mainSider.spaceActions", { spaceName: space.space_name })}
+          title={t("mainSider.spaceActions", { spaceName: space.space_name })}
+          onClick={() => onManage(space)}
+        />
       )}
     </div>
   );
 }
 
-export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: SpaceNavigationProps) {
+export default function SpaceNavigation({ isBrowsing, onSelect, onManage }: SpaceNavigationProps) {
   const { t } = useTranslation();
   const spaces = useSpaceStore((state) => state.spaces);
   const spacesLoading = useSpaceStore((state) => state.isLoading);
@@ -187,7 +169,7 @@ export default function SpaceNavigation({ isBrowsing, onSelect, onDelete }: Spac
               isActive={isActive}
               isCurrentRoot={isActive && !selectedPath}
               onSelect={() => onSelect("", space)}
-              onDelete={onDelete}
+              onManage={onManage}
             />
             {isActive && (
               <div className="space-nav-folder" onFocus={revealFocusedFolder}>

@@ -247,6 +247,17 @@ describe('AccountSettings', () => {
     expect(h.messageApi.error).not.toHaveBeenCalled();
   });
 
+  it('explains admin and external access without replacing the direct grant', async () => {
+    vi.mocked(listAccounts).mockResolvedValue([{ ...accountUser, role: 'admin' }]);
+    vi.mocked(listSpaces).mockResolvedValue([{ ...spaceItem, source_kind: 'smb' }]);
+    const view = render(<AccountSettings />);
+    await view.findByText('member');
+    await userEvent.click(view.getByRole('button', { name: 'accountSettings.spacePermissionsButton' }));
+    expect(await view.findByText('spaceSettings.adminAccess')).toBeTruthy();
+    expect(view.getByText('spaceSettings.externalReadOnly')).toBeTruthy();
+    expect((view.getByRole('combobox') as HTMLSelectElement).value).toBe('manage');
+  });
+
   it('preserves manage permission when account space permissions are loaded and saved', async () => {
     const user = userEvent.setup();
     const view = render(<AccountSettings />);
