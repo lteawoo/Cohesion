@@ -53,7 +53,7 @@ it('protects system roles and preserves grants from other groups when saving the
   expect(session.refresh).toHaveBeenCalledOnce();
 });
 
-it.each(['continue', 'discard'])('handles %s when switching roles with unsaved permissions', async action => {
+it.each(['continue', 'discard'])('handles %s when switching roles with unsaved permissions', async (action: string) => {
   session.permissions.push('account.write');
   const user = userEvent.setup();
   const view = render(<App><PermissionSettings /></App>);
