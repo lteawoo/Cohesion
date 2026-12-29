@@ -71,23 +71,27 @@ function FolderPath({ spaceName, path, onNavigate, storageKind }: Pick<Props, 's
 export default function ExplorerStatusBar({ spaceName, storageKind, path, search, selection, onNavigate, children }: Props) {
   const { t } = useTranslation();
   const single = selection.length === 1 ? selection[0] : undefined;
-  const size = useMemo(() => {
-    if (!selection.length) return;
+  const summary = useMemo(() => {
+    let folders = 0;
     let total = 0;
     for (const file of selection) {
-      if (file.isDir) return;
-      total += file.size;
+      if (file.isDir) folders++;
+      else if (!folders) total += file.size;
     }
-    return formatSize(total);
+    return { folders, files: selection.length - folders, size: !folders && selection.length ? formatSize(total) : undefined };
   }, [selection]);
+  const selectionLabel = single?.name ?? [
+    summary.files && t('folderContent.selectedFiles', { count: summary.files }),
+    summary.folders && t('folderContent.selectedFolders', { count: summary.folders }),
+  ].filter(Boolean).join(', ');
 
   return (
     <footer data-path-bar="true" data-selection-exclude="true" className="explorer-status"
       onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}>
-      {selection.length > 0 && <div data-testid="selection-info" className="explorer-selection-info">
-        <bdi title={single?.name}>{single?.name || t('folderContent.selectedCount', { count: selection.length })}</bdi>
-        {size && <span> · {size}</span>}
+      {selection.length > 0 && <div data-testid="selection-info" className="explorer-selection-info" role="status">
+        <bdi title={selectionLabel}>{selectionLabel}</bdi>
+        {summary.size && <span> · {summary.size}</span>}
       </div>}
       <div className="explorer-status-main">
         {search !== undefined ? (

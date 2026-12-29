@@ -17,6 +17,17 @@
   grid-area: location;
 }
 
+.folder-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-toolbar-title .ant-tag {
+  flex: none;
+  margin-inline-end: 0;
+}
+
 .folder-toolbar-location h1,
 .folder-toolbar-parent {
   overflow: hidden;
