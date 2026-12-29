@@ -1,5 +1,5 @@
 import { IndexDialog, type IndexTarget } from '@/features/space/IndexDialog';
-import SearchControls from '@/features/search/components/SearchControls';
+import SearchControls, { AppliedSearchFilters } from '@/features/search/components/SearchControls';
 import { useAuth } from '@/features/auth/useAuth';
 import { SpaceConnectionNotice } from '@/features/space/SpaceConnectionNotice';
 import { storagePathName } from '@/features/externalStorage/drivePath';
@@ -1079,6 +1079,8 @@ const FolderContent: React.FC = () => {
           </div>
         )}
       </div>
+
+      {isSearchMode && !previewFile && !selectedItems.size && <AppliedSearchFilters />}
 
       <div style={{ display: 'flex', gap: 16, flex: 1, minWidth: 0, minHeight: 0 }}>
         <div

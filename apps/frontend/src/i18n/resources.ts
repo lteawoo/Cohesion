@@ -242,6 +242,7 @@ const koTranslations = {
   },
   searchFilters: {
     title: "검색 필터", relevance: "관련도순", scope: "검색 범위", all: "전체 스페이스",
+    applied: "적용한 검색 필터", remove: "{{condition}} 해제", clearAll: "전체 해제",
     restart: "이전 위치에서 이어갈 수 없습니다. 다시 시도하면 처음부터 검색합니다.",
     current: "현재 폴더에서 검색", folderPath: "폴더 경로", folderHint: "비우면 스페이스 전체 검색",
     kind: "유형", any: "전체", file: "파일", folder: "폴더", image: "이미지", video: "동영상",
@@ -1497,6 +1498,7 @@ const enTranslations = {
   },
   searchFilters: {
     title: "Search filters", relevance: "Relevance", scope: "Search in", all: "All spaces",
+    applied: "Applied search filters", remove: "Remove {{condition}}", clearAll: "Clear all",
     restart: "This page is no longer available. Retry to search from the beginning.",
     current: "Use current folder", folderPath: "Folder path", folderHint: "Leave blank for the entire space",
     kind: "Type", any: "All", file: "Files", folder: "Folders", image: "Images", video: "Videos",

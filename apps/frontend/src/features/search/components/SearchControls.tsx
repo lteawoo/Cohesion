@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Input, Modal, Select, Tooltip } from 'antd';
-import { FilterOutlined } from '@ant-design/icons';
+import { CloseOutlined, FilterOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useBrowseStore } from '@/stores/browseStore';
@@ -35,6 +35,58 @@ function readFilters(params: URLSearchParams) {
   };
 }
 
+type FilterField = typeof fields[number];
+
+export function AppliedSearchFilters() {
+  const { t } = useTranslation();
+  const [params, update] = useSearchParams();
+  const spaces = useSpaceStore(s => s.spaces);
+  const applied = fields.filter(key => params.get(key));
+  if (!applied.length) return null;
+
+  const values = readFilters(params);
+  const label = (key: FilterField) => {
+    const value = values[key] || params.get(key);
+    if (key === 'spaceId') {
+      const space = spaces.find(s => !s.source_kind && String(s.id) === value);
+      return t('searchFilters.scope') + ' ' + (space?.space_name ?? '#' + value);
+    }
+    if (key === 'folder') return t('searchFilters.folderPath') + ' /' + value;
+    if (key === 'kind' && kinds.some(kind => kind === value)) {
+      return t('searchFilters.kind') + ' ' + t('searchFilters.' + value);
+    }
+    return t('searchFilters.' + key) + ' ' + value;
+  };
+  const remove = (field?: FilterField) => {
+    const next = new URLSearchParams(params);
+    if (field) {
+      next.delete(field);
+      if (field === 'spaceId') next.delete('folder');
+    } else {
+      fields.forEach(key => next.delete(key));
+    }
+    const remaining = applied.filter(key => next.has(key));
+    const index = field ? applied.indexOf(field) : 0;
+    const focusKey = remaining[index] ?? remaining.at(-1);
+    document.getElementById(focusKey ? 'search-remove-' + focusKey : 'open-search-filters')?.focus();
+    update(next);
+  };
+
+  return <div className="applied-filters" role="group" aria-label={t('searchFilters.applied')}
+    data-selection-exclude="true" onClick={event => event.stopPropagation()}>
+    <div className="applied-filters-list">
+      {applied.map(key => {
+        const condition = label(key);
+        return <Button key={key} id={'search-remove-' + key} data-filter={key} title={condition}
+          aria-label={t('searchFilters.remove', { condition })} onClick={() => remove(key)}>
+          <bdi>{condition}</bdi><CloseOutlined aria-hidden />
+        </Button>;
+      })}
+    </div>
+    <Button type="link" onClick={() => remove()}>{t('searchFilters.clearAll')} ({applied.length})</Button>
+  </div>;
+}
+
 export default function SearchControls() {
   const { t } = useTranslation();
   const [params, update] = useSearchParams();
@@ -52,7 +104,7 @@ export default function SearchControls() {
     else next.delete('sort');
     update(next);
   };
-  const active = fields.some(key => params.has(key));
+  const active = fields.some(key => params.get(key));
   const invalid = draft && ((draft.from && draft.until && draft.from > draft.until)
     || (draft.minSize && draft.maxSize && Number(draft.minSize) > Number(draft.maxSize)));
   const save = () => {
@@ -71,7 +123,7 @@ export default function SearchControls() {
   return <>
     <FileSortSelect value={order} onChange={changeSort} defaultOrder={{ label: t('searchFilters.relevance'), select: () => changeSort() }} />
     <Tooltip title={t('searchFilters.title')}>
-      <Button type={active ? 'primary' : 'default'} aria-pressed={active} icon={<FilterOutlined />}
+      <Button id="open-search-filters" type={active ? 'primary' : 'default'} aria-pressed={active} icon={<FilterOutlined />}
         aria-label={t('searchFilters.title')} onClick={() => setDraft(readFilters(params))} />
     </Tooltip>
     <Modal open={!!draft} title={t('searchFilters.title')} onCancel={() => setDraft(null)}
