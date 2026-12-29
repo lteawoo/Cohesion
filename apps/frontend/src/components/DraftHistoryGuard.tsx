@@ -2,6 +2,27 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { Outlet, useBlocker, useLocation, type BlockerFunction } from 'react-router';
 import { DraftHistoryContext, useDiscardChanges } from './useDiscardChanges';
 
+// Install before createBrowserRouter. At the window target, Chrome can call
+// popstate listeners in registration order even when capture is requested.
+function watchHistoryReturns() {
+  let target: number | undefined;
+  window.addEventListener('popstate', event => {
+    if (target === undefined) return;
+    const arrived = event.state?.idx;
+    // React Router expects the next POP to be its return to the draft. A
+    // queued second traversal can replace that return before it reaches us.
+    if (Number.isInteger(arrived) && arrived !== target) {
+      event.stopImmediatePropagation();
+      window.history.go(target - arrived);
+      return;
+    }
+    target = undefined;
+  });
+  return (index: number) => { target = index; };
+}
+
+const expectReturn = watchHistoryReturns();
+
 export default function DraftHistoryGuard() {
   // Settings and the indexing dialog can both have drafts. The router supports one blocker.
   const drafts = useRef(0);
@@ -15,27 +36,14 @@ export default function DraftHistoryGuard() {
   }), []);
   const confirmDiscard = useDiscardChanges(false);
   const location = useLocation();
-  const restoring = useRef(false);
+  const currentIndex = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    // React Router expects the next popstate after a blocked POP to be its
-    // return to this entry. A second queued traversal can interrupt that return.
-    const origin = window.history.state?.idx;
-    const finishReturn = (event: PopStateEvent) => {
-      if (!restoring.current) return;
-      const arrived = event.state?.idx;
-      if (Number.isInteger(origin) && Number.isInteger(arrived) && arrived !== origin) {
-        event.stopImmediatePropagation();
-        window.history.go(origin - arrived);
-        return;
-      }
-      restoring.current = false;
-    };
-    window.addEventListener('popstate', finishReturn, true);
-    return () => window.removeEventListener('popstate', finishReturn, true);
+    currentIndex.current = window.history.state?.idx;
   }, [location.key]);
   const blocker = useBlocker(useCallback<BlockerFunction>(({ historyAction }) => {
     if (historyAction !== 'POP' || !drafts.current) return false;
-    restoring.current = Number.isInteger(window.history.state?.idx);
+    const index = currentIndex.current;
+    if (index !== undefined && Number.isInteger(window.history.state?.idx)) expectReturn(index);
     return true;
   }, []));
   const ask = useEffectEvent(() => {
