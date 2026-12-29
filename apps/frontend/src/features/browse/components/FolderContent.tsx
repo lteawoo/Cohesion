@@ -390,7 +390,7 @@ const FolderContent: React.FC = () => {
     refreshCurrentFolder,
   });
 
-  const isAnyModalOpen = !!indexTarget ||
+  const isAnyModalOpen = !!indexTarget || fileRequestOpen ||
     modals.destination.visible || modals.rename.visible || modals.createFolder.visible || isTrashModalOpen || (canManageLinks && downloadLinks?.spaceId === selectedSpace?.id);
 
   // Box selection (Grid 뷰 전용)
@@ -900,7 +900,7 @@ const FolderContent: React.FC = () => {
       {canManageLinks && downloadLinks && downloadLinks.spaceId === selectedSpace?.id && (
         <DownloadLinkManager key={JSON.stringify(downloadLinks)} {...downloadLinks} onClose={() => setDownloadLinks(null)} />
       )}
-      {fileRequestOpen && canWriteFiles && selectedSpace && <FileRequestManager key={selectedSpace.id + selectedPath} spaceId={selectedSpace.id} folder={selectedPath} onClose={() => setFileRequestOpen(false)} />}
+      {fileRequestOpen && canWriteFiles && selectedSpace && <FileRequestManager key={`request:${selectedSpace.id}:${selectedPath}`} spaceId={selectedSpace.id} spaceName={selectedSpace.space_name} folder={selectedPath} onClose={() => setFileRequestOpen(false)} />}
       {canWriteFiles && <input
         ref={fileInputRef}
         type="file"
@@ -1111,6 +1111,7 @@ const FolderContent: React.FC = () => {
                 onUpload={handleUploadClick}
                 onManageLinks={canManageLinks && selectedSpace ? () => setDownloadLinks({ spaceId: selectedSpace.id }) : undefined}
                 onFileRequest={() => setFileRequestOpen(true)}
+                onCreateFolder={() => openModal('createFolder', { folderName: '' })}
                 onViewModeChange={setViewMode}
                 onSortChange={setSortConfig}
               />

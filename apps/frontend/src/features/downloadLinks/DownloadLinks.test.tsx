@@ -50,8 +50,8 @@ it('revokes an existing link from the space-wide list', async () => {
   const user = userEvent.setup();
   api.mockResolvedValueOnce(Response.json([link])).mockResolvedValueOnce(new Response(null, { status: 204 }));
   const all = render(<App><DownloadLinkManager spaceId={7} onClose={vi.fn()} /></App>);
-  await user.click(await all.findByRole('button', { name: '링크 닫기' }));
-  const confirm = (all.getAllByRole('button', { name: '링크 닫기' }) as HTMLElement[]).find(button => button.closest('.ant-popconfirm'));
+  await user.click(await all.findByRole('button', { name: '링크 종료' }));
+  const confirm = (all.getAllByRole('button', { name: '링크 종료' }) as HTMLElement[]).find(button => button.closest('.ant-popconfirm'));
   expect(confirm).toBeTruthy();
   await user.click(confirm!);
   expect(await all.findByText('이 스페이스에 활성 다운로드 링크가 없습니다.')).toBeTruthy();
