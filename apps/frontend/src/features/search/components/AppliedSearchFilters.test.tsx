@@ -34,6 +34,15 @@ it('clears a scope with its folder, restores it from history and preserves query
   expect(view.getByText('searchFilters.folderPath /work')).toBeTruthy();
   expect(view.getByText('searchFilters.minSize 0')).toBeTruthy();
   scope.focus();
+  const folder = view.getByRole('button', { name: /folderPath/ });
+  // jsdom does not infer :focus-visible from Tab.
+  const matches = folder.matches.bind(folder);
+  folder.matches = selector => selector === ':focus-visible' || matches(selector);
+  folder.scrollIntoView = vi.fn();
+  await user.tab();
+  expect(document.activeElement).toBe(folder);
+  expect(folder.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  await user.tab({ shift: true });
   await user.keyboard('{Enter}');
   expect(view.getByText('?q=hello&sort=-name&kind=file&ext=txt&minSize=0')).toBeTruthy();
   expect(document.activeElement).toBe(view.getByRole('button', { name: /searchFilters.kind/ }));

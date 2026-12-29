@@ -78,6 +78,11 @@ export function AppliedSearchFilters() {
       {applied.map(key => {
         const condition = label(key);
         return <Button key={key} id={'search-remove-' + key} data-filter={key} title={condition}
+          onFocus={({ currentTarget }) => {
+            if (currentTarget.matches(':focus-visible')) {
+              currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            }
+          }}
           aria-label={t('searchFilters.remove', { condition })} onClick={() => remove(key)}>
           <bdi>{condition}</bdi><CloseOutlined aria-hidden />
         </Button>;
