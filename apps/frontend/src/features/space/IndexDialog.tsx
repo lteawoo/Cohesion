@@ -1,5 +1,5 @@
 import '@/assets/css/settings.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Collapse, Modal, Select, Space, Spin, Switch, Tabs, Typography } from 'antd';
 import { useDiscardChanges } from '@/components/useDiscardChanges';
 import { useTranslation } from 'react-i18next';
@@ -85,9 +85,12 @@ export function IndexDialog({ target, onClose, onSaved }: Props) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState(target.settings || target.folder ? 'rules' : 'history');
   const url = '/api/library/index?id=' + target.id;
   useEffect(() => {
+    // The reload action disappears with the error banner.
+    if (revision > 0) closeButton.current?.focus();
     const controller = new AbortController();
     let timer: number;
     const read = async (initial: boolean) => {
@@ -157,7 +160,7 @@ export function IndexDialog({ target, onClose, onSaved }: Props) {
       {tab === 'history' && writable && data && <Button loading={data.checking || busy}
         disabled={data.policy.paused || !data.policy.enabled || dirty} onClick={() => submit(false)}>{t('indexing.rescan')}</Button>}
       {dirty && <Typography.Text role="status" type="warning">{t('drafts.pending')}</Typography.Text>}
-      <Button disabled={busy} onClick={requestClose}>{t('indexing.close')}</Button>
+      <Button ref={closeButton} disabled={busy} onClick={requestClose}>{t('indexing.close')}</Button>
       {writable && draft && (tab === 'rules' || dirty) && <Button type="primary" loading={busy} disabled={!dirty}
         onClick={() => submit(true)}>{t('indexing.save')}</Button>}
     </Space>}>
