@@ -4,6 +4,17 @@ import { Alert, App, Button, Form, Input, InputNumber, Modal, Space, Typography 
 import { useTranslation } from 'react-i18next';
 import { manageRequest, type FileRequestLink } from './api';
 
+// Keep Escape inside the dialog even while its entrance animation is running.
+function focusTitle(title: HTMLSpanElement | null) {
+  if (!title) return;
+  const frame = requestAnimationFrame(() => {
+    if (!title.closest('[role="dialog"]')?.contains(document.activeElement)) {
+      title.focus({ preventScroll: true });
+    }
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 export default function FileRequestManager({ spaceId, spaceName, folder, onClose }: { spaceId: number; spaceName: string; folder: string; onClose: () => void }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -52,7 +63,8 @@ export default function FileRequestManager({ spaceId, spaceName, folder, onClose
   const details = (link: FileRequestLink) => t('fileRequest.details', {
     date: new Date(link.expires * 1000).toLocaleString(), used: (link.received / 1048576).toFixed(1), limit: link.byteLimit / 1048576,
   });
-  if (ending) return <Modal key="confirm" open title={t('fileRequest.confirmEnd')}
+  if (ending) return <Modal key="confirm" open
+    title={<span ref={focusTitle} tabIndex={-1}>{t('fileRequest.confirmEnd')}</span>}
     onCancel={() => { if (!busy) { setEnding(undefined); setError(''); } }}
     onOk={() => void update(ending.id)} confirmLoading={busy} okButtonProps={{ danger: true }}
     okText={t('fileRequest.close')} cancelText={t('folderContent.cancel')}>
@@ -61,7 +73,8 @@ export default function FileRequestManager({ spaceId, spaceName, folder, onClose
     <Typography.Text>{t('fileRequest.endImpact')}</Typography.Text>
     {error && <Alert type="error" showIcon title={t(error)} />}
   </Modal>;
-  return <Modal key="manage" open onCancel={onClose} footer={null} title={t('fileRequest.manage')}>
+  return <Modal key="manage" open onCancel={onClose} footer={null}
+    title={<span ref={focusTitle} tabIndex={-1}>{t('fileRequest.manage')}</span>}>
     <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>{t('fileRequest.destination', { folder: atRoot ? spaceName : folder })}</Typography.Paragraph>
     <Form layout="vertical" onFinish={() => void update()}>
       <Space wrap align="start">

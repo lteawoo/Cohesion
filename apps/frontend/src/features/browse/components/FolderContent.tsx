@@ -29,7 +29,6 @@ import { useBrowseHistoryNavigation } from '../hooks/useBrowseHistoryNavigation'
 import RecentFilesHome from './Home/RecentFilesHome';
 import { useExplorerPreview } from '../hooks/useExplorerPreview';
 import { formatSearchContext, useSearchModeContent } from '../hooks/useSearchModeContent';
-import { useTrashModalManager } from '../hooks/useTrashModalManager';
 import DestinationPickerModal from './DestinationPickerModal';
 import DownloadLinkManager from '@/features/downloadLinks/DownloadLinkManager';
 import { normalizeRelativePath } from '../hooks/transferOperationsShared';
@@ -41,7 +40,6 @@ import FilePreview from './FilePreview/FilePreview';
 import TransferPanel from './FolderContent/TransferPanel';
 import RenameModal from './FolderContent/RenameModal';
 import CreateFolderModal from './FolderContent/CreateFolderModal';
-import TrashModal from './FolderContent/TrashModal';
 import UploadOverlay from './FolderContent/UploadOverlay';
 import BoxSelectionOverlay from './FolderContent/BoxSelectionOverlay';
 import { useContextMenuStore } from '@/stores/contextMenuStore';
@@ -83,8 +81,6 @@ const FolderContent: React.FC = () => {
   const browseError = useBrowseStore((state) => state.error);
   const setPath = useBrowseStore((state) => state.setPath);
   const fetchSpaceContents = useBrowseStore((state) => state.fetchSpaceContents);
-  const trashOpenRequest = useBrowseStore((state) => state.trashOpenRequest);
-  const clearTrashOpenRequest = useBrowseStore((state) => state.clearTrashOpenRequest);
 
   const [downloadLinks, setDownloadLinks] = useState<{ spaceId: number; path?: string; files?: Pick<FileNode, 'path' | 'size'>[] } | null>(null);
   const canManageLinks = !isSearchMode && selectedSpace?.can_manage_download_links === true;
@@ -167,10 +163,6 @@ const FolderContent: React.FC = () => {
     handleCreateFolder: performCreateFolder,
     handleDelete,
     handleBulkDelete,
-    fetchTrashItems,
-    handleTrashRestore,
-    handleTrashDelete,
-    handleTrashEmpty,
     handleMove,
     handleCopy,
     handleBulkDownload,
@@ -342,13 +334,6 @@ const FolderContent: React.FC = () => {
     onNavigateSearch: handleNavigateSearch,
   });
 
-  const refreshCurrentFolder = useCallback(async () => {
-    if (!selectedSpace || isSearchMode) {
-      return;
-    }
-    await fetchSpaceContents(selectedSpace.id, selectedPath, 'changed');
-  }, [fetchSpaceContents, isSearchMode, selectedPath, selectedSpace]);
-
   const libraryActivity = useLibraryActivity(isSearchMode ? undefined : selectedSpace?.id, async () => {
     if (!selectedSpace) return;
     // A pending navigation may have started before this revision was recorded.
@@ -367,31 +352,8 @@ const FolderContent: React.FC = () => {
     }
   });
 
-  const {
-    isTrashModalOpen,
-    trashItems,
-    selectedTrashIds,
-    isTrashLoading,
-    isTrashProcessing,
-    setSelectedTrashIds,
-    handleCloseTrash,
-    handleTrashRestoreConfirm,
-    handleTrashDeleteConfirm,
-    handleTrashEmptyConfirm,
-  } = useTrashModalManager({
-    selectedSpace: canWriteFiles ? selectedSpace : undefined,
-    isSearchMode,
-    trashOpenRequest,
-    clearTrashOpenRequest,
-    fetchTrashItems,
-    handleTrashRestore,
-    handleTrashDelete,
-    handleTrashEmpty,
-    refreshCurrentFolder,
-  });
-
   const isAnyModalOpen = !!indexTarget || fileRequestOpen ||
-    modals.destination.visible || modals.rename.visible || modals.createFolder.visible || isTrashModalOpen || (canManageLinks && downloadLinks?.spaceId === selectedSpace?.id);
+    modals.destination.visible || modals.rename.visible || modals.createFolder.visible || (canManageLinks && downloadLinks?.spaceId === selectedSpace?.id);
 
   // Box selection (Grid 뷰 전용)
   const { isSelecting, selectionBox, wasRecentlySelecting } = useBoxSelection({
@@ -1365,20 +1327,6 @@ const FolderContent: React.FC = () => {
         onCancel={handleDestinationCancel}
       />
 
-      <TrashModal
-        open={canWriteFiles && isTrashModalOpen}
-        spaceName={selectedSpace?.space_name}
-        items={trashItems}
-        selectedIds={selectedTrashIds}
-        loading={isTrashLoading}
-        processing={isTrashProcessing}
-        onSelectionChange={(ids) => setSelectedTrashIds(ids)}
-        onRestore={handleTrashRestoreConfirm}
-        onDelete={handleTrashDeleteConfirm}
-        onEmpty={handleTrashEmptyConfirm}
-        onClose={handleCloseTrash}
-      />
-
       <BottomSheet
         label={t('folderContent.selectedCount', { count: selectedItems.size })}
         open={showMobileSelectionBar && isMobileActionsOpen}
@@ -1401,6 +1349,10 @@ const FolderContent: React.FC = () => {
           </div>
           <Menu
             selectable={false}
+            onKeyDownCapture={(event: React.KeyboardEvent) => {
+              // The menu handles Enter. Do not click the refocused opener a second time.
+              if (event.key === 'Enter') event.preventDefault();
+            }}
             items={[
               ...(selectedFavorite ? [{ ...selectedFavorite, onClick: () => {
                 armToolbarInteractionGuard();

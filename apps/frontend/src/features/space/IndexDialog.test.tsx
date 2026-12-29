@@ -25,3 +25,13 @@ it('stages exclusions until save and keeps the draft if another admin has update
   const saved = JSON.parse(String(vi.mocked(apiFetch).mock.calls[1][1]?.body));
   expect(saved).toEqual({ ...policy, folders: ['private', 'media/tmp'], paused: true });
 });
+
+it('keeps the requested history tab and shows paused status separately from settings', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ ...detail, policy: { ...policy, paused: true } }));
+  const view = render(<App><IndexDialog target={{ id: 1, name: 'mini' }} onClose={vi.fn()} /></App>);
+  expect(await view.findByText('indexing.pausedStatus')).toBeTruthy();
+  expect(view.getByRole('tab', { name: 'indexing.history' }).getAttribute('aria-selected')).toBe('true');
+  expect((view.getByRole('button', { name: 'indexing.rescan' }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(view.getByRole('tab', { name: 'indexing.settings' }));
+  expect(await view.findByText('indexing.settingsHint')).toBeTruthy();
+});

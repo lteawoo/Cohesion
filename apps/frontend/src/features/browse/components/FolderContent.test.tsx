@@ -12,7 +12,6 @@ import FolderContent from './FolderContent';
 const h = vi.hoisted(() => {
   const mockSetPath = vi.fn();
   const mockFetchSpaceContents = vi.fn();
-  const mockClearTrashOpenRequest = vi.fn();
   const mockHandleBulkDownload = vi.fn();
   const mockHandleFileDownload = vi.fn();
   const mockHandleItemClick = vi.fn();
@@ -50,8 +49,6 @@ const h = vi.hoisted(() => {
     error: null as Error | null,
     setPath: mockSetPath,
     fetchSpaceContents: mockFetchSpaceContents,
-    trashOpenRequest: null,
-    clearTrashOpenRequest: mockClearTrashOpenRequest,
   };
   const useBrowseStoreMock = vi.fn((selector: (state: typeof storeState) => unknown) => selector(storeState));
   (useBrowseStoreMock as unknown as { getState: () => typeof storeState }).getState = () => storeState;
@@ -162,10 +159,6 @@ vi.mock('../hooks/useFileOperations', () => ({
     handleCreateFolder: vi.fn(),
     handleDelete: vi.fn(),
     handleBulkDelete: vi.fn(),
-    fetchTrashItems: vi.fn(),
-    handleTrashRestore: vi.fn(),
-    handleTrashDelete: vi.fn(),
-    handleTrashEmpty: vi.fn(),
     handleMove: vi.fn(),
     handleCopy: vi.fn(),
     handleBulkDownload: h.mockHandleBulkDownload,
@@ -232,21 +225,6 @@ vi.mock('../hooks/useBrowseHistoryNavigation', () => ({
 
 vi.mock('@/features/search/hooks/useSearchExplorerSource', () => ({
   useSearchExplorerSource: () => h.searchModeState,
-}));
-
-vi.mock('../hooks/useTrashModalManager', () => ({
-  useTrashModalManager: () => ({
-    isTrashModalOpen: false,
-    trashItems: [],
-    selectedTrashIds: [],
-    isTrashLoading: false,
-    isTrashProcessing: false,
-    setSelectedTrashIds: vi.fn(),
-    handleCloseTrash: vi.fn(),
-    handleTrashRestoreConfirm: vi.fn(),
-    handleTrashDeleteConfirm: vi.fn(),
-    handleTrashEmptyConfirm: vi.fn(),
-  }),
 }));
 
 vi.mock('./FolderContent/FolderContentToolbar', () => ({
@@ -327,10 +305,6 @@ vi.mock('./FolderContent/RenameModal', () => ({
 }));
 
 vi.mock('./FolderContent/CreateFolderModal', () => ({
-  default: () => null,
-}));
-
-vi.mock('./FolderContent/TrashModal', () => ({
   default: () => null,
 }));
 
