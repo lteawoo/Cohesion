@@ -11,7 +11,8 @@ vi.mock('@/features/auth/RequireAuth', () => ({ default: ({ children }: { childr
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/pages/Settings', () => ({ default: function Settings() {
   const { pathname } = useLocation();
-  return pathname === '/settings' ? <Link to="/settings/spaces">Spaces</Link> : <Editor />;
+  if (pathname === '/settings') return <Link to="/settings/general">General</Link>;
+  return pathname === '/settings/general' ? <Link to="/settings/spaces">Spaces</Link> : <Editor />;
 } }));
 
 function Editor() {
@@ -30,6 +31,7 @@ it('keeps drafts on cancelled history moves and resumes only the requested move 
   const { default: App } = await import('./App');
   const user = userEvent.setup();
   const view = render(<ConfigProvider theme={{ token: { motion: false } }}><AntApp><App /></AntApp></ConfigProvider>);
+  await user.click(await view.findByText('General'));
   await user.click(await view.findByText('Spaces'));
   await user.click(await view.findByText('Rules'));
   await user.type(view.getByRole('textbox'), 'Draft');
@@ -42,10 +44,19 @@ it('keeps drafts on cancelled history moves and resumes only the requested move 
   window.history.back();
   await user.click(await view.findByText('drafts.discard'));
   await view.findByText('Spaces');
-  expect(window.location.pathname).toBe('/settings');
+  expect(window.location.pathname).toBe('/settings/general');
   window.history.forward();
   await view.findByText('Rules');
   expect(view.getByDisplayValue('')).toBeTruthy();
+  await user.type(view.getByRole('textbox'), 'Another draft');
+  // A queued second Back can replace the browser's pending return to the editor.
+  const travel = vi.spyOn(window.history, 'go').mockImplementationOnce(() => window.history.back());
+  window.history.back();
+  await user.click(await view.findByText('drafts.continue'));
+  travel.mockRestore();
+  expect(window.location.pathname).toBe('/settings/spaces');
+  expect(view.getByDisplayValue('Another draft')).toBeTruthy();
+  await user.clear(view.getByRole('textbox'));
   window.history.back();
   await view.findByText('Spaces');
 });
