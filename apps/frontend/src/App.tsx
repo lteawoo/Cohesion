@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react"
 import { Spin } from "antd"
-import { BrowserRouter, Route, Routes } from "react-router"
+import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from "react-router"
+import DraftHistoryGuard from "@/components/DraftHistoryGuard"
 import Login from "@/pages/Login"
 import RequireAuth from "@/features/auth/RequireAuth"
 
@@ -12,33 +13,37 @@ const SharedDownload = lazy(() => import("@/features/downloadLinks/SharedDownloa
 const FileDrop = lazy(() => import("@/features/fileRequests/FileDrop"))
 const MyShares = lazy(() => import("@/features/myShares/MyShares"))
 
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <Route element={<DraftHistoryGuard />}>
+      <Route path="/share" element={<SharedDownload />} />
+      <Route path="/request" element={<FileDrop />} />
+      <Route path="/login" element={<Login />} />
+      <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
+        <Route
+          path="/"
+          element={<FileExplorer />}
+        />
+        <Route
+          path="/search"
+          element={<FileExplorer />}
+        />
+        <Route
+          path="/trash"
+          element={<TrashExplorer />}
+        />
+        <Route path="/favorites" element={<FileExplorer favorites />} />
+        <Route path="/my-shares" element={<MyShares />} />
+      </Route>
+      <Route path="/settings/:section?" element={<RequireAuth><Settings /></RequireAuth>} />
+    </Route>
+  )
+)
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <Suspense fallback={<Spin fullscreen />}>
-        <Routes>
-          <Route path="/share" element={<SharedDownload />} />
-          <Route path="/request" element={<FileDrop />} />
-          <Route path="/login" element={<Login />} />
-          <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
-            <Route
-              path="/"
-              element={<FileExplorer />}
-            />
-            <Route
-              path="/search"
-              element={<FileExplorer />}
-            />
-            <Route
-              path="/trash"
-              element={<TrashExplorer />}
-            />
-            <Route path="/favorites" element={<FileExplorer favorites />} />
-            <Route path="/my-shares" element={<MyShares />} />
-          </Route>
-          <Route path="/settings/:section?" element={<RequireAuth><Settings /></RequireAuth>} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+    <Suspense fallback={<Spin fullscreen />}>
+      <RouterProvider router={router} />
+    </Suspense>
   )
 }

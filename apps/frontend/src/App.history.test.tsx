@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App as AntApp } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import { Link, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { useDiscardChanges } from '@/components/useDiscardChanges';
@@ -9,7 +9,7 @@ import { useDiscardChanges } from '@/components/useDiscardChanges';
 vi.mock('@/pages/Login', () => ({ default: () => null }));
 vi.mock('@/features/auth/RequireAuth', () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@/pages/Settings', () => ({ default: () => {
+vi.mock('@/pages/Settings', () => ({ default: function Settings() {
   const { pathname } = useLocation();
   return pathname === '/settings' ? <Link to="/settings/spaces">Spaces</Link> : <Editor />;
 } }));
@@ -29,7 +29,7 @@ it('keeps drafts on cancelled history moves and resumes only the requested move 
   window.history.replaceState(null, '', '/settings');
   const { default: App } = await import('./App');
   const user = userEvent.setup();
-  const view = render(<AntApp><App /></AntApp>);
+  const view = render(<ConfigProvider theme={{ token: { motion: false } }}><AntApp><App /></AntApp></ConfigProvider>);
   await user.click(await view.findByText('Spaces'));
   await user.click(await view.findByText('Rules'));
   await user.type(view.getByRole('textbox'), 'Draft');
@@ -37,7 +37,7 @@ it('keeps drafts on cancelled history moves and resumes only the requested move 
   await user.click(await view.findByText('drafts.continue'));
   expect(window.location.pathname).toBe('/settings/spaces');
   expect(view.getByDisplayValue('Draft')).toBeTruthy();
-  await waitFor(() => expect(view.queryByText('drafts.continue')).toBeNull());
+  await vi.waitFor(() => expect(view.queryByText('drafts.continue')).toBeNull());
   await user.clear(view.getByRole('textbox'));
   window.history.back();
   await user.click(await view.findByText('drafts.discard'));
@@ -47,5 +47,5 @@ it('keeps drafts on cancelled history moves and resumes only the requested move 
   await view.findByText('Rules');
   expect(view.getByDisplayValue('')).toBeTruthy();
   window.history.back();
-  await waitFor(() => expect(view.getByText('Spaces')).toBeTruthy());
+  await view.findByText('Spaces');
 });

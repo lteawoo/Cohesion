@@ -1,8 +1,14 @@
 import { App } from 'antd';
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+export const DraftHistoryContext = createContext<{
+  register: () => () => void;
+  setConfirming: (open: boolean) => void;
+} | null>(null);
+
 export function useDiscardChanges(dirty: boolean, onDirtyChange?: (dirty: boolean) => void) {
+  const history = useContext(DraftHistoryContext);
   const { t } = useTranslation();
   const { modal } = App.useApp();
 
@@ -17,15 +23,20 @@ export function useDiscardChanges(dirty: boolean, onDirtyChange?: (dirty: boolea
       event.preventDefault();
       event.returnValue = true;
     };
+    const unregister = history?.register();
     window.addEventListener('beforeunload', beforeUnload);
-    return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, [dirty, onDirtyChange]);
+    return () => {
+      unregister?.();
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  }, [dirty, onDirtyChange, history]);
 
-  return (proceed: () => void, losesChanges = dirty) => {
+  return (proceed: () => void, losesChanges = dirty, cancel?: () => void) => {
     if (!losesChanges) {
       proceed();
       return;
     }
+    history?.setConfirming(true);
     modal.confirm({
       title: t('drafts.title'),
       content: t('drafts.description'),
@@ -33,7 +44,14 @@ export function useDiscardChanges(dirty: boolean, onDirtyChange?: (dirty: boolea
       cancelText: t('drafts.continue'),
       okButtonProps: { danger: true },
       autoFocusButton: 'cancel',
-      onOk: proceed,
+      onOk: () => {
+        history?.setConfirming(false);
+        proceed();
+      },
+      onCancel: () => {
+        history?.setConfirming(false);
+        cancel?.();
+      },
     });
   };
 }
