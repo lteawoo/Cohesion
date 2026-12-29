@@ -151,6 +151,12 @@ cd apps/backend && pnpm build
 pnpm release:check
 ```
 
+### 로컬 빌드 캐시 정리
+
+개발 서버와 빌드를 멈춘 뒤 저장소 루트에서 `pnpm clean:cache`를 실행한다. 루트와 두 앱의 `.turbo`, `apps/backend/tmp/gocache`만 지운다. 실행 파일, 웹 번들, DB, 비밀 파일과 로그는 유지한다. `pnpm clean`은 실행 파일과 내장 웹까지 지우므로 이후 `pnpm build`로 다시 빌드한다.
+
+일회용 Go 진단 프로그램은 모듈 밖이나 `apps/backend/tmp/_diagnostics/`에 둔다. Git에서 무시하는 `tmp/`도 `go list ./...`에 포함될 수 있다. Go는 밑줄로 시작하는 하위 디렉터리를 패키지 탐색에서 건너뛴다.
+
 ## 설정/데이터 메모
 
 - 환경 설정 파일: `apps/backend/config/config.dev.yaml`, `apps/backend/config/config.prod.yaml`

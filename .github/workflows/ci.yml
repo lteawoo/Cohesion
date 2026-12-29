@@ -96,8 +96,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test release checks
-        run: node --test scripts/release/require-ci.test.mjs scripts/ci/failures.test.mjs
+      - name: Test release checks and cache cleanup
+        run: node --test scripts/release/require-ci.test.mjs scripts/ci/failures.test.mjs scripts/ci/clean-cache.test.mjs
 
       - name: Run lint
         run: pnpm lint
