@@ -79,7 +79,7 @@ describe('FolderContentTable', () => {
     const file = buildRecord({ name: 'notes.txt', path: '/notes.txt', isDir: false });
 
     const { getByLabelText } = renderTable([file], onItemDoubleClick, true);
-    await user.dblClick(getByLabelText('browseMenu.more'));
+    await user.dblClick(getByLabelText('browseMenu.itemActions'));
 
     expect(onItemDoubleClick).not.toHaveBeenCalled();
   });
@@ -94,7 +94,7 @@ describe('FolderContentTable', () => {
     expect(document.activeElement).toBe(getByRole('row', { name: /notes.txt/ }));
     await user.keyboard('{Enter}');
     await user.tab();
-    expect(document.activeElement).toBe(getByRole('button', { name: 'browseMenu.more' }));
+    expect(document.activeElement).toBe(getByRole('button', { name: 'browseMenu.itemActions' }));
     await user.keyboard('{Enter}');
 
     expect(onItemDoubleClick).toHaveBeenCalledExactlyOnceWith('/notes.txt');

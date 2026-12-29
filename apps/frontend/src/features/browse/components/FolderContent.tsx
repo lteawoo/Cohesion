@@ -473,7 +473,7 @@ const FolderContent: React.FC = () => {
     };
   }, [selectedSpace]);
 
-  const toggleMobileSelection = useCallback((path: string) => {
+  const toggleItemSelection = useCallback((path: string) => {
     const next = new Set(selectedItemsRef.current);
     if (next.has(path)) {
       next.delete(path);
@@ -481,17 +481,33 @@ const FolderContent: React.FC = () => {
       next.add(path);
     }
     setSelection(next);
-    if (next.size === 0) {
-      setIsMobileSelectionMode(false);
+    setIsMobileSelectionMode(isTouchInteraction && next.size > 0);
+  }, [isTouchInteraction, setSelection]);
+
+  const handleExplorerKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isSearchMode || isAnyModalOpen || (event.key !== ' ' && event.key !== 'Enter')) return;
+    // Only handle focused rows/cards. Nested actions keep their own key bindings.
+    const path = (event.target as HTMLElement).dataset.explorerItem;
+    const record = path && contentByPath.get(path);
+    if (!record) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (event.key === ' ') {
+      toggleItemSelection(record.path);
+    } else {
+      if (isTouchInteraction) handleClearSelection();
+      openItem(record);
     }
-  }, [setSelection]);
+  };
 
   const armToolbarInteractionGuard = useCallback(() => {
     suppressTapUntilRef.current = Date.now() + 700;
   }, []);
 
+  const compactActions = screens.xl === false;
   const openSelectionButton = selectedItem && (
-    <Button size="small" icon={<FolderOpenOutlined aria-hidden />} onClick={() => {
+    <Button size="small" icon={isTouchInteraction ? undefined : <FolderOpenOutlined aria-hidden />} onClick={() => {
       if (isTouchInteraction) {
         armToolbarInteractionGuard();
         handleClearSelection();
@@ -691,7 +707,7 @@ const FolderContent: React.FC = () => {
 
     if (isMobileSelectionMode) {
       clearDesktopTouchTapState();
-      toggleMobileSelection(record.path);
+      toggleItemSelection(record.path);
       return;
     }
 
@@ -719,7 +735,7 @@ const FolderContent: React.FC = () => {
     openItem,
     handleSearchResultActivate,
     sortedContent,
-    toggleMobileSelection,
+    toggleItemSelection,
   ]);
 
   const handleItemContextMenu = useCallback((e: React.MouseEvent<HTMLElement>, record: FileNode) => {
@@ -952,11 +968,11 @@ const FolderContent: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'flex-start',
               flexWrap: 'nowrap',
-              gap: 8,
+              gap: 4,
               width: '100%',
               height: topRowHeight,
               marginTop: topRowOffset,
-              padding: '0 12px',
+              padding: '0 4px',
               background: token.colorBgElevated,
               border: `1px solid ${token.colorBorder}`,
               borderRadius: 8,
@@ -982,36 +998,13 @@ const FolderContent: React.FC = () => {
               size="small"
               aria-label={t('folderContent.download')}
               title={t('folderContent.download')}
-              icon={<DownloadOutlined />}
               onClick={() => {
                 armToolbarInteractionGuard();
                 handleBulkDownload(Array.from(selectedItems));
               }}
-            />
-            {canWriteFiles && (
-              <Button
-                size="small"
-                aria-label={t('browseMenu.copy')}
-                title={t('browseMenu.copy')}
-                icon={<CopyOutlined />}
-                onClick={() => {
-                  armToolbarInteractionGuard();
-                  openModal('destination', { mode: 'copy', sources: Array.from(selectedItems) });
-                }}
-              />
-            )}
-            {canWriteFiles && (
-              <Button
-                size="small"
-                aria-label={t('browseMenu.move')}
-                title={t('browseMenu.move')}
-                icon={moveActionIcon}
-                onClick={() => {
-                  armToolbarInteractionGuard();
-                  openModal('destination', { mode: 'move', sources: Array.from(selectedItems) });
-                }}
-              />
-            )}
+            >
+              {t('folderContent.download')}
+            </Button>
             {(canWriteFiles || shareSelected || selectedFavorite) && (
               <Button
                 size="small"
@@ -1035,11 +1028,11 @@ const FolderContent: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'flex-start',
               flexWrap: 'nowrap',
-              gap: 8,
+              gap: 4,
               width: '100%',
               height: topRowHeight,
               marginTop: topRowOffset,
-              padding: '0 12px',
+              padding: '0 8px',
               background: token.colorBgElevated,
               border: `1px solid ${token.colorBorder}`,
               borderRadius: 8,
@@ -1063,7 +1056,10 @@ const FolderContent: React.FC = () => {
             <Button size="small" icon={<DownloadOutlined />} onClick={() => handleBulkDownload(Array.from(selectedItems))}>
               {t('folderContent.download')}
             </Button>
-            {shareSelected && <Button size="small" icon={<ShareAltOutlined aria-hidden />} onClick={shareSelected}>{t('downloadLink.create')}</Button>}
+            {shareSelected && <Button size="small" icon={<ShareAltOutlined aria-hidden />} onClick={shareSelected}
+              aria-label={t('downloadLink.create')} title={t('downloadLink.create')}>
+              {!compactActions && t('downloadLink.create')}
+            </Button>}
             {canWriteFiles && (
               <Button size="small" icon={<CopyOutlined />} onClick={() => openModal('destination', { mode: 'copy', sources: Array.from(selectedItems) })}>
                 {t('folderContent.copy')}
@@ -1078,6 +1074,8 @@ const FolderContent: React.FC = () => {
               <Button
                 size="small"
                 icon={<EditOutlined />}
+                aria-label={t('folderContent.rename')}
+                title={t('folderContent.rename')}
                 onClick={() => {
                   const path = Array.from(selectedItems)[0];
                   const record = sortedContent.find(item => item.path === path);
@@ -1086,12 +1084,13 @@ const FolderContent: React.FC = () => {
                   }
                 }}
               >
-                {t('folderContent.rename')}
+                {!compactActions && t('folderContent.rename')}
               </Button>
             )}
             {canWriteFiles && (
-              <Button size="small" icon={<DeleteOutlined />} danger onClick={() => handleBulkDelete(Array.from(selectedItems))}>
-                {t('folderContent.moveToTrash')}
+              <Button size="small" icon={<DeleteOutlined />} danger onClick={() => handleBulkDelete(Array.from(selectedItems))}
+                aria-label={t('folderContent.moveToTrash')} title={t('folderContent.moveToTrash')}>
+                {!compactActions && t('folderContent.moveToTrash')}
               </Button>
             )}
           </div>
@@ -1125,6 +1124,7 @@ const FolderContent: React.FC = () => {
           ref={selectionContainerRef}
           tabIndex={-1}
           data-testid="folder-content-scroll"
+          onKeyDownCapture={handleExplorerKey}
           onScroll={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleTouchInteractionEnd : undefined}
           onTouchStartCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchStartCapture : undefined}
           onTouchMoveCapture={isTouchInteraction || isDesktopTouchFallbackEnabled ? handleSelectionTouchMoveCapture : undefined}
@@ -1380,6 +1380,7 @@ const FolderContent: React.FC = () => {
       />
 
       <BottomSheet
+        label={t('folderContent.selectedCount', { count: selectedItems.size })}
         open={showMobileSelectionBar && isMobileActionsOpen}
         onClose={() => setIsMobileActionsOpen(false)}
         snapPoints={[1]}
@@ -1395,20 +1396,12 @@ const FolderContent: React.FC = () => {
             }}
           >
             {t('folderContent.selectedCount', { count: selectedItems.size })}
+            <Button style={{ float: 'right' }} size="small" icon={<CloseOutlined />}
+              aria-label={t('browseMenu.closeActions')} onClick={() => setIsMobileActionsOpen(false)} />
           </div>
           <Menu
             selectable={false}
             items={[
-              {
-                key: 'download',
-                icon: <DownloadOutlined />,
-                label: t('folderContent.download'),
-                onClick: () => {
-                  armToolbarInteractionGuard();
-                  setIsMobileActionsOpen(false);
-                  handleBulkDownload(Array.from(selectedItems));
-                },
-              },
               ...(selectedFavorite ? [{ ...selectedFavorite, onClick: () => {
                 armToolbarInteractionGuard();
                 setIsMobileActionsOpen(false);

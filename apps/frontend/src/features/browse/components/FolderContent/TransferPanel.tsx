@@ -461,7 +461,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       aria-label={accessibleSummary} title={accessibleSummary} aria-expanded={isOpen} aria-controls={instance}
       icon={icon} onClick={toggleOpen}>{summary}</Button>
     {isMobile
-      ? <BottomSheet open={isOpen} onClose={close} snapPoints={[0.76, 0.92]} initialSnapIndex={1}>{panel}</BottomSheet>
+      ? <BottomSheet label={t('fileOperations.transferPanelTitle')} open={isOpen} onClose={close} snapPoints={[0.76, 0.92]} initialSnapIndex={1}>{panel}</BottomSheet>
       : isOpen && panel}
   </div>;
 };
