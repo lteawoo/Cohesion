@@ -26,7 +26,7 @@ const CODE_EXTENSIONS = [
 ];
 const TEXT_EXTENSIONS = ['txt', 'log', 'md', 'markdown'];
 
-export type FileCategory =
+type FileCategory =
   | 'image'
   | 'comic'
   | 'pdf'

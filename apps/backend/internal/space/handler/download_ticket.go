@@ -145,7 +145,7 @@ func (h *Handler) handleDownloadByTicket(w http.ResponseWriter, r *http.Request)
 	ticket, webErr := h.getDownloadTicketForOwner(token, claims.Username)
 	if webErr != nil {
 		if webErr.Code == http.StatusForbidden {
-			r = h.recordDownloadTicketDeniedAudit(r, ticket)
+			h.recordDownloadTicketDeniedAudit(r, ticket)
 		}
 		return webErr
 	}

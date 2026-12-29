@@ -12,7 +12,7 @@ interface ApiFetchOptions {
   onUnauthorized?: () => void;
 }
 
-export interface ApiUploadOptions extends ApiFetchOptions {
+interface ApiUploadOptions extends ApiFetchOptions {
   onUploadProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
 }

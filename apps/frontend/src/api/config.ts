@@ -31,7 +31,7 @@ export interface SelfUpdateStatus {
   runtimeMessage?: string;
 }
 
-export interface RestartServerResponse {
+interface RestartServerResponse {
   status: string;
   message?: string;
   newPort: string;

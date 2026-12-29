@@ -38,7 +38,7 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-export interface SearchExplorerSource {
+interface SearchExplorerSource {
   restoreAnchor?: RefObject<SearchAnchor | undefined>;
   query: string;
   results: SearchFileResult[];

@@ -86,7 +86,7 @@ export async function getAuditLog(id: number): Promise<AuditLogItem> {
   return response.json();
 }
 
-export interface AuditLogExportResponse {
+interface AuditLogExportResponse {
   blob: Blob;
   filename: string;
 }
@@ -105,7 +105,7 @@ export async function exportAuditLogsCsv(params: AuditLogListParams): Promise<Au
   };
 }
 
-export interface AuditCleanupResponse {
+interface AuditCleanupResponse {
   deletedCount: number;
   retentionDays: number;
   cutoff: string;

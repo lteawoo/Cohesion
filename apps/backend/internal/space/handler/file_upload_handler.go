@@ -39,7 +39,6 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 		pathProvided        bool
 		declaredUploadSize  int64 = -1
 		fileName            string
-		resultFileName      string
 		stageFile           *os.File
 		stagePath           string
 		fileSize            int64
@@ -120,7 +119,6 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 			if _, err := io.Copy(io.Discard, part); err != nil {
 				return &web.Error{Code: http.StatusInternalServerError, Message: "Failed to discard skipped upload", Err: err}
 			}
-			resultFileName = plan.resultFileName
 			fileSize = declaredUploadSize
 			continue
 		}
@@ -236,7 +234,7 @@ func (h *Handler) handleFileUpload(w http.ResponseWriter, r *http.Request, space
 	h.discardUploadStage(stagePath)
 	stagePath = ""
 	uploadReservationID = ""
-	resultFileName = plan.resultFileName
+	resultFileName := plan.resultFileName
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

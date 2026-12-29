@@ -5,7 +5,6 @@ interface SidePanelShellProps {
   leftAction?: React.ReactNode;
   rightAction?: React.ReactNode;
   bodyClassName?: string;
-  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -14,7 +13,6 @@ const SidePanelShell: React.FC<SidePanelShellProps> = ({
   leftAction,
   rightAction,
   bodyClassName,
-  footer,
   children,
 }) => {
   return (
@@ -29,7 +27,6 @@ const SidePanelShell: React.FC<SidePanelShellProps> = ({
       <div className={`layout-sider-body${bodyClassName ? ` ${bodyClassName}` : ''}`}>
         {children}
       </div>
-      {footer ? <div className="layout-sider-footer">{footer}</div> : null}
     </div>
   );
 };

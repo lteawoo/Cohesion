@@ -13,14 +13,14 @@ export interface AccountUser {
   updatedAt: string;
 }
 
-export interface CreateAccountRequest {
+interface CreateAccountRequest {
   username: string;
   password: string;
   nickname: string;
   role: AccountRole;
 }
 
-export interface UpdateAccountRequest {
+interface UpdateAccountRequest {
   nickname?: string;
   password?: string;
   role?: AccountRole;
