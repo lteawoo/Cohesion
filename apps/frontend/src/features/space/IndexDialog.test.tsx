@@ -24,6 +24,25 @@ it('stages exclusions until save and keeps the draft if another admin has update
   expect(close).not.toHaveBeenCalled();
   const saved = JSON.parse(String(vi.mocked(apiFetch).mock.calls[1][1]?.body));
   expect(saved).toEqual({ ...policy, folders: ['private', 'media/tmp'], paused: true });
+  await user.click(view.getByText('indexing.close'));
+  await user.click(await view.findByText('drafts.continue'));
+  expect(close).not.toHaveBeenCalled();
+  expect(view.getByText('media/tmp')).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+});
+
+it('returns focus to the dialog when reloading discards a conflicting edit', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(detail))
+    .mockResolvedValueOnce(new Response(null, { status: 409 }))
+    .mockResolvedValueOnce(Response.json(detail));
+  const user = userEvent.setup();
+  const view = render(<App><IndexDialog target={{ id: 1, name: 'mini', settings: true }} onClose={vi.fn()} /></App>);
+  await user.click(await view.findByRole('switch', { name: 'indexing.paused' }));
+  await user.click(view.getByText('indexing.save'));
+  await user.click(await view.findByText('processing.reload'));
+  await user.click(await view.findByText('drafts.discard'));
+  await vi.waitFor(() => expect(view.getByText('indexing.close').closest('button')).toBe(document.activeElement));
+  expect(view.queryByText('drafts.pending')).toBeNull();
 });
 
 it('keeps the requested history tab and shows paused status separately from settings', async () => {

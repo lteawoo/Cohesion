@@ -282,6 +282,25 @@ describe('SpaceSettings', () => {
     expect(await view.findByText('spaceSettings.editSpace')).toBeTruthy();
   });
 
+  it('keeps the other space draft when one space is saved', async () => {
+    vi.mocked(apiFetch).mockImplementation(async () =>
+      jsonResponse([usageItem, { ...usageItem, spaceId: 2, spaceName: 'Beta' }]));
+    const user = userEvent.setup();
+    const view = renderSection();
+    const name = () => view.getByPlaceholderText('spaceSettings.spaceNamePlaceholder') as HTMLInputElement;
+    const picker = await view.findByRole('combobox');
+    await view.findByRole('option', { name: 'Alpha' });
+    await user.type(name(), ' draft');
+    await user.selectOptions(picker, '2');
+    await user.type(name(), ' saved');
+    await user.click(view.getByRole('button', { name: 'spaceSettings.saveAction' }));
+    await vi.waitFor(() => expect(h.messageApi.success).toHaveBeenCalledWith('spaceSettings.saveSpaceSuccess'));
+    expect(h.storeState.renameSpace).toHaveBeenCalledWith(2, 'Beta saved');
+    await user.selectOptions(picker, '1');
+    expect(name().value).toBe('Alpha draft');
+    expect(h.modalApi.confirm).not.toHaveBeenCalled();
+  });
+
   it('preserves a byte quota when only the name changes', async () => {
     vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([{ ...usageItem, quotaBytes: 4096 }]));
     const view = renderSection();
@@ -461,7 +480,18 @@ describe('SpaceSettings', () => {
     expect(save.disabled).toBe(true);
     expect(view.queryByText('member')).toBeNull();
     finishLoading(jsonResponse([]));
-    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    await view.findByText('member');
+    expect(save.disabled).toBe(true);
+    await userEvent.selectOptions(view.getAllByRole('combobox')[1], 'read');
+    expect(save.disabled).toBe(false);
+    await userEvent.selectOptions(space, '1');
+    expect(h.modalApi.confirm).toHaveBeenCalledWith(expect.objectContaining({ okText: 'drafts.discard' }));
+    expect((space as HTMLSelectElement).value).toBe('2');
+    await userEvent.click(view.getByRole('button', { name: 'drafts.reset' }));
+    expect(save.disabled).toBe(true);
+    await userEvent.selectOptions(space, '1');
+    expect(h.modalApi.confirm).toHaveBeenCalledTimes(1);
+    expect((space as HTMLSelectElement).value).toBe('1');
   });
 
   it('saves space member permissions for writable users', async () => {

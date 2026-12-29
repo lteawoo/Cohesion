@@ -630,6 +630,14 @@ const koTranslations = {
     httpPortInUse: "HTTP 포트 {{port}} 사용",
     ftpSecurityWarning: "FTP는 평문 프로토콜입니다. 신뢰된 내부망에서만 사용하세요.",
   },
+  drafts: {
+    title: "저장하지 않은 변경사항이 있습니다",
+    description: "변경사항을 버리면 복구할 수 없습니다.",
+    discard: "변경사항 버리기",
+    continue: "계속 편집",
+    pending: "저장되지 않은 변경사항",
+    reset: "변경 취소",
+  },
   spaceSettings: {
     loadUsageFallback: "스페이스 사용량을 불러오지 못했습니다.",
     loadUsageFailed: "스페이스 사용량을 불러오는데 실패했습니다",
@@ -1876,6 +1884,14 @@ const enTranslations = {
     auditRetentionDaysHelp: "Set 0 to retain logs indefinitely. Values greater than 0 mark older audit logs as cleanup candidates.",
     httpPortInUse: "Using HTTP port {{port}}",
     ftpSecurityWarning: "FTP is plaintext. Use it only on trusted internal networks.",
+  },
+  drafts: {
+    title: "You have unsaved changes",
+    description: "Discarded changes cannot be recovered.",
+    discard: "Discard changes",
+    continue: "Keep editing",
+    pending: "Unsaved changes",
+    reset: "Revert changes",
   },
   spaceSettings: {
     loadUsageFallback: "Failed to load space usage.",
