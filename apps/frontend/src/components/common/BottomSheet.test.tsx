@@ -17,7 +17,8 @@ it('names the sheet, traps focus in both directions and restores the opener on c
   trigger.focus();
   view.rerender(content(true));
   const panel = await view.findByRole('dialog', { name: 'Actions' });
-  expect(document.activeElement).toBe(panel);
+  // The panel can be discoverable before its focus effect runs.
+  await vi.waitFor(() => expect(document.activeElement).toBe(panel));
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(view.getByText('Last'));
   await user.tab();
