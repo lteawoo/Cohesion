@@ -4,6 +4,7 @@ import { theme } from 'antd';
 
 interface BottomSheetProps {
   open: boolean;
+  label: string;
   onClose: () => void;
   children: React.ReactNode;
   snapPoints?: number[];
@@ -19,6 +20,7 @@ const DEFAULT_MAX_HEIGHT_RATIO = 0.92;
 
 const BottomSheet: React.FC<BottomSheetProps> = ({
   open,
+  label,
   onClose,
   children,
   snapPoints,
@@ -129,17 +131,37 @@ const BottomSheet: React.FC<BottomSheetProps> = ({
   }, [shouldRender]);
 
   useEffect(() => {
-    if (!shouldRender) {
-      return;
-    }
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
+    const panel = panelRef.current;
+    if (!open || !shouldRender || !panel) return;
+    const opener = document.activeElement;
+    panel.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected &&
+          (panel.contains(document.activeElement) || document.activeElement === document.body)) {
+        opener.focus({ preventScroll: true });
       }
     };
-    window.addEventListener('keydown', onEscape);
-    return () => window.removeEventListener('keydown', onEscape);
-  }, [shouldRender, onClose]);
+  }, [open, shouldRender]);
+
+  const handlePanelKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const panel = event.currentTarget;
+    const controls = Array.from(panel.querySelectorAll<HTMLElement>(
+      'button, a[href], input, textarea, select, [tabindex]'
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') &&
+      !el.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(el).display !== 'none');
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    const next = event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length;
+    event.preventDefault();
+    (controls[next] ?? panel).focus();
+  };
 
   useEffect(() => {
     if (!shouldRender) {
@@ -320,6 +342,10 @@ const BottomSheet: React.FC<BottomSheetProps> = ({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        inert={!open}
+        onKeyDownCapture={handlePanelKey}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

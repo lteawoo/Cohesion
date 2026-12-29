@@ -25,7 +25,7 @@ describe('FolderContentToolbar', () => {
     const view = render(<FolderContentToolbar {...props} compact />);
     expect(view.getByRole('heading', { name: 'Reference' })).toBeTruthy();
     expect(view.getByText('Workspace / Docs')).toBeTruthy();
-    expect(view.queryByRole('button', { name: 'browseMenu.more' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'browseMenu.folderActions' })).toBeNull();
     await user.click(view.getByRole('button', { name: 'folderContentToolbar.upload' }));
     expect(props.onUpload).toHaveBeenCalledOnce();
   });
@@ -35,11 +35,11 @@ describe('FolderContentToolbar', () => {
     const onFileRequest = vi.fn();
     const onCreateFolder = vi.fn();
     const view = render(<FolderContentToolbar {...props} onFileRequest={onFileRequest} onCreateFolder={onCreateFolder} />);
-    await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
+    await user.click(view.getByRole('button', { name: 'browseMenu.folderActions' }));
     await user.click(view.getByRole('menuitem', { name: 'browseMenu.createFolder' }));
     expect(onCreateFolder).toHaveBeenCalledOnce();
 
-    await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
+    await user.click(view.getByRole('button', { name: 'browseMenu.folderActions' }));
     await user.click(view.getByRole('menuitem', { name: 'fileRequest.manage' }));
     expect(onFileRequest).toHaveBeenCalledOnce();
   });
@@ -51,7 +51,7 @@ describe('FolderContentToolbar', () => {
     const view = render(<FolderContentToolbar {...props} canUpload={false}
       onFileRequest={onFileRequest} onManageLinks={onManageLinks} onCreateFolder={vi.fn()} />);
     expect(view.queryByRole('button', { name: 'folderContentToolbar.upload' })).toBeNull();
-    await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
+    await user.click(view.getByRole('button', { name: 'browseMenu.folderActions' }));
     expect(view.queryByRole('menuitem', { name: 'fileRequest.manage' })).toBeNull();
     expect(view.queryByRole('menuitem', { name: 'browseMenu.createFolder' })).toBeNull();
     const manageLinks = view.getByRole('menuitem', { name: 'downloadLink.manage' });

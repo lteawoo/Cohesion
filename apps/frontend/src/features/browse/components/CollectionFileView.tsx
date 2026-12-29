@@ -147,7 +147,7 @@ export default function CollectionFileView({
       const menu: MenuProps = { items: actions(records.get(node.path)!.item), onClick: (e: Parameters<NonNullable<MenuProps['onClick']>>[0]) => e.domEvent.stopPropagation() };
       return <Dropdown menu={menu} trigger={['click']} placement="bottomRight">
         <Button type="text" size="small" className="collection-item-menu" icon={<MoreOutlined />}
-          aria-label={t('browseMenu.more')} title={t('browseMenu.more')} data-item-action="true"
+          aria-label={t('browseMenu.itemActions', { name: node.name })} title={t('browseMenu.itemActions', { name: node.name })} data-item-action="true"
           onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
           onTouchStart={e => e.stopPropagation()} />
       </Dropdown>;

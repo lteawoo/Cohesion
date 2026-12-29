@@ -106,7 +106,7 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
         <ExplorerViewSwitch viewMode={viewMode} onChange={onViewModeChange} />
         {moreItems.length > 0 && (
           <Dropdown menu={moreMenu} trigger={['click']} placement="bottomRight" autoFocus>
-            <Button icon={<MoreOutlined />} aria-haspopup="menu" title={t('browseMenu.more')} aria-label={t('browseMenu.more')} />
+            <Button icon={<MoreOutlined />} aria-haspopup="menu" title={t('browseMenu.folderActions')} aria-label={t('browseMenu.folderActions')} />
           </Dropdown>
         )}
       </div>

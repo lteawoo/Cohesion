@@ -178,8 +178,8 @@ const FolderContentTable: React.FC<FolderContentTableProps> = ({
                   data-item-action="true"
                   onClick={(e) => e.stopPropagation()}
                   onDoubleClick={(e) => e.stopPropagation()}
-                  aria-label={t('browseMenu.more')}
-                  title={t('browseMenu.more')}
+                  aria-label={t('browseMenu.itemActions', { name: record.name })}
+                  title={t('browseMenu.itemActions', { name: record.name })}
                 />
               </Dropdown>
             )}

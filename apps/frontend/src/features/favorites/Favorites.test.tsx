@@ -72,7 +72,7 @@ it('unpins an entry by account-scoped API without deleting the file', async () =
     return Response.json({items:pinned ? [item(2)] : []});
   });
   const view = render(page());
-  await user.click(await view.findByRole('button', {name: 'browseMenu.more'}));
+  await user.click(await view.findByRole('button', {name: 'browseMenu.itemActions notes.txt'}));
   await user.click(await view.findByRole('menuitem', {name: /favorites.remove/}));
   expect(await view.findByText('favorites.empty')).toBeTruthy();
 });

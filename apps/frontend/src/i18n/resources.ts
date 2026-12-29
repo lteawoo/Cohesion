@@ -1267,6 +1267,9 @@ const koTranslations = {
     sortSizeAsc: "크기 ↑",
     sortSizeDesc: "크기 ↓",
     more: "더보기",
+    itemActions: "{{name}} 작업",
+    folderActions: "현재 폴더 작업",
+    closeActions: "작업 닫기",
     folderEmpty: "이 폴더는 비어 있습니다.",
   },
 } as const;
@@ -2540,6 +2543,9 @@ const enTranslations = {
     sortSizeAsc: "Size ↑",
     sortSizeDesc: "Size ↓",
     more: "More",
+    itemActions: "Actions for {{name}}",
+    folderActions: "Current folder actions",
+    closeActions: "Close actions",
     folderEmpty: "This folder is empty.",
   },
 } as const;

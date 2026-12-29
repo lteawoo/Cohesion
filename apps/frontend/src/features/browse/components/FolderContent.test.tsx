@@ -482,6 +482,20 @@ describe('FolderContent activation behavior', () => {
     h.isFavorite.mockReturnValue(false);
   });
 
+  it.each([false, true])('toggles with Space and opens with Enter (mobile=%s)', async (mobile: boolean) => {
+    setMobileLayout(mobile);
+    const user = userEvent.setup();
+    h.selectedItems.add('/docs');
+    const view = render(<FolderContent />);
+    const file = view.getByRole('button', { name: 'report.pdf' });
+    file.focus();
+    await user.keyboard(' ');
+    expect(h.mockSetSelection).toHaveBeenCalledWith(new Set(['/docs', '/report.pdf']));
+    expect(view.queryByRole('heading', { name: 'report.pdf' })).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(view.getByRole('heading', { name: 'report.pdf' })).toBeTruthy();
+  });
+
   it.each([false, true])('opens one selection from the toolbar (mobile=%s)', async (mobile: boolean) => {
     setMobileLayout(mobile);
     const user = userEvent.setup();
