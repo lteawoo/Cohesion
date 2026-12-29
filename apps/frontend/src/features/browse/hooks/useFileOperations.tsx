@@ -10,7 +10,6 @@ import type { Space } from '@/features/space/types';
 import type { FileNode } from '../types';
 import { apiFetch } from '@/api/client';
 import { useTranslation } from 'react-i18next';
-import { useTrashConflictPolicy } from './useTrashConflictPolicy';
 import { useArchiveTransfers } from './useArchiveTransfers';
 import { useDirectDownloadTransfers } from './useDirectDownloadTransfers';
 import {
@@ -26,13 +25,6 @@ import {
   type TransferOperationResult,
   type TransferResponsePayload,
   type TransferSummary,
-  type TrashConflictPolicy,
-  type TrashDeleteResponsePayload,
-  type TrashEmptyResponsePayload,
-  type TrashItem,
-  type TrashListResponsePayload,
-  type TrashRestoreFailurePayload,
-  type TrashRestoreResponsePayload,
   type UploadConflictPolicy,
   type UploadSource,
 } from './transferOperationsShared';
@@ -50,10 +42,6 @@ interface UseFileOperationsReturn {
   handleCreateFolder: (parentPath: string, folderName: string) => Promise<void>;
   handleDelete: (record: { path: string; name: string; isDir: boolean }) => Promise<void>;
   handleBulkDelete: (paths: string[]) => Promise<void>;
-  fetchTrashItems: () => Promise<TrashItem[]>;
-  handleTrashRestore: (ids: number[]) => Promise<void>;
-  handleTrashDelete: (ids: number[]) => Promise<void>;
-  handleTrashEmpty: () => Promise<void>;
   handleMove: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleCopy: (sources: string[], destination: string, destinationSpace?: Space) => Promise<void>;
   handleBulkDownload: (paths: string[]) => Promise<void>;
@@ -69,9 +57,6 @@ interface UseFileOperationsReturn {
 export function useFileOperations(selectedPath: string, selectedSpace?: Space): UseFileOperationsReturn {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const promptTrashConflictPolicy = useTrashConflictPolicy(
-    `${selectedSpace?.id}:${selectedSpace?.can_write_files}:${selectedPath}`
-  );
   const deleteDialog = useRef<ReturnType<typeof modal.confirm> | null>(null);
   useEffect(() => () => deleteDialog.current?.destroy(), [selectedPath, selectedSpace?.id, selectedSpace?.can_write_files]);
   const content = useBrowseStore((state) => state.content);
@@ -458,38 +443,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     });
   }, [modal, t]);
 
-  const performTrashRestoreRequest = useCallback(async (
-    ids: number[],
-    conflictPolicy?: TrashConflictPolicy
-  ): Promise<TrashRestoreResponsePayload> => {
-    if (!selectedSpace) {
-      throw new Error(t('fileOperations.selectedSpaceRequired'));
-    }
-
-    const payload: { ids: number[]; conflictPolicy?: TrashConflictPolicy } = { ids };
-    if (conflictPolicy) {
-      payload.conflictPolicy = conflictPolicy;
-    }
-
-    const response = await apiFetch(`/api/spaces/${selectedSpace.id}/files/trash-restore`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const errorMessage = await readFileOperationError(response, t('fileOperations.trashRestoreFailed'));
-      throw new Error(errorMessage);
-    }
-
-    return (await response.json()) as TrashRestoreResponsePayload;
-  }, [selectedSpace, t]);
-
-  const summarizeTrashRestoreFailure = useCallback((item: TrashRestoreFailurePayload): string => {
-    const targetPath = item.originalPath ?? `#${item.id ?? 'unknown'}`;
-    return `${targetPath}: ${item.reason ?? t('fileOperations.trashRestoreItemFailed')}`;
-  }, [t]);
-
   const executeTransfer = useCallback(async (
     mode: TransferMode,
     sources: string[],
@@ -729,170 +682,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     [selectedSpace, refreshContents, message, modal, invalidateTree, t]
   );
 
-  const fetchTrashItems = useCallback(async (): Promise<TrashItem[]> => {
-    if (!selectedSpace) {
-      throw new Error(t('fileOperations.selectedSpaceRequired'));
-    }
-
-    const response = await apiFetch(`/api/spaces/${selectedSpace.id}/files/trash`, {
-      method: 'GET',
-    });
-    if (!response.ok) {
-      const errorMessage = await readFileOperationError(response, t('fileOperations.trashListLoadFailed'));
-      throw new Error(errorMessage);
-    }
-
-    const payload = (await response.json()) as TrashListResponsePayload;
-    return Array.isArray(payload.items) ? payload.items : [];
-  }, [selectedSpace, t]);
-
-  const handleTrashRestore = useCallback(async (ids: number[]) => {
-    if (ids.length === 0) {
-      return;
-    }
-
-    try {
-      const firstResult = await performTrashRestoreRequest(ids);
-      const initialSucceeded = firstResult.succeeded ?? [];
-      const initialSkipped = firstResult.skipped ?? [];
-      const initialFailed = firstResult.failed ?? [];
-
-      let succeededCount = initialSucceeded.length;
-      let skippedCount = initialSkipped.length;
-      const failedReasons: string[] = initialFailed
-        .filter((item) => !isDestinationConflictFailure(item))
-        .map(summarizeTrashRestoreFailure);
-
-      const conflictItems = initialFailed.filter(isDestinationConflictFailure);
-      if (conflictItems.length > 0) {
-        const conflictIds: number[] = [];
-        conflictItems.forEach((item) => {
-          if (typeof item.id === 'number') {
-            conflictIds.push(item.id);
-            return;
-          }
-          failedReasons.push(summarizeTrashRestoreFailure(item));
-        });
-
-        if (conflictIds.length > 0) {
-          const conflictPolicy = await promptTrashConflictPolicy(conflictIds.length);
-          if (!conflictPolicy) {
-            failedReasons.push(
-              ...conflictItems
-                .filter((item) => typeof item.id === 'number')
-                .map(summarizeTrashRestoreFailure)
-            );
-            const unresolvedCount = conflictItems.length;
-            const summaryMessage = t('fileOperations.restoreSummaryWithUnresolved', {
-              succeeded: succeededCount,
-              skipped: skippedCount,
-              failed: failedReasons.length,
-              unresolved: unresolvedCount,
-            });
-            message.warning(summaryMessage);
-            return;
-          }
-
-          const retriedResult = await performTrashRestoreRequest(conflictIds, conflictPolicy);
-          const retriedSucceeded = retriedResult.succeeded ?? [];
-          const retriedSkipped = retriedResult.skipped ?? [];
-          const retriedFailed = retriedResult.failed ?? [];
-
-          succeededCount += retriedSucceeded.length;
-          skippedCount += retriedSkipped.length;
-          failedReasons.push(...retriedFailed.map(summarizeTrashRestoreFailure));
-        }
-      }
-
-      const failedCount = failedReasons.length;
-      const summaryMessage = t('fileOperations.restoreSummary', {
-        succeeded: succeededCount,
-        skipped: skippedCount,
-        failed: failedCount,
-      });
-      if (failedCount > 0) {
-        const firstFailure = failedReasons[0] ? ` - ${failedReasons[0]}` : '';
-        message.warning(`${summaryMessage}${firstFailure}`);
-        return;
-      }
-      message.success(summaryMessage);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : t('fileOperations.trashRestoreFailed'));
-    }
-  }, [message, performTrashRestoreRequest, promptTrashConflictPolicy, summarizeTrashRestoreFailure, t]);
-
-  const handleTrashDelete = useCallback(async (ids: number[]) => {
-    if (ids.length === 0) {
-      return;
-    }
-
-    if (!selectedSpace) {
-      message.error(t('fileOperations.selectedSpaceRequired'));
-      return;
-    }
-
-    try {
-      const response = await apiFetch(`/api/spaces/${selectedSpace.id}/files/trash-delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      });
-      if (!response.ok) {
-        const errorMessage = await readFileOperationError(response, t('fileOperations.trashDeleteFailed'));
-        throw new Error(errorMessage);
-      }
-
-      const payload = (await response.json()) as TrashDeleteResponsePayload;
-      const succeededCount = payload.succeeded?.length ?? 0;
-      const failed = payload.failed ?? [];
-      if (failed.length > 0) {
-        const firstFailure = failed[0]?.reason ? ` - ${failed[0].reason}` : '';
-        message.warning(`${t('fileOperations.trashDeleteSummary', {
-          succeeded: succeededCount,
-          failed: failed.length,
-        })}${firstFailure}`);
-        return;
-      }
-
-      message.success(t('fileOperations.trashDeleteSuccess', { count: succeededCount }));
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : t('fileOperations.trashDeleteFailed'));
-    }
-  }, [message, selectedSpace, t]);
-
-  const handleTrashEmpty = useCallback(async () => {
-    if (!selectedSpace) {
-      message.error(t('fileOperations.selectedSpaceRequired'));
-      return;
-    }
-
-    try {
-      const response = await apiFetch(`/api/spaces/${selectedSpace.id}/files/trash-empty`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!response.ok) {
-        const errorMessage = await readFileOperationError(response, t('fileOperations.trashEmptyFailed'));
-        throw new Error(errorMessage);
-      }
-
-      const payload = (await response.json()) as TrashEmptyResponsePayload;
-      const removed = typeof payload.removed === 'number' ? payload.removed : 0;
-      const failed = payload.failed ?? [];
-      if (failed.length > 0) {
-        const firstFailure = failed[0]?.reason ? ` - ${failed[0].reason}` : '';
-        message.warning(`${t('fileOperations.trashEmptySummary', {
-          removed,
-          failed: failed.length,
-        })}${firstFailure}`);
-        return;
-      }
-      message.success(t('fileOperations.trashEmptySuccess', { count: removed }));
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : t('fileOperations.trashEmptyFailed'));
-    }
-  }, [message, selectedSpace, t]);
-
   // 이동 처리 (cross-Space 지원)
   const handleMove = useCallback(
     async (sources: string[], destination: string, destinationSpace?: Space) => {
@@ -1038,10 +827,6 @@ export function useFileOperations(selectedPath: string, selectedSpace?: Space): 
     handleCreateFolder,
     handleDelete,
     handleBulkDelete,
-    fetchTrashItems,
-    handleTrashRestore,
-    handleTrashDelete,
-    handleTrashEmpty,
     handleMove,
     handleCopy,
     handleBulkDownload,

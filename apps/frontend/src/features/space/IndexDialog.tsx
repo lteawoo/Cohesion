@@ -159,9 +159,14 @@ export function IndexDialog({ target, onClose, onSaved }: Props) {
     </Space>}>
     {error && <Alert type="error" title={t(error)} action={<Button size="small" onClick={reload}>{t('processing.reload')}</Button>} />}
     {!data && !error && <Spin />}
+    {data?.policy.paused && <Alert type="info" title={t('indexing.pausedStatus')} />}
     {data && draft && <Tabs activeKey={tab} onChange={setTab} items={[
-      { key: 'history', label: t('indexing.history'), children: <History data={data} /> },
+      { key: 'history', label: t('indexing.history'), children: <>
+        {writable && !data.policy.paused && data.policy.enabled && <Typography.Paragraph type="secondary">{t('indexing.historyHint')}</Typography.Paragraph>}
+        <History data={data} />
+      </> },
       { key: 'rules', label: t('indexing.settings'), children: <>
+        {writable && <Typography.Paragraph type="secondary">{t('indexing.settingsHint')}</Typography.Paragraph>}
         {toggle('paused')}
         {draft.paused && <Typography.Text type="secondary">{t('indexing.pauseHint')}</Typography.Text>}
         {toggle('enabled')}

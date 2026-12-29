@@ -41,7 +41,6 @@ describe('useBrowseStore.reconcileSelectedSpace', () => {
       error: null,
       treeRefreshVersion: 0,
       treeInvalidationTargets: [],
-      trashOpenRequest: null,
     });
   });
 
@@ -224,7 +223,6 @@ describe('useBrowseStore browse error normalization', () => {
       error: null,
       treeRefreshVersion: 0,
       treeInvalidationTargets: [],
-      trashOpenRequest: null,
     });
   });
 

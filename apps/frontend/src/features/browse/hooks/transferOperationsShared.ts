@@ -8,16 +8,6 @@ export type UploadSource = File | File[] | FileList;
 type UploadStatus = 'uploaded' | 'skipped';
 export type TrashConflictPolicy = 'overwrite' | 'rename' | 'skip';
 
-export interface TrashItem {
-  id: number;
-  originalPath: string;
-  itemName: string;
-  isDir: boolean;
-  itemSize: number;
-  deletedBy: string;
-  deletedAt: string;
-}
-
 export interface DownloadTicketResponse {
   downloadUrl?: string;
   fileName?: string;
@@ -118,52 +108,6 @@ export interface TransferOperationResult {
 export interface TransferConflictSelection {
   policy: TransferConflictPolicy;
   applyToRemaining: boolean;
-}
-
-export interface TrashListResponsePayload {
-  items?: TrashItem[];
-}
-
-interface TrashRestoreSuccessPayload {
-  id?: number;
-  originalPath?: string;
-}
-
-export interface TrashRestoreFailurePayload {
-  id?: number;
-  originalPath?: string;
-  reason?: string;
-  code?: string;
-}
-
-export interface TrashRestoreResponsePayload {
-  succeeded?: TrashRestoreSuccessPayload[];
-  skipped?: TrashRestoreSuccessPayload[];
-  failed?: TrashRestoreFailurePayload[];
-}
-
-interface TrashDeleteSuccessPayload {
-  id?: number;
-}
-
-interface TrashDeleteFailurePayload {
-  id?: number;
-  reason?: string;
-}
-
-export interface TrashDeleteResponsePayload {
-  succeeded?: TrashDeleteSuccessPayload[];
-  failed?: TrashDeleteFailurePayload[];
-}
-
-interface TrashEmptyFailurePayload {
-  id?: number;
-  reason?: string;
-}
-
-export interface TrashEmptyResponsePayload {
-  removed?: number;
-  failed?: TrashEmptyFailurePayload[];
 }
 
 export interface TransferMessageApi {
