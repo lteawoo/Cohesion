@@ -51,7 +51,8 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   const [memberSaving, setMemberSaving] = useState(false);
   const [memberAccounts, setMemberAccounts] = useState<AccountUser[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<SpaceMember[]>([]);
-  const [selectedSpaceId, setSelectedSpaceId] = useState(requestedId);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const selectedSpaceId = requestedId ?? pickedId;
   const [memberPermissionMap, setMemberPermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const renameSpace = useSpaceStore((state) => state.renameSpace);
@@ -416,7 +417,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
           }))}
           onChange={(value: number) => {
             if (onPick) onPick(value);
-            else setSelectedSpaceId(String(value));
+            else setPickedId(String(value));
           }}
         />
         <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>

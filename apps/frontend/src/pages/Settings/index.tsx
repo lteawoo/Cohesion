@@ -164,7 +164,7 @@ const SettingsPage = () => {
       case 'server':
         return canAccessServerSettings ? <ServerSettings /> : <ProfileSettings />;
       case 'spaces':
-        return canAccessSpaceSettings ? <SpaceSettings key={spaceId} requestedId={spaceId}
+        return canAccessSpaceSettings ? <SpaceSettings requestedId={spaceId}
           onPick={spaceId === null ? undefined : id => navigate('/settings/spaces?spaceId=' + id, { replace: true })} />
           : <ProfileSettings />;
       case 'permissions':

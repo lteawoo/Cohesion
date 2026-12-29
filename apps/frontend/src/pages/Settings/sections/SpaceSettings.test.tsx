@@ -264,16 +264,21 @@ describe('SpaceSettings', () => {
     h.permissionsState.permissions.push('account.read');
     vi.mocked(apiFetch).mockImplementation(async (url: string | URL | Request) =>
       jsonResponse(url === '/api/spaces/usage' ? [usageItem, { ...usageItem, spaceId: 2, spaceName: 'Beta' }] : []));
-    const view = render(<SpaceSettings requestedId="2" />);
+    const onPick = vi.fn();
+    const view = render(<SpaceSettings requestedId="2" onPick={onPick} />);
     await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/spaces/2/members'));
     expect(apiFetch).not.toHaveBeenCalledWith('/api/spaces/1/members');
+    const picker = view.getAllByRole('combobox')[0];
     for (const id of ['333', '2xyz', '']) {
-      view.rerender(<SpaceSettings key={id} requestedId={id} />);
+      view.rerender(<SpaceSettings requestedId={id} onPick={onPick} />);
       await view.findByText('spaceSettings.targetMissing');
       await view.findByRole('option', { name: 'Alpha' });
       expect(view.queryByText('spaceSettings.editSpace')).toBeNull();
     }
-    await userEvent.selectOptions(view.getAllByRole('combobox')[0], '1');
+    await userEvent.selectOptions(picker, '1');
+    expect(onPick).toHaveBeenCalledWith(1);
+    view.rerender(<SpaceSettings requestedId="1" onPick={onPick} />);
+    expect(view.getAllByRole('combobox')[0]).toBe(picker);
     expect(await view.findByText('spaceSettings.editSpace')).toBeTruthy();
   });
 

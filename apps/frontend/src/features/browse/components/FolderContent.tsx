@@ -1349,6 +1349,10 @@ const FolderContent: React.FC = () => {
           </div>
           <Menu
             selectable={false}
+            onKeyDownCapture={(event: React.KeyboardEvent) => {
+              // The menu handles Enter. Do not click the refocused opener a second time.
+              if (event.key === 'Enter') event.preventDefault();
+            }}
             items={[
               ...(selectedFavorite ? [{ ...selectedFavorite, onClick: () => {
                 armToolbarInteractionGuard();
