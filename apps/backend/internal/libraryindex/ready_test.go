@@ -82,7 +82,7 @@ func TestLegacyVideoPosterRefresh(t *testing.T) {
 	if err := f.Retry(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	j = next("film.mkv")
+	next("film.mkv")
 	if _, err := New(f.db, f.render); err != nil {
 		t.Fatal(err)
 	}

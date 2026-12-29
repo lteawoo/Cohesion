@@ -10,12 +10,12 @@ export interface AuthUser {
   permissions: string[];
 }
 
-export interface LoginRequest {
+interface LoginRequest {
   username: string;
   password: string;
 }
 
-export interface UpdateProfileRequest {
+interface UpdateProfileRequest {
   nickname?: string;
   currentPassword?: string;
   newPassword?: string;

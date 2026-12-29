@@ -58,7 +58,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			if shouldAuditDenied && deniedRule.AllowUnauthorized {
-				r = s.recordDeniedAudit(r, deniedRule, "", "invalid_token", "auth.invalid_token", http.StatusUnauthorized)
+				s.recordDeniedAudit(r, deniedRule, "", "invalid_token", "auth.invalid_token", http.StatusUnauthorized)
 			}
 			writeUnauthorized(w)
 			return
@@ -66,7 +66,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		currentUser, err := s.resolveCurrentUserFromClaims(r.Context(), claims)
 		if err != nil {
 			if shouldAuditDenied && deniedRule.AllowUnauthorized {
-				r = s.recordDeniedAudit(r, deniedRule, "", "invalid_token_subject", "auth.invalid_subject", http.StatusUnauthorized)
+				s.recordDeniedAudit(r, deniedRule, "", "invalid_token_subject", "auth.invalid_subject", http.StatusUnauthorized)
 			}
 			writeUnauthorized(w)
 			return
@@ -85,7 +85,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			}
 			if !allowed {
 				if shouldAuditDenied {
-					r = s.recordDeniedAudit(r, deniedRule, claims.Username, "permission_denied", "auth.permission_denied", http.StatusForbidden)
+					s.recordDeniedAudit(r, deniedRule, claims.Username, "permission_denied", "auth.permission_denied", http.StatusForbidden)
 				}
 				writeForbidden(w)
 				return
@@ -99,7 +99,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			}
 			if !allowed {
 				if shouldAuditDenied {
-					r = s.recordDeniedAudit(r, deniedRule, claims.Username, "space_permission_denied", "auth.space_permission_denied", http.StatusForbidden)
+					s.recordDeniedAudit(r, deniedRule, claims.Username, "space_permission_denied", "auth.space_permission_denied", http.StatusForbidden)
 				}
 				writeForbidden(w)
 				return

@@ -1,11 +1,11 @@
 import { apiFetch } from './client';
 import i18n from '@/i18n';
 
-export interface SetupStatusResponse {
+interface SetupStatusResponse {
   requiresSetup: boolean;
 }
 
-export interface BootstrapAdminRequest {
+interface BootstrapAdminRequest {
   username: string;
   password: string;
   nickname?: string;
