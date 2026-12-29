@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { cancelSession, findUpload, RESUMABLE_UPLOAD_THRESHOLD, sendResumableUpload } from './resumableUpload';
 import { apiUpload } from '@/api/client';
-import { useTransferCenterStore, waitForUploads } from '@/stores/transferCenterStore';
+import { isActiveTransferStatus, useTransferCenterStore, waitForUploads } from '@/stores/transferCenterStore';
 import {
   createTransferId,
   isAbortError,
@@ -32,6 +32,11 @@ interface UseUploadTransfersParams {
     status: 'queued' | 'uploading' | 'completed' | 'failed' | 'canceled' | 'expired',
     options?: { loaded?: number; total?: number; message?: string }
   ) => void;
+}
+
+function revealPendingUpload(id: string) {
+  const store = useTransferCenterStore.getState();
+  if (store.runtime.pendingPanelId === id) store.setOpen(true);
 }
 
 interface UseUploadTransfersResult {
@@ -185,6 +190,7 @@ export function useUploadTransfers({
         }
 
         if (status === 409 && !batchConflictPolicy) {
+          revealPendingUpload(task.transferId);
           const selectedPolicy = await promptConflictPolicy(task.file.name);
           if (!selectedPolicy) {
             runtime.uploads.delete(task.transferId);
@@ -308,8 +314,13 @@ export function useUploadTransfers({
     const failedReasons: string[] = [];
     const uploadedNames: string[] = [];
     const skippedNames: string[] = [];
+    const store = useTransferCenterStore.getState();
+    if (store.runtime !== runtime || runtime.session.signal.aborted) return;
+    const deferPanel = uploadFiles.length === 1 && !store.isOpen && !store.uploadsPaused &&
+      !store.transfers.some(item => isActiveTransferStatus(item.status));
     const queuedTasks = uploadFiles.map((file) => {
       const transferId = createTransferId();
+      if (deferPanel) runtime.pendingPanelId = transferId;
       setUploadTransferStatus(transferId, file.name, 'queued', { loaded: 0, total: file.size });
       const item = findUpload(transferId);
       if (item && file.size > RESUMABLE_UPLOAD_THRESHOLD) {
@@ -324,11 +335,18 @@ export function useUploadTransfers({
     });
 
     let executionResults: UploadExecutionResult[] = [];
+    const id = queuedTasks[0].transferId;
+    const timer = deferPanel ? window.setTimeout(() => revealPendingUpload(id), 1000) : undefined;
     try {
       executionResults = await enqueueUploadBatch(queuedTasks, targetPath);
+      if (executionResults.some(result => result.outcome === 'failed')) revealPendingUpload(id);
     } catch (error) {
+      revealPendingUpload(id);
       message.error(error instanceof Error ? error.message : t('fileOperations.uploadFailed'));
       return;
+    } finally {
+      window.clearTimeout(timer);
+      if (runtime.pendingPanelId === id) runtime.pendingPanelId = undefined;
     }
     if (runtime.session.signal.aborted) return;
     const abortedByUser = executionResults.some((result) => result.outcome === 'canceled');

@@ -295,7 +295,7 @@ aside.settings-detail { position: sticky; top: 0; }
 .member-row > div:first-child { flex: 1 1 104px; min-width: 0; }
 .member-row small { display: block; font-size: 13px; color: var(--ant-color-text-secondary); }
 .member-row small bdi + span::before { content: ' · '; }
-.member-row .member-permission { width: 128px; max-width: 100%; }
+.member-row .member-permission { width: 154px; max-width: 100%; }
 .admin-columns .space-settings-actions { flex-wrap: wrap; }
 @media (max-width: 1120px) {
   .admin-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }

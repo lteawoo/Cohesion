@@ -56,7 +56,9 @@ const SettingsPage = () => {
   const isMobile = !screens.lg;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const path = useLocation().pathname.replace(/\/$/, '');
+  const location = useLocation();
+  const path = location.pathname.replace(/\/$/, '');
+  const spaceId = new URLSearchParams(location.search).get('spaceId');
   const [isNavOpen, setIsNavOpen] = useState(false);
   const isAdmin = user?.role === 'admin';
   const selectSection = (section: string) => {
@@ -162,7 +164,9 @@ const SettingsPage = () => {
       case 'server':
         return canAccessServerSettings ? <ServerSettings /> : <ProfileSettings />;
       case 'spaces':
-        return canAccessSpaceSettings ? <SpaceSettings /> : <ProfileSettings />;
+        return canAccessSpaceSettings ? <SpaceSettings key={spaceId} requestedId={spaceId}
+          onPick={spaceId === null ? undefined : id => navigate('/settings/spaces?spaceId=' + id, { replace: true })} />
+          : <ProfileSettings />;
       case 'permissions':
         return canAccessAccountSettings ? <PermissionSettings /> : <ProfileSettings />;
       case 'accounts':

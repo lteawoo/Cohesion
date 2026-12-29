@@ -8,6 +8,7 @@ export class TransferRuntime {
   uploadQueue: UploadBatchQueueEntry[] = [];
   archiveQueue: ArchiveQueueEntry[] = [];
   activeUploads = 0;
+  pendingPanelId?: string;
   activeArchives = 0;
   private hydrated = false;
   recoveringLegacy = false;
@@ -20,6 +21,7 @@ export class TransferRuntime {
   }
 
   dispose() {
+    this.pendingPanelId = undefined;
     this.session.abort();
     for (const controller of this.uploads.values()) controller.abort();
     for (const controller of this.downloads.values()) controller.abort();

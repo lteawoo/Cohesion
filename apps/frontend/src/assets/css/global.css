@@ -518,8 +518,7 @@ button.space-nav-row:hover {
   pointer-events: none;
 }
 
-.space-nav-menu-button.ant-btn:focus-visible,
-.space-nav-menu-button.ant-btn[aria-expanded="true"] {
+.space-nav-menu-button.ant-btn:focus {
   opacity: 1;
   pointer-events: auto;
 }

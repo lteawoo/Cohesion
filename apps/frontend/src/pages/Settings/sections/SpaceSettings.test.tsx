@@ -260,6 +260,23 @@ describe('SpaceSettings', () => {
     h.storeState.deleteSpace.mockResolvedValue();
   });
 
+  it('loads only the requested space and never falls back on stale or malformed IDs', async () => {
+    h.permissionsState.permissions.push('account.read');
+    vi.mocked(apiFetch).mockImplementation(async (url: string | URL | Request) =>
+      jsonResponse(url === '/api/spaces/usage' ? [usageItem, { ...usageItem, spaceId: 2, spaceName: 'Beta' }] : []));
+    const view = render(<SpaceSettings requestedId="2" />);
+    await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/spaces/2/members'));
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/spaces/1/members');
+    for (const id of ['333', '2xyz', '']) {
+      view.rerender(<SpaceSettings key={id} requestedId={id} />);
+      await view.findByText('spaceSettings.targetMissing');
+      await view.findByRole('option', { name: 'Alpha' });
+      expect(view.queryByText('spaceSettings.editSpace')).toBeNull();
+    }
+    await userEvent.selectOptions(view.getAllByRole('combobox')[0], '1');
+    expect(await view.findByText('spaceSettings.editSpace')).toBeTruthy();
+  });
+
   it('preserves a byte quota when only the name changes', async () => {
     vi.mocked(apiFetch).mockImplementation(async () => jsonResponse([{ ...usageItem, quotaBytes: 4096 }]));
     const view = renderSection();
