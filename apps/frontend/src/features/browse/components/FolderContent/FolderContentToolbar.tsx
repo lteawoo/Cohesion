@@ -3,6 +3,7 @@ import { Button, Dropdown, Space, Tag } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   UploadOutlined,
+  FolderAddOutlined,
   LinkOutlined,
   MoreOutlined,
   ShareAltOutlined,
@@ -35,6 +36,7 @@ interface FolderContentToolbarProps {
   onUpload: () => void;
   onManageLinks?: () => void;
   onFileRequest?: () => void;
+  onCreateFolder?: () => void;
   onViewModeChange: (mode: ViewMode) => void;
   onSortChange: (config: SortConfig) => void;
 }
@@ -63,11 +65,15 @@ const FolderContentToolbar: React.FC<FolderContentToolbarProps> = ({
   onUpload,
   onManageLinks,
   onFileRequest,
+  onCreateFolder,
   onViewModeChange,
   onSortChange,
 }) => {
   const { t } = useTranslation();
   const moreItems: NonNullable<MenuProps['items']> = [];
+  if (canUpload && onCreateFolder) {
+    moreItems.push({ key: 'create-folder', icon: <FolderAddOutlined aria-hidden />, label: t('browseMenu.createFolder'), onClick: onCreateFolder });
+  }
   if (canUpload && onFileRequest) {
     moreItems.push({ key: 'file-request', icon: <LinkOutlined aria-hidden />, label: t('fileRequest.manage'), onClick: onFileRequest });
   }

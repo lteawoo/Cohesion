@@ -33,7 +33,11 @@ describe('FolderContentToolbar', () => {
   it('opens file requests from the menu when the folder allows uploads', async () => {
     const user = userEvent.setup();
     const onFileRequest = vi.fn();
-    const view = render(<FolderContentToolbar {...props} onFileRequest={onFileRequest} />);
+    const onCreateFolder = vi.fn();
+    const view = render(<FolderContentToolbar {...props} onFileRequest={onFileRequest} onCreateFolder={onCreateFolder} />);
+    await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
+    await user.click(view.getByRole('menuitem', { name: 'browseMenu.createFolder' }));
+    expect(onCreateFolder).toHaveBeenCalledOnce();
 
     await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
     await user.click(view.getByRole('menuitem', { name: 'fileRequest.manage' }));
@@ -45,10 +49,11 @@ describe('FolderContentToolbar', () => {
     const onFileRequest = vi.fn();
     const onManageLinks = vi.fn();
     const view = render(<FolderContentToolbar {...props} canUpload={false}
-      onFileRequest={onFileRequest} onManageLinks={onManageLinks} />);
+      onFileRequest={onFileRequest} onManageLinks={onManageLinks} onCreateFolder={vi.fn()} />);
     expect(view.queryByRole('button', { name: 'folderContentToolbar.upload' })).toBeNull();
     await user.click(view.getByRole('button', { name: 'browseMenu.more' }));
     expect(view.queryByRole('menuitem', { name: 'fileRequest.manage' })).toBeNull();
+    expect(view.queryByRole('menuitem', { name: 'browseMenu.createFolder' })).toBeNull();
     const manageLinks = view.getByRole('menuitem', { name: 'downloadLink.manage' });
     expect(manageLinks.closest('[data-selection-exclude="true"]')).toBeTruthy();
     await user.click(manageLinks);
