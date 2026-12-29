@@ -852,7 +852,8 @@ const FolderContent: React.FC = () => {
   }
 
   const folderLocationSegments = [selectedSpace?.space_name, ...selectedPath.split('/').filter(Boolean).map(part => storagePathName(part, remoteStorage))];
-  const externalLabel = remoteStorage ? t('externalStorage.readOnly') : undefined;
+  const readOnlyLabel = !isSearchMode && selectedSpace && (remoteStorage || !canWriteFiles)
+    ? t('externalStorage.readOnly') : undefined;
   const toolbarLocation = isSearchMode
     ? { name: t('mainLayout.search'), parentPath: '' }
     : { name: folderLocationSegments.at(-1) ?? '', parentPath: folderLocationSegments.slice(0, -1).join(' / ') };
@@ -891,7 +892,7 @@ const FolderContent: React.FC = () => {
       <div hidden={!!previewFile} style={{ height: topRowSlotHeight, flexShrink: 0 }}>
         {showMobileSelectionBar && (
           <div style={{ height: topRowHeight, display: 'flex', alignItems: 'center' }}>
-            <FolderToolbarLocation {...toolbarLocation} readOnlyLabel={externalLabel} />
+            <FolderToolbarLocation {...toolbarLocation} readOnlyLabel={readOnlyLabel} />
           </div>
         )}
         {showMobileSelectionBar ? (
@@ -1060,7 +1061,7 @@ const FolderContent: React.FC = () => {
           <div style={{ height: isMobileLayout ? topRowSlotHeight : topRowHeight }}>
               <FolderContentToolbar
                 searchControls={isSearchMode ? <SearchControls /> : undefined}
-                location={{ ...toolbarLocation, readOnlyLabel: externalLabel }}
+                location={{ ...toolbarLocation, readOnlyLabel }}
                 viewMode={viewMode}
                 sortConfig={sortConfig}
                 canUpload={canWriteFiles}

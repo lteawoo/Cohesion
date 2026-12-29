@@ -49,7 +49,11 @@ describe('FolderContentToolbar', () => {
     const onFileRequest = vi.fn();
     const onManageLinks = vi.fn();
     const view = render(<FolderContentToolbar {...props} canUpload={false}
+      location={{ ...props.location, readOnlyLabel: 'Read only' }}
       onFileRequest={onFileRequest} onManageLinks={onManageLinks} onCreateFolder={vi.fn()} />);
+    expect(view.getByText('Read only')).toBeTruthy();
+    expect(view.getByText('Workspace / Docs')).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'Reference' })).toBeTruthy();
     expect(view.queryByRole('button', { name: 'folderContentToolbar.upload' })).toBeNull();
     await user.click(view.getByRole('button', { name: 'browseMenu.folderActions' }));
     expect(view.queryByRole('menuitem', { name: 'fileRequest.manage' })).toBeNull();
