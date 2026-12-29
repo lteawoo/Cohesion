@@ -37,7 +37,8 @@ it('clears a scope with its folder, restores it from history and preserves query
   const folder = view.getByRole('button', { name: /folderPath/ });
   // jsdom does not infer :focus-visible from Tab.
   const matches = folder.matches.bind(folder);
-  folder.matches = selector => selector === ':focus-visible' || matches(selector);
+  vi.spyOn(folder, 'matches').mockImplementation((selector: string) =>
+    selector === ':focus-visible' || matches(selector));
   folder.scrollIntoView = vi.fn();
   await user.tab();
   expect(document.activeElement).toBe(folder);
