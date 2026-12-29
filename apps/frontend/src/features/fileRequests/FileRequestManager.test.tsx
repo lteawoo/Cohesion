@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
@@ -21,6 +21,6 @@ it('confirms the selected nested request, cancels without ending it and sends a 
   expect(manage).toHaveBeenCalledTimes(1);
   await user.click(view.getByText(end));
   await user.click(view.getByText(end));
-  await waitFor(() => expect(manage).toHaveBeenCalledTimes(2));
+  expect(manage).toHaveBeenCalledTimes(2);
   expect(manage).toHaveBeenLastCalledWith(2, '', { method: 'DELETE' }, 13);
 });
