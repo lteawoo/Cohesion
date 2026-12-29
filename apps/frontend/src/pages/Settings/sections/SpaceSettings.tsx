@@ -19,6 +19,7 @@ import { useSpaceStore } from '@/stores/spaceStore';
 import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
 import { SpaceCapacity, type SpaceUsageItem } from '../components/SpaceCapacity';
+import { useDiscardChanges } from '@/components/useDiscardChanges';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
@@ -32,7 +33,8 @@ interface SpaceMemberRow {
   assignedPermission?: SpacePermission;
 }
 
-const SpaceSettings = ({ requestedId = null, onPick }: {
+const SpaceSettings = ({ requestedId = null, onPick, onDirtyChange }: {
+  onDirtyChange?: (dirty: boolean) => void;
   requestedId?: string | null;
   onPick?: (id: number) => void;
 }) => {
@@ -42,8 +44,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   const [indexTarget, setIndexTarget] = useState<IndexTarget>();
   const [usageLoading, setUsageLoading] = useState(true);
   const [spaceUsages, setSpaceUsages] = useState<SpaceUsageItem[]>([]);
-  const [nameDrafts, setNameDrafts] = useState<Record<number, string>>({});
-  const [quotaDrafts, setQuotaDrafts] = useState<Record<number, number | null>>({});
+  const [edits, setEdits] = useState<Record<number, { name?: string; mb?: number | null }>>({});
   const [rowSaving, setRowSaving] = useState<Record<number, boolean>>({});
   const memberRequest = useRef<symbol | null>(null);
   const [loadedMemberSpaceId, setLoadedMemberSpaceId] = useState<number | null>(null);
@@ -53,7 +54,9 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   const [spaceMembers, setSpaceMembers] = useState<SpaceMember[]>([]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const selectedSpaceId = requestedId ?? pickedId;
-  const [memberPermissionMap, setMemberPermissionMap] = useState<Record<number, SpacePermission | undefined>>({});
+  const [memberDraft, setMemberDraft] = useState<Record<number, SpacePermission | undefined>>();
+  const savedPermissions = Object.fromEntries(spaceMembers.map(member => [member.userId, member.permission]));
+  const memberPermissionMap = memberDraft ?? savedPermissions;
   const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
   const renameSpace = useSpaceStore((state) => state.renameSpace);
   const deleteSpace = useSpaceStore((state) => state.deleteSpace);
@@ -68,6 +71,19 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   const activeSpaceId = current?.spaceId ?? null;
   const external = useSpaceStore(state => !!state.spaces?.find(space => space.id === activeSpaceId)?.source_kind);
   const missing = selectedSpaceId !== null && !current && !usageLoading;
+  const memberDirty = canWriteSpaceMembers && activeSpaceId !== null && loadedMemberSpaceId === activeSpaceId
+    && !!memberDraft && Object.keys(memberDraft).some(id => memberDraft[Number(id)] !== savedPermissions[id]);
+  const rowDraft = (item: SpaceUsageItem) => {
+    const edit = edits[item.spaceId];
+    const name = edit?.name ?? item.spaceName;
+    const mb = edit?.mb !== undefined ? edit.mb : item.quotaBytes == null ? null : item.quotaBytes / BYTES_PER_MB;
+    const quotaBytes = mb == null ? null : Math.max(0, Math.round(mb * BYTES_PER_MB));
+    const nameChanged = name.trim() !== item.spaceName;
+    const quotaChanged = quotaBytes !== (item.quotaBytes ?? null);
+    return { name, mb, quotaBytes, nameChanged, quotaChanged, dirty: nameChanged || quotaChanged };
+  };
+  const rowsDirty = canWriteSpaceSettings && spaceUsages.some(item => rowDraft(item).dirty);
+  const confirmDiscard = useDiscardChanges(memberDirty || rowsDirty, onDirtyChange);
 
   const permissionLabel = useCallback((permission?: SpacePermission) => {
     switch (permission) {
@@ -91,20 +107,6 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       }
       const data = (await response.json()) as SpaceUsageItem[];
       setSpaceUsages(data);
-      setNameDrafts(
-        data.reduce<Record<number, string>>((acc, item) => {
-          acc[item.spaceId] = item.spaceName;
-          return acc;
-        }, {})
-      );
-      setQuotaDrafts(
-        data.reduce<Record<number, number | null>>((acc, item) => {
-          acc[item.spaceId] = typeof item.quotaBytes === 'number'
-            ? item.quotaBytes / BYTES_PER_MB
-            : null;
-          return acc;
-        }, {})
-      );
     } catch {
       message.error(t('spaceSettings.loadUsageFailed'));
     } finally {
@@ -128,13 +130,9 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       const members = await listSpaceMembers(spaceId);
       const accounts = canWriteSpaceMembers ? await listAccounts() : [];
       if (request !== memberRequest.current) return;
-      const nextPermissionMap: Record<number, SpacePermission | undefined> = {};
-      members.forEach((member) => {
-        nextPermissionMap[member.userId] = member.permission;
-      });
       setMemberAccounts(accounts);
       setSpaceMembers(members);
-      setMemberPermissionMap(nextPermissionMap);
+      setMemberDraft(undefined);
       setLoadedMemberSpaceId(spaceId);
     } catch (error) {
       if (request === memberRequest.current) message.error(error instanceof Error ? error.message : t('spaceSettings.loadMembersFailed'));
@@ -155,7 +153,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       setLoadedMemberSpaceId(null);
       setMemberAccounts([]);
       setSpaceMembers([]);
-      setMemberPermissionMap({});
+      setMemberDraft(undefined);
     }
   }, [canReadSpaceMembers, spaceUsages]);
 
@@ -167,23 +165,17 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
     return () => { memberRequest.current = null; };
   }, [activeSpaceId, canReadSpaceMembers, loadMembers]);
 
-  const handleNameDraftChange = (spaceId: number, value: string) => {
-    setNameDrafts((prev) => ({
-      ...prev,
-      [spaceId]: value,
-    }));
-  };
-
-  const handleQuotaDraftChange = (spaceId: number, value: number | null) => {
-    setQuotaDrafts((prev) => ({
-      ...prev,
-      [spaceId]: value,
-    }));
+  const resetRow = (id: number) => {
+    setEdits(previous => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
   };
 
   const handleMemberPermissionChange = (userId: number, value?: SpacePermission) => {
-    setMemberPermissionMap((prev) => ({
-      ...prev,
+    setMemberDraft((prev) => ({
+      ...(prev ?? savedPermissions),
       [userId]: value,
     }));
   };
@@ -194,19 +186,12 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       return;
     }
 
-    const nextName = (nameDrafts[item.spaceId] ?? item.spaceName).trim();
+    const { name, nameChanged, quotaBytes, quotaChanged } = rowDraft(item);
+    const nextName = name.trim();
     if (nextName === '') {
       message.error(t('spaceSettings.invalidName'));
       return;
     }
-
-    const draftMb = quotaDrafts[item.spaceId];
-    const quotaBytes = typeof draftMb === 'number'
-      ? Math.max(0, Math.round(draftMb * BYTES_PER_MB))
-      : null;
-    const currentQuotaBytes = item.quotaBytes ?? null;
-    const nameChanged = nextName !== item.spaceName;
-    const quotaChanged = quotaBytes !== currentQuotaBytes;
 
     if (!nameChanged && !quotaChanged) {
       return;
@@ -233,6 +218,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       }
 
       await refreshSpaceSettings();
+      resetRow(item.spaceId);
       message.success(t('spaceSettings.saveSpaceSuccess'));
     } catch {
       if (hasMutation) {
@@ -259,6 +245,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
       onOk: async () => {
         try {
           await deleteSpace(item.spaceId);
+          resetRow(item.spaceId);
           message.success(t('spaceSettings.deleteSpaceSuccess'));
           await loadSpaceUsage();
         } catch {
@@ -269,7 +256,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   };
 
   const handleSaveMembers = async () => {
-    if (activeSpaceId == null || loadedMemberSpaceId !== activeSpaceId) {
+    if (activeSpaceId == null || !memberDirty || memberSaving) {
       return;
     }
     if (!canWriteSpaceMembers) {
@@ -305,12 +292,9 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
   }
 
   const renderSpaceEditor = (item: SpaceUsageItem) => {
-    const draftName = (nameDrafts[item.spaceId] ?? item.spaceName).trim();
-    const draftMb = quotaDrafts[item.spaceId];
-    const quotaBytes = typeof draftMb === 'number'
-      ? Math.max(0, Math.round(draftMb * BYTES_PER_MB))
-      : null;
-    const hasChanges = draftName !== item.spaceName || quotaBytes !== (item.quotaBytes ?? null);
+    const { name, mb, dirty } = rowDraft(item);
+    const edit = (change: { name?: string; mb?: number | null }) =>
+      setEdits(previous => ({ ...previous, [item.spaceId]: { ...previous[item.spaceId], ...change } }));
     const nameInputId = `space-name-${item.spaceId}`;
     const quotaInputId = `space-quota-${item.spaceId}`;
     const saving = rowSaving[item.spaceId];
@@ -321,8 +305,8 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
           <label htmlFor={nameInputId}>{t('spaceSettings.columnName')}</label>
           <Input
             id={nameInputId}
-            value={nameDrafts[item.spaceId] ?? item.spaceName}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => handleNameDraftChange(item.spaceId, event.target.value)}
+            value={name}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => edit({ name: event.target.value })}
             onPressEnter={() => void handleSaveRow(item)}
             placeholder={t('spaceSettings.spaceNamePlaceholder')}
             disabled={saving}
@@ -334,8 +318,8 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
             id={quotaInputId}
             min={0}
             step={1}
-            value={draftMb}
-            onChange={(value: number | null) => handleQuotaDraftChange(item.spaceId, value)}
+            value={mb}
+            onChange={(value: number | null) => edit({ mb: value })}
             placeholder={t('spaceSettings.unlimited')}
             disabled={saving}
           />
@@ -345,10 +329,11 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
             type="primary"
             loading={saving}
             onClick={() => void handleSaveRow(item)}
-            disabled={saving || draftName === '' || !hasChanges}
+            disabled={saving || !name.trim() || !dirty}
           >
             {t('spaceSettings.saveAction')}
           </Button>
+          {dirty && <Button disabled={saving} onClick={() => resetRow(item.spaceId)}>{t('drafts.reset')}</Button>}
           <Button
             danger
             disabled={saving}
@@ -415,12 +400,15 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
             value: item.spaceId,
             label: item.spaceName,
           }))}
-          onChange={(value: number) => {
+          onChange={(value: number) => confirmDiscard(() => {
             if (onPick) onPick(value);
             else setPickedId(String(value));
-          }}
+          }, memberDirty)}
         />
-        <Button icon={<ReloadOutlined />} onClick={() => void refreshSpaceSettings()} loading={usageLoading}>
+        <Button icon={<ReloadOutlined />} onClick={() => confirmDiscard(() => {
+          setEdits({});
+          void refreshSpaceSettings();
+        }, rowsDirty)} loading={usageLoading}>
           {t('spaceSettings.refresh')}
         </Button>
       </div>
@@ -432,7 +420,7 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
           {current && <SpaceCapacity item={current} />}
           {current && canWriteSpaceSettings && (
             <details key={current.spaceId} className="space-settings-editor">
-              <summary>{t('spaceSettings.editSpace')}</summary>
+              <summary>{t('spaceSettings.editSpace')}{rowDraft(current).dirty && <Text type="warning"> · {t('drafts.pending')}</Text>}</summary>
               {renderSpaceEditor(current)}
             </details>
           )}
@@ -442,21 +430,23 @@ const SpaceSettings = ({ requestedId = null, onPick }: {
         {canReadSpaceMembers ? (
           <SettingGroup title={t('spaceSettings.memberTitle')}>
             <Space orientation="vertical" size="middle" className="settings-stack-full">
+              {memberDirty && <Text type="warning" role="status">{t('drafts.pending')}</Text>}
               <Space size={8} wrap>
                 <Button
                   icon={<ReloadOutlined />}
-                  onClick={() => activeSpaceId != null ? void loadMembers(activeSpaceId) : undefined}
+                  onClick={() => activeSpaceId != null && confirmDiscard(() => void loadMembers(activeSpaceId), memberDirty)}
                   loading={memberLoading}
-                  disabled={activeSpaceId == null}
+                  disabled={activeSpaceId == null || memberSaving}
                 >
                   {t('spaceSettings.refreshMembers')}
                 </Button>
+                {memberDirty && <Button disabled={memberSaving} onClick={() => setMemberDraft(undefined)}>{t('drafts.reset')}</Button>}
                 {canWriteSpaceMembers ? (
                   <Button
                     type="primary"
                     onClick={() => void handleSaveMembers()}
                     loading={memberSaving}
-                    disabled={memberLoading || activeSpaceId == null || loadedMemberSpaceId !== activeSpaceId}
+                    disabled={memberLoading || !memberDirty}
                   >
                     {t('spaceSettings.saveMembersAction')}
                   </Button>

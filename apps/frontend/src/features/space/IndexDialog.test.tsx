@@ -24,6 +24,11 @@ it('stages exclusions until save and keeps the draft if another admin has update
   expect(close).not.toHaveBeenCalled();
   const saved = JSON.parse(String(vi.mocked(apiFetch).mock.calls[1][1]?.body));
   expect(saved).toEqual({ ...policy, folders: ['private', 'media/tmp'], paused: true });
+  await user.click(view.getByText('indexing.close'));
+  await user.click(await view.findByText('drafts.continue'));
+  expect(close).not.toHaveBeenCalled();
+  expect(view.getByText('media/tmp')).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledTimes(2);
 });
 
 it('keeps the requested history tab and shows paused status separately from settings', async () => {

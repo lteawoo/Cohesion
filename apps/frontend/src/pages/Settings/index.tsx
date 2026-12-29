@@ -30,6 +30,7 @@ import AboutSettings from './sections/AboutSettings';
 import HeaderBrand from '@/components/common/HeaderBrand';
 import HeaderGroup from '@/components/common/HeaderGroup';
 import SidePanelShell from '@/components/common/SidePanelShell';
+import { useDiscardChanges } from '@/components/useDiscardChanges';
 import { useTranslation } from 'react-i18next';
 import '@/assets/css/settings.css';
 import './layout.css';
@@ -60,10 +61,18 @@ const SettingsPage = () => {
   const path = location.pathname.replace(/\/$/, '');
   const spaceId = new URLSearchParams(location.search).get('spaceId');
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const confirmLeave = useDiscardChanges(dirty);
   const isAdmin = user?.role === 'admin';
   const selectSection = (section: string) => {
-    navigate(section === 'profile' ? '/settings' : '/settings/' + section);
-    setIsNavOpen(false);
+    if (section === effectiveSection) {
+      setIsNavOpen(false);
+      return;
+    }
+    confirmLeave(() => {
+      navigate(section === 'profile' ? '/settings' : '/settings/' + section);
+      setIsNavOpen(false);
+    });
   };
   const permissions = user?.permissions ?? [];
   const canAccessServerSettings = permissions.includes('server.config.read');
@@ -164,11 +173,11 @@ const SettingsPage = () => {
       case 'server':
         return canAccessServerSettings ? <ServerSettings /> : <ProfileSettings />;
       case 'spaces':
-        return canAccessSpaceSettings ? <SpaceSettings requestedId={spaceId}
+        return canAccessSpaceSettings ? <SpaceSettings requestedId={spaceId} onDirtyChange={setDirty}
           onPick={spaceId === null ? undefined : id => navigate('/settings/spaces?spaceId=' + id, { replace: true })} />
           : <ProfileSettings />;
       case 'permissions':
-        return canAccessAccountSettings ? <PermissionSettings /> : <ProfileSettings />;
+        return canAccessAccountSettings ? <PermissionSettings onDirtyChange={setDirty} /> : <ProfileSettings />;
       case 'accounts':
         return canAccessAccountSettings ? <AccountSettings /> : <ProfileSettings />;
       case 'auditLogs':
@@ -202,7 +211,7 @@ const SettingsPage = () => {
           <HeaderBrand
             text="Cohesion"
             color={token.colorText}
-            onClick={() => navigate('/')}
+            onClick={() => confirmLeave(() => navigate('/'))}
             ariaLabel={t('mainLayout.goHome')}
             title={t('mainLayout.goHome')}
           />

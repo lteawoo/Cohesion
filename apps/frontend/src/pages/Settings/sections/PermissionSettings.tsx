@@ -14,11 +14,12 @@ import SettingSectionHeader from '../components/SettingSectionHeader';
 import SettingGroup from '../components/SettingGroup';
 import { ApiError } from '@/api/error';
 import { useAuth } from '@/features/auth/useAuth';
+import { useDiscardChanges } from '@/components/useDiscardChanges';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
 
-const PermissionSettings = () => {
+const PermissionSettings = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const { user, refreshSession } = useAuth();
@@ -78,11 +79,19 @@ const PermissionSettings = () => {
   }, [loadData]);
 
   const selectedPermissionKeys = draftKeys ?? selectedRoleInfo?.permissions ?? [];
+  const savedKeys = selectedRoleInfo?.permissions ?? [];
+  const dirty = canWrite && (savedKeys.length !== selectedPermissionKeys.length
+    || savedKeys.some(key => !selectedPermissionKeys.includes(key)));
+  const confirmDiscard = useDiscardChanges(dirty, onDirtyChange);
 
   const selectRole = (name: string) => {
     if (name === selectedRole) return;
     setDraftKeys(undefined);
     setSelectedRole(name);
+  };
+
+  const requestRole = (name: string) => {
+    if (name !== selectedRole) confirmDiscard(() => selectRole(name));
   };
 
   const handleCreateRole = async () => {
@@ -123,7 +132,7 @@ const PermissionSettings = () => {
   };
 
   const handleSavePermissions = async () => {
-    if (!canWrite || !selectedRoleInfo) return;
+    if (!dirty || !selectedRoleInfo || busy) return;
     setSaving(true);
     try {
       await updateRolePermissions(selectedRoleInfo.name, selectedPermissionKeys);
@@ -154,19 +163,20 @@ const PermissionSettings = () => {
             <SettingGroup title={t('settingsPage.admin.roles')}>
               <div className="role-list">
                 {roles.map(role => <button key={role.name} type="button" className="settings-choice role-choice"
-                  aria-pressed={role.name === selectedRole} disabled={busy} onClick={() => selectRole(role.name)}>
+                  aria-pressed={role.name === selectedRole} disabled={busy} onClick={() => requestRole(role.name)}>
                   <strong>{role.name}</strong>
                   <small>{t('settingsPage.admin.grants', { count: role.permissions?.length ?? 0 })}</small>
                 </button>)}
               </div>
               <Select className="role-picker" aria-label={t('permissionSettings.selectRolePlaceholder')}
-                disabled={busy} value={selectedRole || undefined} onChange={selectRole}
+                disabled={busy} value={selectedRole || undefined} onChange={requestRole}
                 options={roles.map(role => ({ value: role.name, label: role.name }))} />
             </SettingGroup>
           </div>
           {selectedRoleInfo && <section className="settings-card role-editor">
             <div className="settings-toolbar">
               <h2>{selectedRole}</h2>
+              {dirty && <Text type="warning" role="status">{t('drafts.pending')}</Text>}
               <Checkbox checked={showCodes} onChange={event => setShowCodes(event.target.checked)}>
                 {t('settingsPage.admin.showCodes')}
               </Checkbox>
@@ -195,10 +205,13 @@ const PermissionSettings = () => {
                 ))}
               </fieldset>
             ))}
-            {canWrite && <Button type="primary" icon={<SaveOutlined />} disabled={busy}
-              loading={saving} onClick={() => void handleSavePermissions()}>
-              {t('permissionSettings.savePermissionsButton')}
-            </Button>}
+            {canWrite && <Space wrap>
+              {dirty && <Button disabled={busy} onClick={() => setDraftKeys(undefined)}>{t('drafts.reset')}</Button>}
+              <Button type="primary" icon={<SaveOutlined />} disabled={busy || !dirty}
+                loading={saving} onClick={() => void handleSavePermissions()}>
+                {t('permissionSettings.savePermissionsButton')}
+              </Button>
+            </Space>}
             {canWrite && !selectedRoleInfo.isSystem && <div className="role-danger">
               <Popconfirm key={selectedRole}
                 title={t('permissionSettings.deleteRoleTitle')}
@@ -236,7 +249,7 @@ const PermissionSettings = () => {
               <Button
                 type="dashed"
                 icon={<PlusOutlined />}
-                onClick={() => void handleCreateRole()}
+                onClick={() => confirmDiscard(() => void handleCreateRole(), dirty && newRoleName.trim().length >= 2)}
                 disabled={busy}
                 loading={creating}
               >

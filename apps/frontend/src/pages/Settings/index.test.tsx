@@ -98,6 +98,7 @@ vi.mock('@ant-design/icons', () => ({
 }));
 
 vi.mock('antd', () => ({
+  App: { useApp: () => ({ modal: { confirm: vi.fn() } }) },
   Button: ({
     children,
     onClick,

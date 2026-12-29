@@ -1,6 +1,7 @@
 import '@/assets/css/settings.css';
 import { useEffect, useState } from 'react';
 import { Alert, App, Button, Collapse, Modal, Select, Space, Spin, Switch, Tabs, Typography } from 'antd';
+import { useDiscardChanges } from '@/components/useDiscardChanges';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@/api/client';
 import { useAuth } from '@/features/auth/useAuth';
@@ -149,15 +150,18 @@ export function IndexDialog({ target, onClose, onSaved }: Props) {
         key === 'folders' ? value.trim() : (value.startsWith('.') ? value : '.' + value).toLowerCase()))] })} />
   </div>;
   const dirty = JSON.stringify(draft) !== JSON.stringify(data?.policy);
-  return <Modal open centered className="index-settings-dialog" title={<>{t('indexing.title')} · <bdi>{target.name}</bdi></>} onCancel={() => !busy && onClose()}
+  const confirmDiscard = useDiscardChanges(dirty);
+  const requestClose = () => { if (!busy) confirmDiscard(onClose); };
+  return <Modal open centered className="index-settings-dialog" title={<>{t('indexing.title')} · <bdi>{target.name}</bdi></>} onCancel={requestClose}
     styles={{ body: { maxHeight: 'calc(100dvh - 184px)', overflowY: 'auto' } }} footer={<Space wrap>
       {tab === 'history' && writable && data && <Button loading={data.checking || busy}
         disabled={data.policy.paused || !data.policy.enabled || dirty} onClick={() => submit(false)}>{t('indexing.rescan')}</Button>}
-      <Button disabled={busy} onClick={onClose}>{t('indexing.close')}</Button>
+      {dirty && <Typography.Text role="status" type="warning">{t('drafts.pending')}</Typography.Text>}
+      <Button disabled={busy} onClick={requestClose}>{t('indexing.close')}</Button>
       {writable && draft && (tab === 'rules' || dirty) && <Button type="primary" loading={busy} disabled={!dirty}
         onClick={() => submit(true)}>{t('indexing.save')}</Button>}
     </Space>}>
-    {error && <Alert type="error" title={t(error)} action={<Button size="small" onClick={reload}>{t('processing.reload')}</Button>} />}
+    {error && <Alert type="error" title={t(error)} action={<Button size="small" disabled={busy} onClick={() => confirmDiscard(reload)}>{t('processing.reload')}</Button>} />}
     {!data && !error && <Spin />}
     {data?.policy.paused && <Alert type="info" title={t('indexing.pausedStatus')} />}
     {data && draft && <Tabs activeKey={tab} onChange={setTab} items={[

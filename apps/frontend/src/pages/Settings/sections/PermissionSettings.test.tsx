@@ -53,15 +53,26 @@ it('protects system roles and preserves grants from other groups when saving the
   expect(session.refresh).toHaveBeenCalledOnce();
 });
 
-it('discards unsaved permissions when switching roles and restores the saved grants', async () => {
+it.each(['continue', 'discard'])('handles %s when switching roles with unsaved permissions', async action => {
   session.permissions.push('account.write');
   const user = userEvent.setup();
   const view = render(<App><PermissionSettings /></App>);
   const account = await view.findByRole('checkbox', { name: 'Read accounts' }) as HTMLInputElement;
   const files = view.getByRole('checkbox', { name: 'Read files' }) as HTMLInputElement;
+  const save = view.getByRole('button', { name: /savePermissionsButton/ }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
   await user.click(files);
   expect(files.checked).toBe(true);
+  expect(save.disabled).toBe(false);
   await user.click(view.getByRole('button', { name: /staff/ }));
+  await user.click(await view.findByText('drafts.' + action));
+  if (action === 'continue') {
+    expect([account.checked, files.checked]).toEqual([true, true]);
+    await user.click(files);
+    expect(save.disabled).toBe(true);
+    expect(updateRolePermissions).not.toHaveBeenCalled();
+    return;
+  }
   expect([account.checked, files.checked]).toEqual([false, true]);
   await user.click(view.getByRole('button', { name: /^admin/ }));
   expect([account.checked, files.checked]).toEqual([true, false]);
