@@ -15,7 +15,7 @@
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
     "@rc-component/qrcode": "1.1.1",
-    "antd": "^6.0.1",
+    "antd": "^6.1.2",
     "hls.js": "^1.7.4",
     "i18next": "^25.8.13",
     "pdfjs-dist": "6.5.438",
