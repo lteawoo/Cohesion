@@ -5,8 +5,12 @@ import { it, expect, vi } from 'vitest';
 import { apiFetch } from '@/api/client';
 import Storage from './Storage';
 
+vi.mock('@/features/auth/useAuth', () => ({
+  useAuth: () => ({ user: { id: 123, permissions: ['file.read', 'space.read', 'file.write'] } }),
+}));
 vi.mock('@/api/client', () => ({ apiFetch: vi.fn() }));
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (original) => ({
+  ...(await original<typeof import('react-i18next')>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ko' } }),
 }));
 vi.mock('@/stores/browseStore', () => ({ useBrowseStore: {} }));
@@ -60,4 +64,12 @@ it('shows the other space for comparison and suggests only visible writable copi
   await user.click(view.getByText('storage.recommend'));
   expect(view.getAllByRole('checkbox', { checked: true })).toHaveLength(48);
   expect(view.queryByText('file-50')).toBeNull();
+  await user.click(view.getByRole('button', { name: 'storage.setKeeper file-2' }));
+  expect(view.queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+  const rows = view.container.querySelectorAll('.storage-file');
+  expect(rows[2].querySelector('.storage-file-lock')).toBeTruthy();
+  expect(rows[0].querySelector('input')).toBeTruthy();
+  await user.click(view.container.querySelector('.storage-duplicate-group h3 button')!);
+  expect(view.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(view.getByText('storage.recommend').closest('button')?.disabled).toBe(true);
 });

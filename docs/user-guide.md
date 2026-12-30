@@ -173,11 +173,15 @@ For a system-managed installation, install or update FFmpeg with the server’s 
 
 ## Review storage and duplicates
 
-Open **Storage insights** and choose **Start analysis**. One analysis runs on the server at a time. You can leave the page and return to it or cancel the scan. Results belong to your account, expire 30 minutes after completion and disappear on server restart. Analysis stops after six hours. An offline space may be skipped.
+Open **Storage insights** and choose **Start analysis**. One analysis runs on the server at a time. You can leave the page and check progress or cancel from **Tasks** in the explorer. Results belong to your account, expire 30 minutes after completion and disappear on server restart. Analysis stops after six hours. An offline space may be skipped.
 
-Select a space or a rectangle to explore folder sizes. The map shows up to 12 of the largest entries. The list includes smaller entries and replaces the map on phones. Select a file path to open its folder. **Used** includes trash and items outside the search index. File distribution and daily history cover indexed files. The server records the first successful indexed size of each day and shows up to 90 observations per space. Missing days have no measurement.
+Select a space or a rectangle to explore folder sizes. The map shows up to 12 of the largest entries. The list includes smaller entries and replaces the map on phones. Select a file type below the usage bar to filter the list. Select a file name to preview it or the folder icon to open its location. Use Back to return to the list.
 
-**Duplicates** groups nonempty files across readable local spaces by size and content. **Suggest duplicate copies** skips read-only files, your favorites, recognized shared paths and names containing “backup” or “백업”. Review the selection, especially backups, grouped download links and files used by others. One copy per group is reserved. **Unmodified for a year** uses modification time, which cannot tell you when someone last opened a file.
+**Used** includes trash and items outside the search index. File distribution and daily history cover indexed files. The server records the first successful indexed size of each day and shows up to 90 observations per space. Missing days have no measurement.
+
+**Duplicates** groups nonempty files across readable local spaces by size and content. Expand a group to compare paths. Choose **Keep this file** to change the retained copy for this batch. This clears the selection in that group. The change takes effect when a copy from the group moves to trash. Files outside the selected space appear for comparison only.
+
+**Suggest copies** selects from expanded, displayed rows. It skips read-only files, your favorites, recognized shared paths and names containing “backup” or “백업”. Review the selection, especially backups, grouped download links and files used by others. One copy per group is reserved. **Unmodified for a year** uses modification time, which cannot tell you when someone last opened a file.
 
 Confirm up to 100 files per batch. Cohesion checks write access and file metadata, compares duplicate contents again and skips entries that fail validation. Review the updated results before another batch. Run a fresh analysis to include external changes. After a move, discard selections in other tabs and reopen Storage insights. Restore mistakes from **Trash**. Moving files there does not free disk space. Emptying trash permanently deletes its contents.
 

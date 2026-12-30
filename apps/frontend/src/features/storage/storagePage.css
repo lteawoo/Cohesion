@@ -1,0 +1,186 @@
+.storage-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--ant-color-text);
+  --recent-ink: var(--ant-color-text);
+  --recent-muted: var(--ant-color-text-secondary);
+  --recent-rule: var(--ant-color-border-secondary);
+  --recent-accent: var(--ant-color-text);
+}
+.storage-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.storage-scroll[hidden] {
+  display: none;
+}
+.storage-inner {
+  padding: 16px 24px max(24px, env(safe-area-inset-bottom));
+  min-width: 0;
+}
+.storage-inner h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 40px;
+  font-weight: 600;
+}
+.storage-inner h2 {
+  font-size: 16px;
+  margin: 8px 0;
+  font-weight: 600;
+}
+.storage-start {
+  max-width: 480px;
+  margin: 10vh auto;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  gap: 16px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.storage-start .ant-progress {
+  width: 100%;
+}
+.storage-inner .recent-home-header {
+  margin-bottom: 12px;
+}
+.storage-inner .recent-home-controls {
+  min-width: 0;
+  max-width: 100%;
+}
+.storage-inner .ant-select {
+  min-width: 0;
+  width: 184px;
+}
+.storage-inner time {
+  color: var(--recent-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.storage-inner .storage-tabs {
+  margin: 16px 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+  box-shadow: inset 0 -1px var(--recent-rule);
+  gap: clamp(12px, 3vw, 24px);
+}
+.storage-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.storage-tabs button small {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--recent-muted);
+}
+.storage-tabs button[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--recent-ink);
+  box-shadow: inset 0 -2px currentColor;
+}
+.storage-inner .storage-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.si-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.si-crumb > span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
+.si-crumb .anticon-right {
+  font-size: 10px;
+  color: var(--recent-muted);
+}
+.si-crumb button:not(.ant-btn) {
+  background: none;
+  border: 0;
+  min-height: 32px;
+  color: var(--recent-muted);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.si-crumb > span:last-of-type button,
+.si-crumb button:hover {
+  color: var(--recent-ink);
+}
+.si-crumb button:hover {
+  text-decoration: underline;
+}
+.storage-result {
+  max-width: min(560px, 75vw);
+  max-height: 45vh;
+  overflow: auto;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.storage-result summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 700px) {
+  .storage-inner {
+    padding: 8px 12px max(20px, env(safe-area-inset-bottom));
+  }
+  .storage-inner .recent-home-header {
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .storage-inner .recent-home-controls {
+    gap: 4px;
+  }
+  .storage-inner .recent-home-controls time {
+    display: none;
+  }
+  .storage-inner .recent-home-controls .ant-select {
+    width: clamp(112px, 32vw, 168px);
+  }
+  .storage-inner .storage-tabs {
+    gap: 16px;
+    margin: 8px 0 12px;
+  }
+  .storage-tabs button small {
+    font-size: 12px;
+  }
+}
+.storage-compact {
+  display: none;
+}
+@media (max-width: 700px) {
+  .storage-inner .storage-tabs {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .storage-tabs button span:first-child,
+  .storage-tabs button small {
+    display: none;
+  }
+  .storage-tabs button .storage-compact {
+    display: inline;
+  }
+  .storage-inner .storage-tabs button {
+    font-size: 14px;
+    min-width: 40px;
+    justify-content: center;
+  }
+}

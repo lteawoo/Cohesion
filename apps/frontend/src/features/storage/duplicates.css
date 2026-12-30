@@ -1,0 +1,119 @@
+.storage-duplicates-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.storage-duplicate-group {
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.storage-duplicate-group h3 {
+  margin: 0;
+}
+.storage-duplicate-group h3 button {
+  display: grid;
+  width: 100%;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  min-height: 48px;
+  text-align: start;
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.storage-duplicate-group h3 button:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.storage-duplicate-group h3 button:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+}
+.storage-duplicate-group .anticon-right {
+  font-size: 12px;
+}
+.storage-duplicate-group button[aria-expanded='true'] .anticon-right {
+  transform: rotate(90deg);
+}
+.storage-duplicate-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.storage-duplicate-count,
+.storage-duplicate-size {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ant-color-text-secondary);
+}
+.storage-cleanup.collection-selection {
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  margin-top: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 4px 8px 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.storage-cleanup-review {
+  display: grid;
+  gap: 16px;
+}
+.storage-cleanup-review ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 20dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.storage-cleanup-review li + li {
+  margin-top: 8px;
+}
+.storage-cleanup-review li span {
+  color: var(--ant-color-text-secondary);
+}
+@media (max-width: 640px) {
+  .storage-duplicate-group h3 button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 8px;
+  }
+  .storage-duplicate-name {
+    grid-column: 2/-1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .storage-duplicate-count {
+    grid-column: 2;
+  }
+  .storage-duplicate-size {
+    grid-column: 3;
+  }
+  .storage-cleanup-label {
+    display: none;
+  }
+  .storage-cleanup.collection-selection .ant-btn,
+  .storage-duplicates-tools .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.storage-cleanup-review section:first-child strong {
+  color: var(--ant-color-error-text);
+}
+@media (min-width: 641px) {
+  .storage-duplicate-group .storage-file-status,
+  .storage-duplicate-group .storage-keep-choice.ant-btn {
+    flex: 0 0 128px;
+    text-align: center;
+    box-sizing: border-box;
+  }
+}
