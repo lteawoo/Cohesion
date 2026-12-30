@@ -94,6 +94,7 @@ vi.mock('@ant-design/icons', () => ({
   CloseOutlined: () => null,
   ShareAltOutlined: () => null,
   StarOutlined: () => null,
+  PieChartOutlined: () => null,
   FolderOutlined: () => null,
   ApartmentOutlined: () => null,
   CloudOutlined: () => null,
@@ -228,7 +229,7 @@ describe('MainSider space write policy', () => {
     const user = userEvent.setup();
     const onPathSelect = vi.fn();
     const onClosePanel = vi.fn();
-    h.permissionsState.permissions = ["file.read"];
+    h.permissionsState.permissions = ["file.read", "space.read"];
     h.spaceState.spaces[0].can_write_files = true;
     const view = render(<MainSider containerType="panel" onPathSelect={onPathSelect} onClosePanel={onClosePanel} />);
 
@@ -240,6 +241,9 @@ describe('MainSider space write policy', () => {
     const favorites = view.getByRole('link', { name: 'favorites.title' });
     expect(favorites.getAttribute('href')).toBe('/favorites');
     await user.click(favorites);
-    expect(onClosePanel).toHaveBeenCalledTimes(3);
+    const storage = view.getByRole("link", { name: "storage.title" });
+    expect(storage.getAttribute("href")).toBe("/storage");
+    await user.click(storage);
+    expect(onClosePanel).toHaveBeenCalledTimes(4);
   });
 });

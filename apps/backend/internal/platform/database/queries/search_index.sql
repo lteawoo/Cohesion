@@ -25,3 +25,10 @@ CREATE TABLE IF NOT EXISTS file_search_index_state (
     updated_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (space_id) REFERENCES space(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS storage_daily (
+    space_id INTEGER NOT NULL REFERENCES space(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    PRIMARY KEY (space_id, day)
+);

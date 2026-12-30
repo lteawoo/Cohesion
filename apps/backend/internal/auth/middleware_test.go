@@ -544,3 +544,31 @@ func TestFilePreviewRequiresCurrentReadPermissions(t *testing.T) {
 	}
 	check(cookie, http.StatusForbidden)
 }
+
+func TestStorageRoleRequirements(t *testing.T) {
+	svc, accounts, db := setupAuthTestService(t)
+	defer db.Close()
+	_, user := seedAuthUsers(t, accounts)
+	handler := svc.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		path  string
+		perms []string
+		want  int
+	}{
+		{"/api/library/storage", []string{auth.PermissionFileRead}, 403},
+		{"/api/library/storage", []string{auth.PermissionFileRead, auth.PermissionSpaceRead}, 204},
+		{"/api/library/storage/trash", []string{auth.PermissionFileRead, auth.PermissionSpaceRead}, 403},
+		{"/api/library/storage/trash", []string{auth.PermissionFileRead, auth.PermissionSpaceRead, auth.PermissionFileWrite}, 204},
+	} {
+		if err := accounts.ReplaceRolePermissions(t.Context(), string(user.Role), tc.perms); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: issueAccessTokenForTestUser(t, svc, user.Username)})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("%s %v: got %d, want %d", tc.path, tc.perms, rec.Code, tc.want)
+		}
+	}
+}

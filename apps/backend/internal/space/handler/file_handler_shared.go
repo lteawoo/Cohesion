@@ -282,6 +282,12 @@ func (h *Handler) ensureTrashService() *web.Error {
 }
 
 func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPath string) (*space.TrashItem, error) {
+	unlock := h.lockTransferSpaces(spaceData.ID, spaceData.ID)
+	defer unlock()
+	return h.softDeleteLocked(r, spaceData, relPath, nil)
+}
+
+func (h *Handler) softDeleteLocked(r *http.Request, spaceData *space.Space, relPath string, expected os.FileInfo) (*space.TrashItem, error) {
 	if h.trashService == nil {
 		return nil, errors.New("Trash service is unavailable")
 	}
@@ -304,8 +310,6 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 		return nil, fmt.Errorf("access denied: invalid path")
 	}
 
-	unlock := h.lockTransferSpaces(spaceData.ID, spaceData.ID)
-	defer unlock()
 	if h.quotaService.HasUploadStageWithin(absPath) {
 		return nil, errActiveWrite
 	}
@@ -314,7 +318,11 @@ func (h *Handler) softDeletePath(r *http.Request, spaceData *space.Space, relPat
 	var item *space.TrashItem
 	if err == nil {
 		defer parent.Close()
-		item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
+		if expected != nil {
+			item, err = h.trashService.MoveReviewedFile(r.Context(), spaceData, parent, normalizedPath, username, expected)
+		} else {
+			item, err = h.trashService.MoveToTrash(r.Context(), spaceData, parent, normalizedPath, username, space.TrashRecursive)
+		}
 	}
 	if item != nil {
 		protocolfs.LibraryPathsRemoved(r.Context(), h.searchIndexer, spaceData.ID, original)

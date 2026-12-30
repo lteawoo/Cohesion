@@ -410,6 +410,14 @@ func (s *Service) scanSpace(ctx context.Context, id int64, dir string, paths map
    ON CONFLICT(space_id) DO UPDATE SET dirty=0,last_indexed_at=excluded.last_indexed_at,last_error=NULL,updated_at=excluded.updated_at`, id, now, now); err != nil {
 		return err
 	}
+	// 첫 정상 스캔에서 하루 한 번만 색인 용량을 집계한다.
+	if policy.Enabled {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO storage_daily(space_id,day,bytes)
+ SELECT ?,?,(SELECT COALESCE(SUM(size),0) FROM file_search_index WHERE space_id=? AND is_dir=0)
+ WHERE NOT EXISTS(SELECT 1 FROM storage_daily WHERE space_id=? AND day=?)`, id, now.Format(time.DateOnly), id, id, now.Format(time.DateOnly)); err != nil {
+			return err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
