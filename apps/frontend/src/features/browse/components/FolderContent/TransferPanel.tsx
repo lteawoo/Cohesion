@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+import { useStorageJob } from "@/features/storage/useStorageJob";
 import { useAuth } from '@/features/auth/useAuth';
 import React from 'react';
 import {
@@ -332,6 +334,10 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     };
     input.click();
   };
+  const storage = useStorageJob(true);
+  const [dismissedStorage, setDismissedStorage] = React.useState<string>();
+  const analysis = storage.job?.state !== "idle" && storage.job?.id !== dismissedStorage ? storage.job : undefined;
+  const analyzing = analysis?.state === "running";
   const workers = activity?.active ?? [];
   const { user } = useAuth();
   const pausedSpaces = activity?.spaces.filter(space => space.paused && !space.offline) ?? [];
@@ -342,7 +348,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     return (job.status === 'partial' || job.status === 'failed') && !!space &&
       (job.kind === 'scan' ? !space.offline : space.unresolved === 0);
   };
-  const activeCount = active.length + workers.length;
+  const activeCount = active.length + workers.length + Number(analyzing);
   const { recentJobs, dismissJob, clearJobs } = useWorkerHistory(activity?.recent ?? []);
   const history = [...recent, ...recentJobs].sort((a, b) => resultTime(b) - resultTime(a));
   // The retry endpoint requeues the space. Offer it once, on its newest failed thumbnail batch.
@@ -353,6 +359,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
     }
   }
   const clearFinished = () => {
+    if (analysis && !analyzing) setDismissedStorage(analysis.id);
     clearCompletedTransfers();
     clearJobs();
   };
@@ -382,7 +389,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       boxShadow: isMobile ? undefined : token.boxShadowTertiary } as React.CSSProperties}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
       <strong style={{ flex: 1 }}>{t('fileOperations.transferPanelTitle')}</strong>
-      {(recentJobs.length > 0 || recent.some(item => isClearableTransferStatus(item.status))) && <Button size="small" type="text"
+      {((analysis && !analyzing) || recentJobs.length > 0 || recent.some(item => isClearableTransferStatus(item.status))) && <Button size="small" type="text"
         data-testid="transfer-center-clear-completed" onClick={clearFinished}>{t('fileOperations.transferClearCompleted')}</Button>}
       <Button size="small" type="text" aria-label={t('fileOperations.closeTasks')} icon={<CloseOutlined />} onClick={close} />
     </div>
@@ -411,14 +418,21 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
       </div>)}
       {!!active.length && <h3 className="explorer-job-group">{t('indexing.transfers')}</h3>}
       {active.map(row)}
-      {!!workers.length && <h3 className="explorer-job-group">{t('indexing.workers')}</h3>}
+      {(!!workers.length || analyzing) && <h3 className="explorer-job-group">{t('indexing.workers')}</h3>}
+      {analysis && <div className="explorer-job-row">
+        <Link to="/storage" onClick={close}>{t("storage.title")}</Link> · {analyzing
+          ? analysis.done.toLocaleString() + " / " + analysis.total.toLocaleString()
+          : t(analysis.state === "ready" ? "fileOperations.workerStatus.completed" : "storage." + analysis.state)}
+        {analyzing && <Button size="small" type="text" loading={storage.busy} onClick={() => void storage.run("DELETE")}>{t("storage.stop")}</Button>}
+        {(storage.error || storage.pollError) && <div role="status">{t("storage." + (storage.error || "reconnecting"))}</div>}
+      </div>}
       {workers.map(job => <LibraryJobRow key={job.id} job={job} />)}
       {history.length > 0 && <h3 className="explorer-job-group">{t('fileOperations.jobRecent')}</h3>}
       {history.map(item => 'scope' in item ? <LibraryJobRow key={`worker-${item.id}`} job={item}
         resolved={resolved(item)} offerRetry={retryable.get(item.spaceId) === item.id} onDismiss={() => dismissJob(item.id)} /> : row(item))}
       {activityUnavailable && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobUnavailable')}</p>}
       {activityLoading && <p className="explorer-jobs-empty" role="status">{t('fileOperations.jobLoading')}</p>}
-      {!pausedSpaces.length && !issueCount && !activeCount && !history.length && !activityLoading && !activityUnavailable &&
+      {!analysis && !pausedSpaces.length && !issueCount && !activeCount && !history.length && !activityLoading && !activityUnavailable &&
         <p className="explorer-jobs-empty">{t('fileOperations.jobEmpty')}</p>}
     </div>
   </section>;
@@ -427,6 +441,8 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   let summary = t('fileOperations.transferPanelTitle');
   if (single?.kind === 'upload' && single.status === 'uploading') {
     summary = t('fileOperations.jobUpload', { percent: single.progressPercent });
+  } else if (analyzing && activeCount === 1) {
+    summary = t("storage.title") + " · " + analysis.done.toLocaleString() + " / " + analysis.total.toLocaleString();
   } else if (runningWorker) {
     summary = runningWorker.kind === 'scan'
       ? t('fileOperations.jobIndexing', { count: runningWorker.discovered })
@@ -436,7 +452,7 @@ const TransferPanel: React.FC<TransferPanelProps> = ({
   }
   let state: 'busy' | 'waiting' | 'failure' | 'success' | 'idle' = 'idle';
   if (activeCount) {
-    state = active.every(item => uploadsPaused && item.kind === 'upload') && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
+    state = !analyzing && active.every(item => uploadsPaused && item.kind === 'upload') && workers.every(job => job.status === 'paused') ? 'waiting' : 'busy';
     if (state === 'waiting') summary = t('fileOperations.workerStatus.paused');
   } else if (issueCount || history.some(job => ['failed', 'partial', 'expired'].includes(job.status) && !('scope' in job && resolved(job)))) {
     state = 'failure';

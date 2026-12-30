@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,6 +67,11 @@ func TestStorageReview(t *testing.T) {
 		t.Fatal("revoked access")
 	}
 	access.allowedBySpace[1] = true
+	h.SetFileRequestAccess(func(context.Context, int64, int64) (bool, error) { return false, nil })
+	if h.moveStorageFile(r, j, copyFile, keeper) {
+		t.Fatal("revoked role permission")
+	}
+	h.SetFileRequestAccess(nil)
 	write("backup.bin", "changed")
 	if h.moveStorageFile(r, j, copyFile, keeper) {
 		t.Fatal("keeper changed")
@@ -127,6 +133,11 @@ func TestStorageJobIsolation(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	summary := request("GET", "?summary=1", "", 1, 200)
+	if _, found := summary["report"]; found || summary["id"] != started["id"] || summary["state"] != "ready" {
+		t.Fatal(summary)
+	}
+	request("DELETE", "?id=previous", "", 1, 409)
 	body := "{\"id\":\"" + started["id"].(string) + "\",\"items\":[0]}"
 	request("POST", "/trash", body, 2, 409)
 	access.allowedBySpace[1] = false
@@ -174,12 +185,103 @@ func TestStorageAfterMove(t *testing.T) {
 		f.Group = 1
 		f.Keep = i == 0
 	}
-	next := report.afterMove([]int{1})
+	next := report.afterMove([]int{1}, nil)
 	if len(next.Files) != 2 || next.Files[0].Group != 1 || next.Spaces[0].Usage.TrashBytes != 10 {
 		t.Fatal(next)
 	}
-	last := next.afterMove([]int{1})
+	last := next.afterMove([]int{1}, nil)
 	if len(last.Files) != 1 || last.Files[0].Group != 0 || !last.Files[0].Keep || last.Spaces[0].Usage.TrashBytes != 20 || report.Spaces[0].Usage.TrashBytes != 0 {
 		t.Fatal(last)
+	}
+}
+
+func TestStorageKeeperOverride(t *testing.T) {
+	h, root, access := personalLibraryFixture(t)
+	h.trashService = space.NewTrashService(newFakeTrashStore())
+	for _, name := range []string{"backup.txt", "a.txt", "b.txt", "single.txt"} {
+		data := "same"
+		if name == "single.txt" {
+			data = "different"
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.libraryIndex.Run(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	job := &storageJob{id: "review", roots: map[int64]string{1: root}, state: "ready", cancel: func() {}}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		report, err := h.scanStorage(ctx, job)
+		if err == nil && len(report.Files) == 4 {
+			job.report = report
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scan %v %v", err, report)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	h.storage.byUser = map[int64]*storageJob{1: job}
+	files := map[string]int{}
+	for i, f := range job.report.Files {
+		files[f.Path] = i
+	}
+	original, newKeeper, third, single := files["backup.txt"], files["a.txt"], files["b.txt"], files["single.txt"]
+	call := func(items, keepers string, status int) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"id":"review.0","items":[%s],"keepers":[%s]}`, items, keepers)
+		req := httptest.NewRequest("POST", "/api/library/storage/trash", strings.NewReader(body)).WithContext(auth.WithClaims(ctx, &auth.Claims{Username: "reader", UserID: 1}))
+		w := httptest.NewRecorder()
+		err := h.handleStorageTrash(w, req)
+		if err != nil {
+			if err.Code != status {
+				t.Fatalf("want %d, got %v", status, err)
+			}
+		} else if status != 200 {
+			t.Fatalf("want %d, got %s", status, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	src, dst := fmt.Sprint(original), fmt.Sprint(newKeeper)
+	for _, bad := range []string{src, "null", "-1", "4", fmt.Sprint(single), dst + "," + fmt.Sprint(third)} {
+		call(src+","+fmt.Sprint(single), bad, 400)
+	}
+	call("null", dst, 400)
+	call(fmt.Sprint(single), dst, 400)
+	access.allowedBySpace[1] = false
+	call(src, dst, 409)
+	access.allowedBySpace[1] = true
+	old := job.report
+	stamp := old.Files[newKeeper].Modified
+	replace := func(data string) {
+		path := filepath.Join(root, "a.txt")
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace("fake")
+	if result := call(src, dst, 200); !strings.Contains(result, `"skipped":[`+src+"]") {
+		t.Fatal(result)
+	}
+	replace("same")
+	if result := call(src, dst, 200); !strings.Contains(result, `"moved":[`+src+"]") {
+		t.Fatal(result)
+	}
+	call(src, dst, 409)
+	if !old.Files[original].Keep || old.Files[newKeeper].Keep || len(job.report.Files) != 3 {
+		t.Fatal("snapshot mutation")
+	}
+	for _, f := range job.report.Files {
+		if f.Keep != (f.Path == "a.txt") {
+			t.Fatalf("wrong keeper: %v", f)
+		}
+		if _, err := os.Stat(filepath.Join(root, f.Path)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

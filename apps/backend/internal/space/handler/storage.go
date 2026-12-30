@@ -3,8 +3,10 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -89,6 +91,10 @@ func (h *Handler) handleStorage(w http.ResponseWriter, r *http.Request) *web.Err
 		jobs.byUser[c.UserID] = j
 		go h.runStorage(ctx, c.UserID, j)
 	case http.MethodDelete:
+		if query := r.URL.Query(); query.Has("id") && (j == nil || query.Get("id") != j.selectionID()) {
+			jobs.Unlock()
+			return &web.Error{Code: 409, Message: "Refresh analysis"}
+		}
 		if j != nil && j.state == "running" {
 			j.cancel()
 		}
@@ -99,7 +105,10 @@ func (h *Handler) handleStorage(w http.ResponseWriter, r *http.Request) *web.Err
 	}
 	result := map[string]any{"state": "idle"}
 	if j != nil {
-		result = map[string]any{"id": j.selectionID(), "state": j.state, "done": j.done.Load(), "total": j.total.Load(), "report": j.report}
+		result = map[string]any{"id": j.selectionID(), "state": j.state, "done": j.done.Load(), "total": j.total.Load()}
+		if r.URL.Query().Get("summary") != "1" {
+			result["report"] = j.report
+		}
 	}
 	jobs.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -140,6 +149,37 @@ func (h *Handler) runStorage(ctx context.Context, user int64, j *storageJob) {
 	})
 }
 
+// Keep null distinct from index zero when decoding a destructive request.
+type storageSelection struct {
+	ID      string `json:"id"`
+	Items   []*int `json:"items"`
+	Keepers []*int `json:"keepers"`
+}
+
+func (s storageSelection) overrides(report *storageReport) (map[int]int, bool) {
+	selected := map[int]bool{}
+	groups := map[int]bool{}
+	for _, i := range s.Items {
+		if i == nil || *i < 0 || *i >= len(report.Files) || selected[*i] {
+			return nil, false
+		}
+		selected[*i] = true
+		groups[report.Files[*i].Group] = true
+	}
+	overrides := map[int]int{}
+	for _, i := range s.Keepers {
+		if i == nil || *i < 0 || *i >= len(report.Files) || selected[*i] {
+			return nil, false
+		}
+		group := report.Files[*i].Group
+		if _, exists := overrides[group]; exists || group == 0 || !groups[group] {
+			return nil, false
+		}
+		overrides[group] = *i
+	}
+	return overrides, true
+}
+
 func (h *Handler) handleStorageTrash(w http.ResponseWriter, r *http.Request) *web.Error {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if r.Method != http.MethodPost {
@@ -149,11 +189,9 @@ func (h *Handler) handleStorageTrash(w http.ResponseWriter, r *http.Request) *we
 	if !ok || c.UserID <= 0 {
 		return &web.Error{Code: 401, Message: "Unauthorized"}
 	}
-	var req struct {
-		ID    string `json:"id"`
-		Items []int  `json:"items"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req) != nil || len(req.Items) == 0 || len(req.Items) > 100 {
+	var req storageSelection
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF || len(req.Items) == 0 || len(req.Items) > 100 || len(req.Keepers) > len(req.Items) {
 		return &web.Error{Code: 400, Message: "Invalid selection"}
 	}
 	roots, e := h.storageRoots(r, c)
@@ -166,6 +204,11 @@ func (h *Handler) handleStorageTrash(w http.ResponseWriter, r *http.Request) *we
 		h.storage.Unlock()
 		return &web.Error{Code: 409, Message: "Refresh analysis"}
 	}
+	overrides, valid := req.overrides(j.report)
+	if !valid {
+		h.storage.Unlock()
+		return &web.Error{Code: 400, Message: "Invalid selection"}
+	}
 	j.cleaning = true
 	h.storage.Unlock()
 	keep := map[int]*storageFile{}
@@ -175,24 +218,32 @@ func (h *Handler) handleStorageTrash(w http.ResponseWriter, r *http.Request) *we
 			keep[f.Group] = f
 		}
 	}
+	for group, index := range overrides {
+		keep[group] = &j.report.Files[index]
+	}
 	moved, skipped := []int{}, []int{}
-	for _, i := range req.Items {
-		if i < 0 || i >= len(j.report.Files) {
-			skipped = append(skipped, i)
-			continue
+	for _, index := range req.Items {
+		i := *index
+		// GET readers still hold this snapshot. Change only the local copy.
+		f := j.report.Files[i]
+		if _, ok := overrides[f.Group]; ok {
+			f.Keep = false
 		}
-		f := &j.report.Files[i]
-		if h.moveStorageFile(r, j, f, keep[f.Group]) {
+		if h.moveStorageFile(r, j, &f, keep[f.Group]) {
 			moved = append(moved, i)
 		} else {
 			skipped = append(skipped, i)
 		}
 	}
+	var next *storageReport
+	if len(moved) > 0 {
+		next = j.report.afterMove(moved, overrides)
+	}
 	h.storage.Lock()
 	j.cleaning = false
 	if len(moved) > 0 {
 		// Never reuse an index from a previous selection with the new file list.
-		j.report = j.report.afterMove(moved)
+		j.report = next
 		j.revision++
 	}
 	h.storage.Unlock()
@@ -200,20 +251,25 @@ func (h *Handler) handleStorageTrash(w http.ResponseWriter, r *http.Request) *we
 	return writeStorage(w, map[string]any{"moved": moved, "skipped": skipped})
 }
 
-func (r *storageReport) afterMove(moved []int) *storageReport {
+func (r *storageReport) afterMove(moved []int, overrides map[int]int) *storageReport {
 	next := *r
 	next.Files = make([]storageFile, 0, len(r.Files))
 	next.Spaces = append([]storageSpace(nil), r.Spaces...)
 	removed := map[int]bool{}
 	sizes := map[int64]int64{}
+	changed := map[int]bool{}
 	for _, index := range moved {
 		removed[index] = true
 		f := r.Files[index]
+		changed[f.Group] = true
 		sizes[f.SpaceID] += f.Size
 	}
 	counts := map[int]int{}
 	for i, f := range r.Files {
 		if !removed[i] {
+			if keeper, ok := overrides[f.Group]; ok && changed[f.Group] {
+				f.Keep = i == keeper
+			}
 			next.Files = append(next.Files, f)
 			counts[f.Group]++
 		}
@@ -233,7 +289,7 @@ func (r *storageReport) afterMove(moved []int) *storageReport {
 }
 
 func (h *Handler) moveStorageFile(r *http.Request, j *storageJob, f, keeper *storageFile) bool {
-	if f.Keep || f.Group != 0 && keeper == nil {
+	if f.Keep || f.Group != 0 && keeper == nil || keeper != nil && (keeper.Group != f.Group || f.Group == 0 || os.SameFile(f.info, keeper.info)) {
 		return false
 	}
 	other := f.SpaceID
@@ -283,8 +339,19 @@ func (h *Handler) moveStorageFile(r *http.Request, j *storageJob, f, keeper *sto
 		!h.libraryIndex.StorageCurrent(r.Context(), f.StorageFile) {
 		return false
 	}
-	if _, err := inspectStorageFile(sp.SpacePath, f); err != nil {
+	if info, err := inspectStorageFile(sp.SpacePath, f); err != nil || multipleLinks(info) {
 		return false
+	}
+	// Role permissions may have changed while hashing a large pair.
+	if h.canReceiveFiles != nil {
+		claims, ok := auth.ClaimsFromContext(r.Context())
+		if !ok {
+			return false
+		}
+		allowed, err := h.canReceiveFiles(r.Context(), claims.UserID, f.SpaceID)
+		if !allowed || err != nil {
+			return false
+		}
 	}
 	_, err := h.softDeleteLocked(r, sp, f.Path, f.info)
 	result := audit.ResultSuccess

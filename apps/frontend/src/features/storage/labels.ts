@@ -1,5 +1,13 @@
+import { koFiles, enFiles } from './filesLabels';
+import { koDuplicates, enDuplicates } from './duplicateLabels';
+import { koCharts, enCharts } from './chartsLabels';
 export const koStorage = {
-  outside: '다른 스페이스의 파일은 비교용으로만 표시합니다.',
+  dismiss: '닫기',
+  short: { folders: '용량', duplicate: '중복', large: '대용량', old: '오래된 파일', history: '추이' },
+  ...koFiles,
+  ...koDuplicates,
+  ...koCharts,
+  setKeeper: '이 파일 보존',
   none: '현재 목록에 추천할 수 있는 사본이 없습니다.',
   reconnecting: '분석 상태를 다시 확인하고 있습니다.',
   spaces: '스페이스',
@@ -55,7 +63,12 @@ export const koStorage = {
   more: '더 보기',
 };
 export const enStorage: typeof koStorage = {
-  outside: 'Files from other spaces are shown for comparison only.',
+  dismiss: 'Close',
+  short: { folders: 'Usage', duplicate: 'Duplicates', large: 'Large', old: 'Older', history: 'History' },
+  ...enFiles,
+  ...enDuplicates,
+  ...enCharts,
+  setKeeper: 'Keep this file',
   none: 'No eligible copies in the displayed list.',
   reconnecting: 'Reconnecting to the analysis server.',
   spaces: 'spaces',
@@ -90,7 +103,7 @@ export const enStorage: typeof koStorage = {
   estimate: 'Extra copies in scope',
   keep: 'Keep',
   protected: 'Excluded from suggestions',
-  recommend: 'Suggest duplicate copies',
+  recommend: 'Suggest copies',
   clear: 'Clear selection',
   move: 'Move to trash',
   confirm: 'Move selected files to trash?',

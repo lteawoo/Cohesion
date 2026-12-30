@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import type { ReactNode } from 'react';
 import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -395,4 +396,24 @@ it('only resumes unique originals for writable destinations', async () => {
   } finally {
     picker.mockRestore();
   }
+});
+
+it('shows storage progress without downloading the file list and cancels only that job', async () => {
+  auth.user.permissions.push('space.read');
+  useTransferCenterStore.getState().setOpen(true);
+  const running = { id: 'run.1', state: 'running', done: 2, total: 5 };
+  const stopped = { ...running, state: 'cancelled' };
+  const fetch = vi.mocked(apiFetch)
+    .mockResolvedValueOnce(Response.json(running))
+    .mockResolvedValueOnce(Response.json(stopped))
+    .mockResolvedValueOnce(Response.json(stopped));
+  const view = render(<MemoryRouter><TransferPanel isMobile={false} onCancelUpload={vi.fn()} /></MemoryRouter>);
+  const stop = await view.findByText('storage.stop');
+  expect(view.getByTestId('transfer-center-trigger').textContent).toContain('2 / 5');
+  expect(fetch.mock.calls[0][0]).toBe('/api/library/storage?summary=1');
+  await userEvent.setup().click(stop);
+  expect(fetch.mock.calls[1][0]).toBe('/api/library/storage?summary=1&id=run.1');
+  expect(fetch.mock.calls[1][1]?.method).toBe('DELETE');
+  expect(await view.findByText(/storage.cancelled/)).toBeTruthy();
+  useTransferCenterStore.getState().setOpen(false);
 });
