@@ -77,8 +77,18 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		claims.Role = currentUser.Role
 
 		requiredPermission, requiresPermission := requiredPermissionForRequest(r)
+		var permissions []string
 		if requiresPermission {
-			allowed, err := s.HasPermission(r.Context(), claims.Role, requiredPermission)
+			permissions = append(permissions, requiredPermission)
+		}
+		switch r.URL.Path {
+		case "/api/library/storage":
+			permissions = append(permissions, PermissionSpaceRead)
+		case "/api/library/storage/trash":
+			permissions = append(permissions, PermissionSpaceRead, PermissionFileRead)
+		}
+		for _, permission := range permissions {
+			allowed, err := s.HasPermission(r.Context(), claims.Role, permission)
 			if err != nil {
 				writeInternalServerError(w)
 				return

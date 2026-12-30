@@ -12,6 +12,7 @@ const Settings = lazy(() => import("@/pages/Settings"))
 const SharedDownload = lazy(() => import("@/features/downloadLinks/SharedDownload"))
 const FileDrop = lazy(() => import("@/features/fileRequests/FileDrop"))
 const MyShares = lazy(() => import("@/features/myShares/MyShares"))
+const Storage = lazy(() => import("@/features/storage/Storage"))
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -33,6 +34,7 @@ const router = createBrowserRouter(
           element={<TrashExplorer />}
         />
         <Route path="/favorites" element={<FileExplorer favorites />} />
+        <Route path="/storage" element={<Storage />} />
         <Route path="/my-shares" element={<MyShares />} />
       </Route>
       <Route path="/settings/:section?" element={<RequireAuth><Settings /></RequireAuth>} />

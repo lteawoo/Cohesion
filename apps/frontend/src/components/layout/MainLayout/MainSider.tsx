@@ -1,6 +1,6 @@
 import SpaceCreationFlow from "@/features/space/components/SpaceCreationFlow";
 import SpaceNavigation from "./SpaceNavigation";
-import { PlusOutlined, CloseOutlined, ShareAltOutlined, StarOutlined } from "@ant-design/icons";
+import { PlusOutlined, CloseOutlined, ShareAltOutlined, PieChartOutlined, StarOutlined } from "@ant-design/icons";
 import { MdDelete } from "react-icons/md";
 import { Button, Layout, theme } from "antd";
 import type { Space } from "@/features/space/types";
@@ -74,6 +74,10 @@ export default function MainSider({ onPathSelect, onClosePanel, containerType = 
           {user?.permissions.includes("file.read") && <NavLink className="layout-sider-link" to="/favorites" onClick={onClosePanel}>
             <StarOutlined aria-hidden="true" />
             <span>{t("favorites.title")}</span>
+          </NavLink>}
+          {user?.permissions.includes("file.read") && user.permissions.includes("space.read") && <NavLink className="layout-sider-link" to="/storage" onClick={onClosePanel}>
+            <PieChartOutlined aria-hidden="true" />
+            <span>{t("storage.title")}</span>
           </NavLink>}
           {canOpenTrash && (
             <NavLink className="layout-sider-link" to="/trash" onClick={onClosePanel}>

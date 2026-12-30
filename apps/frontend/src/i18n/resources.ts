@@ -1,4 +1,6 @@
+import { koStorage, enStorage } from "../features/storage/labels";
 const koTranslations = {
+  storage: koStorage,
   externalStorage: {
     title: "외부 저장소",
     connections: "등록된 연결",
@@ -1234,6 +1236,7 @@ const koTranslations = {
 } as const;
 
 const enTranslations = {
+  storage: enStorage,
   externalStorage: {
     title: "External storage",
     connections: "Saved connections",

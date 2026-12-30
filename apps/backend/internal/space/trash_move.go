@@ -26,6 +26,18 @@ const (
 
 // MoveToTrash takes a validated space-relative path and its already opened parent.
 func (s *TrashService) MoveToTrash(ctx context.Context, sp *Space, parent *os.Root, relative, username string, mode TrashMode) (*TrashItem, error) {
+	return s.moveToTrash(ctx, sp, parent, relative, username, mode, nil)
+}
+
+// MoveReviewedFile binds cleanup to the regular file that was reviewed.
+func (s *TrashService) MoveReviewedFile(ctx context.Context, sp *Space, parent *os.Root, relative, username string, expected os.FileInfo) (*TrashItem, error) {
+	if expected == nil || !expected.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	return s.moveToTrash(ctx, sp, parent, relative, username, TrashFile, expected)
+}
+
+func (s *TrashService) moveToTrash(ctx context.Context, sp *Space, parent *os.Root, relative, username string, mode TrashMode, expected os.FileInfo) (*TrashItem, error) {
 	local, err := filepath.Localize(relative)
 	if err != nil || local == "." {
 		return nil, os.ErrPermission
@@ -36,6 +48,9 @@ func (s *TrashService) MoveToTrash(ctx context.Context, sp *Space, parent *os.Ro
 	info, err := parent.Lstat(name)
 	if err != nil {
 		return nil, err
+	}
+	if expected != nil && (!os.SameFile(expected, info) || info.Size() != expected.Size() || !info.ModTime().Equal(expected.ModTime())) {
+		return nil, os.ErrInvalid
 	}
 	if !info.IsDir() && !info.Mode().IsRegular() {
 		return nil, os.ErrPermission
