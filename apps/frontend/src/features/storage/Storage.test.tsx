@@ -1,4 +1,4 @@
-import { render, within } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { it, expect, vi } from 'vitest';
@@ -81,8 +81,7 @@ it('clears selection on keeper change and disables suggestions for collapsed gro
   await duplicates();
   await user.click(view.getByText('storage.recommend'));
   expect(view.getAllByRole('checkbox', { checked: true })).toHaveLength(1);
-  const row = view.container.querySelectorAll<HTMLElement>('.storage-file')[2];
-  await user.click(within(row).getByRole('button', { name: 'storage.setKeeper file-2' }));
+  await user.click(view.getByRole('button', { name: 'storage.setKeeper file-2' }));
   expect(view.queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
   const rows = view.container.querySelectorAll('.storage-file');
   expect(rows[2].querySelector('.storage-file-lock')).toBeTruthy();
