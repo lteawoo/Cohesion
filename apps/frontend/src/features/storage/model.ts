@@ -25,7 +25,6 @@ export interface Job {
   total: number;
   report?: Report;
 }
-export const sizeOf = (files: Entry[]) => files.reduce((n, f) => n + f.size, 0);
 export function kind(file: Entry) {
   const ext = file.path.split('.').pop()?.toLowerCase() || '';
   if (/^(mov|mp4|avi|webm|mkv|m4v|wmv)$/.test(ext)) return 'video';
